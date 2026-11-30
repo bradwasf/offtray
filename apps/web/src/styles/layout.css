@@ -48,6 +48,16 @@
   :is(button, input, a, [role='button'], [role='search'], .no-drag) {
   -webkit-app-region: no-drag;
 }
+/*
+ * In the desktop app the top 28px of the window is the title-bar drag strip
+ * (traffic lights live there). Pane headers grow by that strip and keep their
+ * controls below it, so nothing clickable sits under the drag region.
+ * `data-tauri-drag-region` marks the same headers for Tauri.
+ */
+:root[data-shell='macos'] .pane-header:not(.reader-empty) {
+  height: calc(var(--layout-toolbar) + 12px);
+  padding-top: 28px;
+}
 /* Traffic lights sit over the top-left of whichever pane is leftmost. */
 :root[data-shell='macos'] .sidebar__header {
   padding-left: var(--layout-mac-inset);

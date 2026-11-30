@@ -55,6 +55,7 @@ export class HttpError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
   }
@@ -314,7 +315,39 @@ export class FakeDb {
         (c) => c.accountId === a.id && c.unread && this.inView(c, 'inbox'),
       ).length;
     }
-    return { unified, accounts };
+    // Totals where a count of items reads better than an unread count.
+    const totals: Partial<Record<ViewId, number>> = {};
+    for (const v of ['drafts', 'snoozed', 'scheduled', 'pinned'] as const) {
+      totals[v] = this.convs.filter((c) => this.inView(c, v)).length;
+    }
+    return { unified, accounts, totals };
+  }
+
+  /** Correspondents from local mail matching `q`, most frequent first. */
+  suggestRecipients(q: string, accountId: string | undefined, limit: number): EmailAddress[] {
+    const t = q.trim().toLowerCase();
+    const seen = new Map<string, { a: EmailAddress; n: number }>();
+    const own = new Set(
+      this.accounts.flatMap((acc) => acc.identities.map((i) => i.address.toLowerCase())),
+    );
+    own.add(ME.address.toLowerCase());
+    for (const c of this.convs) {
+      if (accountId && c.accountId !== accountId) continue;
+      for (const m of c.messages) {
+        for (const a of [m.from, ...m.to, ...m.cc]) {
+          const key = a.address.toLowerCase();
+          if (own.has(key)) continue;
+          const hit = key.includes(t) || (a.name ?? '').toLowerCase().includes(t);
+          if (!hit) continue;
+          const prev = seen.get(key);
+          seen.set(key, { a: prev?.a.name ? prev.a : a, n: (prev?.n ?? 0) + 1 });
+        }
+      }
+    }
+    return [...seen.values()]
+      .sort((x, y) => y.n - x.n || x.a.address.localeCompare(y.a.address))
+      .slice(0, limit)
+      .map((x) => x.a);
   }
 
   mailboxList(accountId?: string): Mailbox[] {

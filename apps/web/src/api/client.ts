@@ -202,7 +202,10 @@ async function send(
 async function finish<N extends RouteName>(def: RouteDef, res: Response): Promise<ResponseOf<N>> {
   if (!res.ok) {
     const err = await parseError(res);
-    if (err.status === 401) for (const l of [...unauthenticatedListeners]) l();
+    // Only a session route answering 401 means "this device's session ended".
+    // Public routes (sign-in, enrolment) answer 401 for a wrong code.
+    if (err.status === 401 && def.auth === 'session')
+      for (const l of [...unauthenticatedListeners]) l();
     throw err;
   }
   if (!def.response || res.status === 204) return undefined as ResponseOf<N>;

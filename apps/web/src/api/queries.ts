@@ -49,6 +49,10 @@ export const qk = {
   providers: ['providers'] as const,
   devices: ['devices'] as const,
   status: ['status'] as const,
+  passkeys: ['passkeys'] as const,
+  recovery: ['recovery'] as const,
+  host: ['host'] as const,
+  recipients: (q: string, accountId: string | null) => ['recipients', q, accountId] as const,
 };
 
 export function createQueryClient(): QueryClient {
@@ -92,9 +96,10 @@ export function usePrefs(): Preferences {
   return usePreferences().data ?? DEFAULT_PREFERENCES;
 }
 
-export const useAccounts = () =>
+export const useAccounts = (enabled = true) =>
   useQuery({
     queryKey: qk.accounts,
+    enabled,
     queryFn: async () => (await call('listAccounts')).items,
     staleTime: 60_000,
   });

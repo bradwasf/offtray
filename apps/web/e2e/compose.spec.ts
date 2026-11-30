@@ -94,3 +94,38 @@ test('closing a composer with unsaved text keeps the draft', async ({ page }) =>
   );
   expect(drafts).toContain('Keep me');
 });
+
+test('recipient suggestions come from the server, debounced and keyboard navigable', async ({
+  page,
+}) => {
+  await openApp(page);
+  await page.keyboard.press('c');
+  const composer = page.getByTestId('composer');
+  const to = composer.getByRole('combobox', { name: 'To' });
+  await expect(to).toBeFocused();
+  await to.pressSequentially('pri', { delay: 25 });
+  const box = composer.getByRole('listbox', { name: 'To suggestions' });
+  await expect(box.getByRole('option', { name: /Priya Raman/ })).toBeVisible();
+  await expect(to).toHaveAttribute('aria-expanded', 'true');
+  // Debounced: a few keystrokes, at most a couple of requests, and no typed text recorded.
+  const suggestCalls = () =>
+    page.evaluate(
+      () => window.__FAKE_API__?.calls.filter((c) => c.route === 'suggestRecipients') ?? [],
+    );
+  await expect.poll(async () => (await suggestCalls()).length).toBeGreaterThanOrEqual(1);
+  const calls = await suggestCalls();
+  expect(calls.length).toBeLessThanOrEqual(2);
+  expect(calls.every((c) => c.body === undefined)).toBe(true);
+  await to.press('Enter');
+  await expect(composer.locator('.rchip').filter({ hasText: 'Priya Raman' })).toBeVisible();
+  await expect(to).toHaveValue('');
+
+  // Arrow keys move through suggestions; Escape closes them before it closes the composer.
+  await to.pressSequentially('example.org');
+  await expect(box.getByRole('option').nth(1)).toBeVisible();
+  await to.press('ArrowDown');
+  await expect(box.getByRole('option').nth(1)).toHaveAttribute('aria-selected', 'true');
+  await to.press('Escape');
+  await expect(box).toHaveCount(0);
+  await expect(composer).toBeVisible();
+});

@@ -6,13 +6,13 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 /** Identity strings live in project.config.json; never hardcode a product name. */
 const identity = JSON.parse(
   readFileSync(fileURLToPath(new URL('../../project.config.json', import.meta.url)), 'utf8'),
-) as { displayName: string };
+) as { displayName: string; version: string };
 
 const identityPlugin = (): Plugin => ({
   name: 'offtray-identity',
   transformIndexHtml: (html) =>
     html.replace(
-      '<title>Mail</title>',
+      '<title>%APP_NAME%</title>',
       `<title>${identity.displayName.replace(/[<&]/g, '')}</title>`,
     ),
 });
@@ -23,7 +23,10 @@ export default defineConfig(({ mode }) => {
   const apiTarget = env.OFFTRAY_API_TARGET;
   return {
     plugins: [react(), identityPlugin()],
-    define: { __APP_NAME__: JSON.stringify(identity.displayName) },
+    define: {
+      __APP_NAME__: JSON.stringify(identity.displayName),
+      __APP_VERSION__: JSON.stringify(identity.version),
+    },
     server: {
       port: 5173,
       strictPort: false,

@@ -1,6 +1,7 @@
 import type {
   AccountTestResult,
   ImapSmtpSettings,
+  OAuthAuthorization,
   ProviderPreset,
   TlsInfo,
   TransportSecurity,
@@ -17,11 +18,14 @@ import {
   TriangleExclamationPoint,
   X,
 } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
-import { call, errorMessage } from '../../api/client';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { call, errorMessage, isApiError } from '../../api/client';
 import { qk } from '../../api/queries';
+import { PRODUCT_NAME } from '../../app/identity';
 import { cx } from '../../lib/cx';
+import { isLoopbackHost } from '../../lib/origins';
 import { openExternal, safeExternalUrl } from '../../lib/shell';
+import { CopyButton } from '../setup/shared';
 
 const STATUS_TEXT: Record<ProviderPreset['status'], string> = {
   'live-tested': 'Tested with the live service',
@@ -59,9 +63,23 @@ export function TlsLine({ tls }: { tls: TlsInfo }) {
   );
 }
 
-type Choice = { kind: 'preset'; preset: ProviderPreset } | { kind: 'custom' } | null;
+type Choice =
+  | { kind: 'preset'; preset: ProviderPreset }
+  | { kind: 'gmail'; preset: ProviderPreset }
+  | { kind: 'custom' }
+  | null;
 
-export function AddAccount({ onDone, onCancel }: { onDone: () => void; onCancel?: () => void }) {
+const available = (p: ProviderPreset) => p.status !== 'planned' && p.status !== 'unsupported';
+
+export function AddAccount({
+  onDone,
+  onCancel,
+  variant = 'settings',
+}: {
+  onDone: () => void;
+  onCancel?: () => void;
+  variant?: 'settings' | 'setup';
+}) {
   const qc = useQueryClient();
   const catalog = useQuery({ queryKey: qk.providers, queryFn: () => call('getProviderCatalog') });
   const [choice, setChoice] = useState<Choice>(null);
@@ -84,29 +102,46 @@ export function AddAccount({ onDone, onCancel }: { onDone: () => void; onCancel?
     }
   };
 
+  if (choice?.kind === 'gmail')
+    return <GmailOAuth preset={choice.preset} onBack={() => setChoice(null)} onDone={onDone} />;
   if (choice) return <AccountForm choice={choice} onBack={() => setChoice(null)} onDone={onDone} />;
 
   return (
-    <div className="add-account">
-      <p className="settings__lead">
-        Choose your mail provider. Your password is stored in the system keychain, never in the
-        database.
-      </p>
+    <div className={cx('add-account', variant === 'setup' && 'add-account--setup')}>
+      {variant === 'settings' ? (
+        <p className="settings__lead">
+          Choose your mail provider. Passwords and tokens go to the server’s secret store, never
+          into its database.
+        </p>
+      ) : null}
       {catalog.isPending ? <Spinner label="Loading providers" /> : null}
       {catalog.isError ? <Banner tone="danger">{errorMessage(catalog.error)}</Banner> : null}
       <ul className="provider-list">
         {catalog.data?.presets.map((p) => {
-          const available =
-            p.status !== 'planned' && p.status !== 'unsupported' && p.provider === 'imap-smtp';
+          const usable =
+            available(p) &&
+            (p.provider === 'imap-smtp' ||
+              (p.provider === 'gmail' && p.authMethods.includes('oauth2')));
           return (
             <li key={p.id}>
               <button
                 type="button"
                 className="provider"
-                disabled={!available}
-                onClick={() => setChoice({ kind: 'preset', preset: p })}
+                disabled={!usable}
+                onClick={() =>
+                  setChoice(
+                    p.provider === 'gmail'
+                      ? { kind: 'gmail', preset: p }
+                      : { kind: 'preset', preset: p },
+                  )
+                }
               >
                 <span className="provider__name">{p.name}</span>
+                {p.provider === 'gmail' && usable ? (
+                  <span className="provider__hint provider__hint--inline">
+                    Your own OAuth client
+                  </span>
+                ) : null}
                 <span className={cx('status-pill', `status-pill--${p.status}`)}>
                   {STATUS_TEXT[p.status]}
                 </span>
@@ -129,8 +164,8 @@ export function AddAccount({ onDone, onCancel }: { onDone: () => void; onCancel?
             disabled={demoBusy}
           >
             <FlaskConical aria-hidden="true" />
-            <span className="provider__name">Demo data</span>
-            <span className="provider__hint">Synthetic mail, nothing leaves this computer</span>
+            <span className="provider__name">Explore with demo data</span>
+            <span className="provider__hint">Synthetic mail; nothing connects anywhere</span>
             {demoBusy ? <Spinner size={12} /> : null}
           </button>
         </li>
@@ -152,7 +187,7 @@ function AccountForm({
   onBack,
   onDone,
 }: {
-  choice: Exclude<Choice, null>;
+  choice: Exclude<Choice, null | { kind: 'gmail' }>;
   onBack: () => void;
   onDone: () => void;
 }) {
@@ -169,6 +204,7 @@ function AccountForm({
   const [smtpPort, setSmtpPort] = useState(String(preset?.smtp?.port ?? 465));
   const [smtpSec, setSmtpSec] = useState<TransportSecurity>(preset?.smtp?.security ?? 'tls');
   const [allowPrivate, setAllowPrivate] = useState(false);
+  const [caPem, setCaPem] = useState('');
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<AccountTestResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -179,7 +215,9 @@ function AccountForm({
     smtp: { host: smtpHost.trim(), port: Number(smtpPort), security: smtpSec },
     auth: { type: 'password', username: (username || email).trim(), password },
     allowPrivateNetwork: preset ? false : allowPrivate,
+    ...(!preset && caPem.trim() ? { extraCaPem: caPem.trim() } : {}),
   });
+  const caError = !preset && caPem.trim() ? checkPem(caPem) : null;
 
   const test = async (e: FormEvent) => {
     e.preventDefault();
@@ -327,6 +365,37 @@ function AccountForm({
               </span>
             </span>
           </label>
+          <details className="advanced" open={caPem.length > 0 || undefined}>
+            <summary>Trust a private certificate authority (optional)</summary>
+            <div className="advanced__body">
+              <p className="check-row__hint">
+                For a mail server whose certificate comes from your own CA. It’s trusted for this
+                account only. Certificates and host names are still checked; there’s no way to skip
+                verification.
+              </p>
+              <div className={cx('ui-field', caError && 'has-error')}>
+                <label className="ui-field__label" htmlFor="ca-pem">
+                  CA certificate (PEM)
+                </label>
+                <textarea
+                  id="ca-pem"
+                  className="ui-input pem-input"
+                  rows={5}
+                  spellCheck={false}
+                  placeholder={'-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----'}
+                  value={caPem}
+                  aria-invalid={caError ? true : undefined}
+                  aria-describedby={caError ? 'ca-pem-err' : undefined}
+                  onChange={(e) => setCaPem(e.target.value)}
+                />
+                {caError ? (
+                  <span id="ca-pem-err" className="ui-field__error">
+                    {caError}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          </details>
         </fieldset>
       ) : null}
 
@@ -356,7 +425,7 @@ function AccountForm({
         <Button
           type="submit"
           variant={result?.ok ? 'secondary' : 'primary'}
-          disabled={testing || !email || !password}
+          disabled={testing || !email || !password || !!caError}
         >
           {testing ? <Spinner size={12} /> : null}
           {result ? 'Test again' : 'Test connection'}
@@ -400,4 +469,299 @@ function SecuritySelect({
       </label>
     </div>
   );
+}
+
+/** Light check of a pasted CA: PEM certificate blocks only, within the contract's size limit. */
+export function checkPem(pem: string): string | null {
+  const t = pem.trim();
+  if (t.length > 65_536) return 'That’s too long for a CA certificate (64 KB at most).';
+  if (!/^-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----$/.test(t))
+    return 'Paste one or more PEM certificates, from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----.';
+  if (/PRIVATE KEY/.test(t)) return 'That contains a private key. Paste only the CA certificate.';
+  return null;
+}
+
+/* ------------------------------------------------------------------ gmail */
+
+const POLL_STEPS = [1000, 1500, 2250, 3400, 5000];
+
+type OAuthPhase =
+  | { kind: 'intro' }
+  | { kind: 'authorize'; auth: OAuthAuthorization; opened: boolean }
+  | { kind: 'result'; auth: OAuthAuthorization };
+
+/**
+ * Gmail through the owner's own OAuth client. Nothing is brokered by the
+ * project: the owner registers a client, the server keeps its secret, and the
+ * provider redirects to the server's loopback callback.
+ */
+function GmailOAuth({
+  preset,
+  onBack,
+  onDone,
+}: {
+  preset: ProviderPreset;
+  onBack: () => void;
+  onDone: () => void;
+}) {
+  const qc = useQueryClient();
+  const [clientId, setClientId] = useState('');
+  const [clientSecret, setClientSecret] = useState('');
+  const [phase, setPhase] = useState<OAuthPhase>({ kind: 'intro' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [displayName, setDisplayName] = useState('Gmail');
+
+  // Poll with backoff while the owner is on the consent screen.
+  const pollingId = phase.kind === 'authorize' && phase.opened ? phase.auth.authorizationId : null;
+  useEffect(() => {
+    if (!pollingId) return;
+    let stopped = false;
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const ctrl = new AbortController();
+    const tick = async () => {
+      try {
+        const a = await call('getOAuthAuthorization', {
+          params: { authorizationId: pollingId },
+          signal: ctrl.signal,
+        });
+        if (stopped) return;
+        if (a.status !== 'pending') {
+          setPhase({ kind: 'result', auth: a });
+          return;
+        }
+      } catch (e) {
+        if (stopped) return;
+        if (isApiError(e, 'not_found')) {
+          setPhase({
+            kind: 'result',
+            auth: { ...(phaseRef.current as { auth: OAuthAuthorization }).auth, status: 'expired' },
+          });
+          return;
+        }
+      }
+      attempt += 1;
+      timer = setTimeout(() => void tick(), POLL_STEPS[Math.min(attempt, POLL_STEPS.length - 1)]);
+    };
+    timer = setTimeout(() => void tick(), POLL_STEPS[0]);
+    return () => {
+      stopped = true;
+      ctrl.abort();
+      clearTimeout(timer);
+    };
+  }, [pollingId]);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+
+  const start = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const auth = await call('startOAuth', {
+        body: {
+          provider: 'gmail',
+          clientId: clientId.trim(),
+          ...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}),
+        },
+      });
+      // The secret now lives only in the server's secret store.
+      setClientSecret('');
+      setPhase({ kind: 'authorize', auth, opened: false });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const open = (auth: OAuthAuthorization) => {
+    const url = safeExternalUrl(auth.authorizationUrl);
+    if (!url || url.protocol !== 'https:') {
+      setError('The server returned an unexpected sign-in address, so it wasn’t opened.');
+      return;
+    }
+    openExternal(url);
+    setPhase({ kind: 'authorize', auth, opened: true });
+  };
+
+  const create = async (auth: OAuthAuthorization) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await call('createAccount', {
+        body: {
+          provider: 'gmail',
+          authorizationId: auth.authorizationId,
+          displayName: displayName.trim() || 'Gmail',
+        },
+      });
+      await qc.invalidateQueries({ queryKey: qk.accounts });
+      onDone();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const restart = () => {
+    setPhase({ kind: 'intro' });
+    setError(null);
+  };
+
+  const redirect = phase.kind === 'intro' ? null : phase.auth.redirectUri;
+  const loopbackRedirect = redirect ? isLoopbackUrl(redirect) : false;
+  const remoteHere = !isLoopbackHost(location.hostname);
+
+  return (
+    <div className="account-form oauth">
+      <button type="button" className="back-link" onClick={onBack}>
+        <ArrowLeft aria-hidden="true" /> All providers
+      </button>
+      <h3 className="settings__h3">{preset.name} with your own OAuth client</h3>
+
+      {phase.kind === 'intro' ? (
+        <form className="oauth__form" onSubmit={(e) => void start(e)} method="post">
+          <p className="settings__lead">
+            {PRODUCT_NAME} has no OAuth client of its own: no company sits between you and Google.
+            You create one in your own Google Cloud project, once.
+          </p>
+          <ol className="guide-steps">
+            <li>In Google Cloud, create a project and enable the Gmail API.</li>
+            <li>Set up the OAuth consent screen and add your own address as a test user.</li>
+            <li>Create an OAuth client ID, then paste its ID (and secret, if it has one) here.</li>
+            <li>Next you’ll get the exact redirect URI to add to that client before signing in.</li>
+          </ol>
+          <div className="form-grid">
+            <TextField
+              label="Client ID"
+              required
+              value={clientId}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="1234567890-abc.apps.googleusercontent.com"
+              onChange={(e) => setClientId(e.target.value)}
+            />
+            <TextField
+              label="Client secret"
+              type="password"
+              hint="If your client has one. Kept in the server’s secret store."
+              value={clientSecret}
+              autoComplete="new-password"
+              onChange={(e) => setClientSecret(e.target.value)}
+            />
+          </div>
+          {preset.notes.length ? (
+            <ul className="notes notes--muted">
+              {preset.notes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          ) : null}
+          <div className="dialog__actions">
+            <Button type="submit" variant="primary" disabled={busy || clientId.trim().length < 8}>
+              {busy ? <Spinner size={12} /> : null}
+              Continue
+            </Button>
+          </div>
+        </form>
+      ) : null}
+
+      {phase.kind === 'authorize' ? (
+        <div className="oauth__authorize">
+          <ol className="guide-steps oauth__steps">
+            <li>
+              <span className="oauth__step-title">Add this redirect URI to your OAuth client</span>
+              <div className="command-block">
+                <code aria-label="Redirect URI">{phase.auth.redirectUri}</code>
+                <CopyButton text={phase.auth.redirectUri} variant="ghost" />
+              </div>
+              <span className="check-row__hint">
+                Exactly as shown, under Authorized redirect URIs. Google may take a few minutes to
+                apply it.
+              </span>
+            </li>
+            <li>
+              <span className="oauth__step-title">Sign in with Google and allow access</span>
+              {loopbackRedirect && remoteHere ? (
+                <Banner tone="warning">
+                  Do this in a browser on the computer running {PRODUCT_NAME}: Google sends you back
+                  to {new URL(phase.auth.redirectUri).host}, which only that computer can receive.
+                </Banner>
+              ) : null}
+              <div className="row-actions">
+                <Button
+                  variant={phase.opened ? 'secondary' : 'primary'}
+                  icon={<ExternalLink />}
+                  onClick={() => open(phase.auth)}
+                >
+                  {phase.opened ? 'Open Google sign-in again' : 'Open Google sign-in'}
+                </Button>
+                <Button variant="ghost" onClick={restart}>
+                  Start over
+                </Button>
+              </div>
+              {phase.opened ? (
+                <p className="oauth__waiting" role="status">
+                  <Spinner size={11} /> Waiting for Google. This continues by itself once you allow
+                  access.
+                </p>
+              ) : null}
+            </li>
+          </ol>
+        </div>
+      ) : null}
+
+      {phase.kind === 'result' ? (
+        phase.auth.status === 'complete' ? (
+          <div className="oauth__result">
+            <Banner tone="success" icon={<Check />} role="status">
+              Authorized <strong>{phase.auth.emailAddress ?? 'your mailbox'}</strong>.
+            </Banner>
+            <TextField
+              label="Name for this account"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+            />
+            <div className="dialog__actions">
+              <Button variant="primary" onClick={() => void create(phase.auth)} disabled={busy}>
+                {busy ? <Spinner size={12} /> : null}
+                Add account
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="oauth__result">
+            <Banner tone={phase.auth.status === 'expired' ? 'warning' : 'danger'} role="alert">
+              {phase.auth.status === 'denied'
+                ? 'Access wasn’t granted on Google’s consent screen, so nothing was connected.'
+                : phase.auth.status === 'expired'
+                  ? 'The sign-in took too long and expired. Nothing was connected.'
+                  : `Google sign-in didn’t complete. ${phase.auth.message ?? ''}`}
+            </Banner>
+            <div className="dialog__actions">
+              <Button variant="primary" onClick={restart}>
+                Start again
+              </Button>
+            </div>
+          </div>
+        )
+      ) : null}
+      {error ? (
+        <Banner tone="danger" role="alert">
+          {error}
+        </Banner>
+      ) : null}
+    </div>
+  );
+}
+
+function isLoopbackUrl(u: string): boolean {
+  try {
+    return isLoopbackHost(new URL(u).hostname);
+  } catch {
+    return false;
+  }
 }

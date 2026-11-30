@@ -48,6 +48,7 @@ import {
   saveDraft,
   sameContent,
 } from './draftSync';
+import { liveDraftStore } from '../../state/unsent';
 import { RecipientField } from './RecipientField';
 
 const KIND_TITLE: Record<Draft['kind'], string> = {
@@ -140,7 +141,11 @@ export default function Composer({ intent }: { intent: ComposeIntent & { key: nu
     setInitError(null);
     try {
       if (intent.draftId) {
-        apply(await call('getDraft', { params: { draftId: intent.draftId as Draft['id'] } }));
+        const d = await call('getDraft', { params: { draftId: intent.draftId as Draft['id'] } });
+        apply(d);
+        // Text kept in memory across a sign-out: put it back, and let autosave store it.
+        if (intent.restore && !sameContent(contentOf(d), intent.restore))
+          setContent(intent.restore);
         return;
       }
       const account = defaultAccount(intent, accounts);
@@ -150,8 +155,9 @@ export default function Composer({ intent }: { intent: ComposeIntent & { key: nu
           accountId: account.id,
           kind: intent.kind,
           inReplyToMessageId: intent.inReplyToMessageId,
-          content:
-            intent.to || intent.subject
+          content: intent.restore
+            ? intent.restore
+            : intent.to || intent.subject
               ? { to: intent.to ?? [], subject: intent.subject ?? '' }
               : undefined,
         },
@@ -237,6 +243,18 @@ export default function Composer({ intent }: { intent: ComposeIntent & { key: nu
   }, [content, draft, saveState.kind, enqueue, flushOnce]);
 
   const dirty = !!content && !!saved.current && !sameContent(content, saved.current);
+
+  // Mirror the open message into memory so a session that ends mid-compose can't lose it.
+  useEffect(() => {
+    if (!content) return;
+    liveDraftStore.set({
+      draftId: draft?.id ?? null,
+      kind: draft?.kind ?? intent.kind,
+      content,
+      unsaved: dirty,
+    });
+  }, [content, draft?.id, draft?.kind, intent.kind, dirty]);
+  useEffect(() => () => liveDraftStore.set(null), []);
 
   // Never lose typed text to an accidental reload.
   useEffect(() => {
@@ -679,6 +697,7 @@ export default function Composer({ intent }: { intent: ComposeIntent & { key: nu
               ) : null}
             </div>
             <RecipientField
+              accountId={draft.accountId}
               label="To"
               value={content.to}
               onChange={(to) => setContent((c) => (c ? { ...c, to } : c))}
@@ -698,11 +717,13 @@ export default function Composer({ intent }: { intent: ComposeIntent & { key: nu
             {showCc ? (
               <>
                 <RecipientField
+                  accountId={draft.accountId}
                   label="Cc"
                   value={content.cc}
                   onChange={(cc) => setContent((c) => (c ? { ...c, cc } : c))}
                 />
                 <RecipientField
+                  accountId={draft.accountId}
                   label="Bcc"
                   value={content.bcc}
                   onChange={(bcc) => setContent((c) => (c ? { ...c, bcc } : c))}

@@ -1,8 +1,17 @@
+import type { ServerMeta, SessionInfo } from '@offtray/contracts';
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import {
+  Component,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   call,
-  errorMessage,
   isApiError,
   onUnauthenticated,
   setCsrfToken,
@@ -16,16 +25,21 @@ import {
   resyncAll,
   useAccounts,
   usePreferences,
-  useSession,
 } from '../api/queries';
 import { CommandsProvider } from '../features/commands/CommandsProvider';
 import { MailApp } from '../features/layout/MailApp';
-import { useStore } from '../lib/store';
 import { postToShell } from '../lib/shell';
+import { useStore } from '../lib/store';
+import { closeCompose, setUi } from '../state/app';
+import { preserveLiveDraft } from '../state/unsent';
 import { applyPreferences } from './appearance';
+import { type BootState, fetchMeta, loadBoot } from './boot';
+import { BootMessage, Splash } from './BootScreens';
 import { ErrorBoundary } from './ErrorBoundary';
+import { PRODUCT_NAME } from './identity';
 
-const Onboarding = lazy(() => import('../features/settings/Onboarding'));
+const SignIn = lazy(() => import('../features/auth/SignIn'));
+const Setup = lazy(() => import('../features/setup/Setup'));
 
 export function App() {
   const [qc] = useState(createQueryClient);
@@ -38,24 +52,155 @@ export function App() {
   );
 }
 
+const TITLES: Partial<Record<BootState['kind'], string>> = {
+  setup: `Set up ${PRODUCT_NAME}`,
+  'sign-in': `Sign in · ${PRODUCT_NAME}`,
+};
+
+/**
+ * Boot and sign-in state machine: `getMeta` + `getSession` decide between the
+ * error screens, first-run setup, sign-in and the app (see boot.ts). A 401 on
+ * any session route or a `session_ended` event returns to sign-in, keeping an
+ * open message's text in memory.
+ */
 function Bootstrap() {
   const qc = useQueryClient();
-  const session = useSession();
-  const status = useStore(connectionStore, (s) => s.status);
-  const prefs = usePreferences();
-  const hasSession = session.data !== undefined;
+  const [state, setState] = useState<BootState>({ kind: 'loading' });
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const generation = useRef(0);
+  const connection = useStore(connectionStore, (s) => s.status);
 
-  useEffect(
-    () =>
-      onUnauthenticated(() => {
-        connectionStore.set((s) => ({ ...s, status: 'signed-out' }));
-      }),
-    [],
+  const enter = useCallback(
+    (next: BootState) => {
+      if (next.kind === 'signed-in') {
+        setCsrfToken(next.session.csrfToken);
+        qc.setQueryData(qk.session, next.session);
+        connectionStore.set((s) => ({ ...s, status: 'connecting', attempt: 0, retryAt: null }));
+      }
+      setState(next);
+    },
+    [qc],
+  );
+
+  const load = useCallback(
+    async (opts: { sessionEnded?: boolean } = {}) => {
+      const id = (generation.current += 1);
+      const next = await loadBoot(opts);
+      if (id === generation.current) enter(next);
+    },
+    [enter],
   );
 
   useEffect(() => {
-    if (session.data) setCsrfToken(session.data.csrfToken);
-  }, [session.data]);
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    document.title = TITLES[state.kind] ?? PRODUCT_NAME;
+  }, [state.kind]);
+
+  const endSession = useCallback(() => {
+    const s = stateRef.current;
+    if (s.kind !== 'signed-in') return;
+    generation.current += 1;
+    // Keep what's being typed, then leave everything that shows mail.
+    preserveLiveDraft();
+    closeCompose();
+    setUi({ settings: null, palette: false, shortcuts: false, picker: null });
+    setCsrfToken(null);
+    setState({ kind: 'sign-in', meta: s.meta, sessionEnded: true });
+    // Mail must not linger in memory once the session is gone.
+    queueMicrotask(() => qc.clear());
+    // Sign-in methods may have changed (e.g. a passkey removed elsewhere).
+    void fetchMeta().then((m) => {
+      if (m.kind !== 'ok') return;
+      setState((cur) => (cur.kind === 'sign-in' ? { ...cur, meta: m.meta } : cur));
+    });
+  }, [qc]);
+
+  useEffect(() => onUnauthenticated(endSession), [endSession]);
+  useEffect(() => {
+    if (connection === 'signed-out') endSession();
+  }, [connection, endSession]);
+
+  const signedIn = useCallback(
+    (session: SessionInfo, meta: ServerMeta) => {
+      generation.current += 1;
+      qc.clear();
+      enter({ kind: 'signed-in', meta: { ...meta, setup: 'ready' }, session });
+    },
+    [qc, enter],
+  );
+
+  switch (state.kind) {
+    case 'loading':
+      return <Splash />;
+    case 'offline':
+    case 'unreachable':
+    case 'server-error':
+    case 'foreign':
+    case 'incompatible':
+    case 'desktop-signed-out':
+      return <BootMessage state={state} onRetry={() => load()} />;
+    case 'setup':
+      return (
+        <Lazy onRetry={() => void load()}>
+          <Setup meta={state.meta} session={null} onSignedIn={(s) => signedIn(s, state.meta)} />
+        </Lazy>
+      );
+    case 'sign-in':
+      return (
+        <Lazy onRetry={() => void load()}>
+          <SignIn
+            meta={state.meta}
+            sessionEnded={state.sessionEnded}
+            onSignedIn={(s) => signedIn(s, state.meta)}
+          />
+        </Lazy>
+      );
+    case 'signed-in':
+      return <SignedIn key={state.session.sessionId} meta={state.meta} session={state.session} />;
+  }
+}
+
+/** Lazy chunks come from the same server: if it went away, say so instead of failing blank. */
+function Lazy({ children, onRetry }: { children: ReactNode; onRetry: () => void }) {
+  return (
+    <ChunkBoundary onRetry={onRetry}>
+      <Suspense fallback={<Splash />}>{children}</Suspense>
+    </ChunkBoundary>
+  );
+}
+
+class ChunkBoundary extends Component<
+  { onRetry: () => void; children: ReactNode },
+  { failed: boolean }
+> {
+  override state = { failed: false };
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+  override componentDidCatch(): void {
+    // Silent: nothing about the failure is worth logging, and it must not include content.
+  }
+  override render(): ReactNode {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <BootMessage
+        state={{ kind: 'unreachable' }}
+        onRetry={() => {
+          this.setState({ failed: false });
+          this.props.onRetry();
+        }}
+      />
+    );
+  }
+}
+
+function SignedIn({ meta, session }: { meta: ServerMeta; session: SessionInfo }) {
+  const qc = useQueryClient();
+  const prefs = usePreferences();
 
   useEffect(() => {
     setSessionRefresher(async () => {
@@ -67,7 +212,6 @@ function Bootstrap() {
   }, [qc]);
 
   useEffect(() => {
-    if (!hasSession) return;
     const client = startEventClient({
       onEvent: (ev) => applyServerEvent(qc, ev),
       onResync: () => resyncAll(qc),
@@ -81,80 +225,48 @@ function Bootstrap() {
       },
     });
     return () => client.stop();
-  }, [hasSession, qc]);
+  }, [qc]);
 
   useEffect(() => {
     if (prefs.data) return applyPreferences(prefs.data);
     return undefined;
   }, [prefs.data]);
 
-  if (status === 'signed-out' || isApiError(session.error, 'unauthenticated')) return <SignedOut />;
-  if (session.isPending) return <Splash />;
-  if (session.error) {
+  return <Workspace meta={meta} session={session} />;
+}
+
+function Workspace({ meta, session }: { meta: ServerMeta; session: SessionInfo }) {
+  const accounts = useAccounts();
+  // Once shown, the setup flow stays until the owner finishes it, even after an account exists.
+  const [wizard, setWizard] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (accounts.isSuccess) postToShell({ type: 'ui_ready' });
+    if (accounts.isSuccess && wizard === null) setWizard(accounts.data.length === 0);
+  }, [accounts.isSuccess, accounts.data, wizard]);
+
+  if (accounts.isError && !accounts.data) {
     return (
-      <FullScreenMessage
-        title="Can’t reach the mail server"
-        body={`${errorMessage(session.error)} It may still be starting. Nothing on this device was changed.`}
-        action={{ label: 'Try again', run: () => void session.refetch() }}
+      <BootMessage
+        state={{
+          kind: 'server-error',
+          status: isApiError(accounts.error) ? accounts.error.status : 0,
+        }}
+        onRetry={() => void accounts.refetch()}
       />
+    );
+  }
+  if (accounts.isPending || wizard === null) return <Splash />;
+  if (wizard || accounts.data?.length === 0) {
+    return (
+      <Lazy onRetry={() => window.location.reload()}>
+        <Setup meta={meta} session={session} onFinish={() => setWizard(false)} />
+      </Lazy>
     );
   }
   return (
     <CommandsProvider>
-      <Workspace />
+      <MailApp />
     </CommandsProvider>
-  );
-}
-
-function Workspace() {
-  const accounts = useAccounts();
-  useEffect(() => {
-    if (accounts.isSuccess) postToShell({ type: 'ui_ready' });
-  }, [accounts.isSuccess]);
-
-  if (accounts.isPending) return <Splash />;
-  if (accounts.data?.length === 0) {
-    return (
-      <Suspense fallback={<Splash />}>
-        <Onboarding />
-      </Suspense>
-    );
-  }
-  return <MailApp />;
-}
-
-function Splash() {
-  return <div className="splash" role="status" aria-busy="true" aria-label="Loading" />;
-}
-
-function SignedOut() {
-  return (
-    <FullScreenMessage
-      title="You’re signed out"
-      body="This device’s session ended or was revoked from another device. Your mail stays on the server; sign in again to continue."
-      action={{ label: 'Reload', run: () => window.location.reload() }}
-    />
-  );
-}
-
-function FullScreenMessage({
-  title,
-  body,
-  action,
-}: {
-  title: string;
-  body: string;
-  action: { label: string; run: () => void };
-}) {
-  return (
-    <main className="fullscreen-message">
-      <div className="fullscreen-message__card">
-        <h1>{title}</h1>
-        <p>{body}</p>
-        <button type="button" className="ui-btn ui-btn--primary" onClick={action.run}>
-          {action.label}
-        </button>
-      </div>
-    </main>
   );
 }

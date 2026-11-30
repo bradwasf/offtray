@@ -88,6 +88,35 @@ describe('typed API client', () => {
     off();
   });
 
+  it('a wrong code on a public route is not a session ending', async () => {
+    setTransport(recordingTransport(() => apiError(401, 'unauthenticated')).transport);
+    const listener = vi.fn();
+    const off = onUnauthenticated(listener);
+    await expect(
+      call('enroll', { body: { code: 'K7QF2M9XTD4P', deviceName: 'Safari on Mac' } }),
+    ).rejects.toMatchObject({ code: 'unauthenticated' });
+    expect(listener).not.toHaveBeenCalled();
+    off();
+  });
+
+  it('carries retryAfterSeconds from rate limits', async () => {
+    setTransport(
+      recordingTransport(() =>
+        json(429, {
+          error: {
+            code: 'rate_limited',
+            message: 'Slow down',
+            requestId: 'r',
+            retryAfterSeconds: 42,
+          },
+        }),
+      ).transport,
+    );
+    await expect(
+      call('recoverySignIn', { body: { code: 'R7KD2M4QXT', deviceName: 'x' } }),
+    ).rejects.toMatchObject({ code: 'rate_limited', retryAfterSeconds: 42 });
+  });
+
   it('refreshes the session once and retries after csrf_failed', async () => {
     let n = 0;
     const { transport, calls } = recordingTransport(() =>

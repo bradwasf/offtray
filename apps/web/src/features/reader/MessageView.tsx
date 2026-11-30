@@ -21,6 +21,7 @@ import { useMessageBody, usePrefs, useRawHeaders } from '../../api/queries';
 import { readToken } from '../../app/appearance';
 import { displayName } from '../../lib/address';
 import { cx } from '../../lib/cx';
+import { claimRemoteImages } from '../../lib/shell';
 import { formatBytes, formatFull, formatListTime } from '../../lib/time';
 import { openCompose } from '../../state/app';
 import { showToast } from '../../state/toasts';
@@ -301,6 +302,8 @@ function MessageBodyView({ m, returnFocus }: { m: MessageSummary; returnFocus: (
   const [remote, setRemote] = useState(false);
   const [showQuotes, setShowQuotes] = useState(false);
   const q = useMessageBody(m.id, remote, m.bodyState === 'ready');
+  // The desktop app allows https images only from the owner's "Load images" until this message is left.
+  useEffect(() => (remote ? claimRemoteImages() : undefined), [remote]);
   const html = q.data?.html ?? null;
   const surface = html && hasExplicitColors(html) ? 'paper' : 'theme';
   const theme = useFrameTheme(surface);

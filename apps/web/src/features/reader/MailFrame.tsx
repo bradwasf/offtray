@@ -84,7 +84,9 @@ export function MailFrame({
     if (i === null) return;
     // Reset to an idle fragment that matches no element, so the same link can be activated again.
     win.location.replace(idle);
-    const anchor = win.document.getElementById(`offtray-${mail.nonce}-${i}`)?.previousElementSibling;
+    const anchor = win.document.getElementById(
+      `offtray-${mail.nonce}-${i}`,
+    )?.previousElementSibling;
     cb.current.onLink({
       href: mail.links[i] ?? '',
       text: (anchor?.textContent ?? '').trim().slice(0, 300),

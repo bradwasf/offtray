@@ -1,7 +1,8 @@
 import { type CSSProperties, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ErrorBoundary } from '../../app/ErrorBoundary';
 import { clamp, LAYOUT_DEFAULTS, LIMITS } from '../../lib/layoutPrefs';
-import { layoutStore, setUi, useLayout, useNav, useUi } from '../../state/app';
+import { layoutStore, openCompose, setUi, useLayout, useNav, useUi } from '../../state/app';
+import { preservedDraftStore } from '../../state/unsent';
 import { ConversationList } from '../list/ConversationList';
 import { CommandPalette } from '../overlays/CommandPalette';
 import { Pickers } from '../overlays/Pickers';
@@ -40,6 +41,14 @@ export function MailApp() {
     });
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+
+  // A message that was open when the session ended comes back after signing in again.
+  useEffect(() => {
+    const kept = preservedDraftStore.get();
+    if (!kept) return;
+    preservedDraftStore.set(null);
+    openCompose({ kind: kept.kind, draftId: kept.draftId ?? undefined, restore: kept.content });
   }, []);
 
   useEffect(() => {

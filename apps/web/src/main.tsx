@@ -5,6 +5,7 @@ import './styles/layout.css';
 import './styles/sidebar.css';
 import './styles/list.css';
 import './styles/reader.css';
+import './styles/screens.css';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 import { applyInitialAppearance } from './app/appearance';

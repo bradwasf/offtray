@@ -1,0 +1,157 @@
+/*
+ * Full-window screens shown before the mail app: boot errors, sign-in and the
+ * first-run setup. Main bundle (the error screens must work when lazy chunks
+ * can't load).
+ */
+
+.wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.035em;
+  line-height: 1;
+  white-space: nowrap;
+  font-feature-settings: 'ss01', 'cv11';
+}
+.wordmark--sm {
+  font-size: 15px;
+}
+.wordmark--md {
+  font-size: 19px;
+}
+.wordmark--lg {
+  font-size: 30px;
+}
+/* A square full stop in the accent colour: the only ornament. */
+.wordmark__dot {
+  display: inline-block;
+  width: 0.2em;
+  height: 0.2em;
+  margin-left: 0.06em;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.inline-code {
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-y: auto;
+  background:
+    radial-gradient(
+      ellipse 70% 42% at 50% -8%,
+      color-mix(in srgb, var(--accent) 9%, transparent),
+      transparent 70%
+    ),
+    var(--bg);
+}
+.drag-strip {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 50;
+  height: 28px;
+  -webkit-app-region: drag;
+}
+.screen__top {
+  display: flex;
+  align-items: center;
+  height: 56px;
+  flex: none;
+  padding: 0 28px;
+}
+/* In the desktop app, keep the wordmark clear of the traffic lights and the drag strip. */
+:root[data-shell='macos'] .screen__top {
+  height: 64px;
+  padding-top: 28px;
+  padding-left: 28px;
+}
+.screen__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 20px 64px;
+}
+.screen--wide .screen__main {
+  justify-content: flex-start;
+  padding-top: 8px;
+}
+
+.boot-card {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  width: min(480px, 100%);
+}
+.boot-card__icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+}
+.boot-card__icon svg {
+  width: 22px;
+  height: 22px;
+}
+.boot-card__icon--server-error,
+.boot-card__icon--incompatible {
+  color: var(--warning);
+}
+.boot-card__icon--foreign {
+  color: var(--danger);
+}
+.boot-card__title {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.015em;
+  line-height: var(--leading-tight);
+}
+.boot-card__title:focus {
+  outline: none;
+}
+.boot-card__body {
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+  line-height: var(--leading-relaxed);
+}
+.boot-card__checks {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 14px 12px 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-sidebar);
+  color: var(--text-secondary);
+  line-height: var(--leading-base);
+  list-style: disc;
+}
+.boot-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 4px;
+}
+.boot-card__retry {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}

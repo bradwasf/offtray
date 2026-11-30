@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { openApp, rowByText } from './helpers';
+import { installShell, openApp, rowByText } from './helpers';
 
 const panes = (page: Page) => ({
   sidebar: page.getByRole('navigation', { name: 'Mailboxes' }),
@@ -67,14 +67,26 @@ test('pane dividers resize with the keyboard and remember the width', async ({ p
   ]);
 });
 
-test('Mac shell: traffic-light inset and drag regions only inside the shell', async ({ page }) => {
-  await page.addInitScript(() => {
-    (window as unknown as { __OFFTRAY_SHELL__: unknown }).__OFFTRAY_SHELL__ = { platform: 'macos' };
-  });
+test('Mac shell: traffic-light inset, and no controls under the 28px drag strip', async ({
+  page,
+}) => {
+  await installShell(page);
   await openApp(page);
   const header = page.locator('.sidebar__header');
   expect(await header.evaluate((el) => getComputedStyle(el).paddingLeft)).toBe('78px');
   await expect(page.locator('html')).toHaveAttribute('data-shell', 'macos');
+  await rowByText(page, /Q3 roadmap/).click();
+  await expect(page.locator('#reader-subject')).toBeVisible();
+  const topmost = await page.evaluate(() =>
+    Math.min(
+      ...[...document.querySelectorAll('button, input, a[href], select, textarea, [role="button"]')]
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0 && r.bottom > 0)
+        .map((r) => r.top),
+    ),
+  );
+  expect(topmost).toBeGreaterThanOrEqual(28);
+  // Without the shell there is no inset.
 });
 
 test('connection state is shown when the event stream drops', async ({ page }) => {
@@ -87,10 +99,12 @@ test('connection state is shown when the event stream drops', async ({ page }) =
   });
 });
 
-test('first run offers demo data or adding an account', async ({ page }) => {
+test('no accounts yet: setup resumes at adding mail, with demo data on offer', async ({ page }) => {
   await openApp(page, { scenario: 'empty' });
-  await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add your mail' })).toBeVisible();
   await page.getByRole('button', { name: /Explore with demo data/ }).click();
+  await expect(page.getByRole('heading', { name: 'You’re all set' })).toBeVisible();
+  await page.getByRole('button', { name: 'Open inbox' }).click();
   await expect(page.getByRole('listbox', { name: /conversations/i })).toBeVisible();
 });
 

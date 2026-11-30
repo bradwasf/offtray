@@ -97,7 +97,7 @@ export function ListHeader({
 
   return (
     <header className="list-header">
-      <div className="pane-header list-header__bar">
+      <div data-tauri-drag-region="" className="pane-header list-header__bar">
         {showSidebarButton ? (
           <IconButton
             label="Show sidebar"

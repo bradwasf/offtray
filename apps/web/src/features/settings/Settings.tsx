@@ -13,23 +13,32 @@ import {
   Switch,
 } from '@offtray/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Info, Monitor, Moon, Plus, Smartphone, Sun, X } from 'lucide-react';
+import { Info, Monitor, Moon, Plus, RefreshCw, Server, Smartphone, Sun, X } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { call, errorMessage } from '../../api/client';
-import { qk, useAccounts, usePrefs, useUpdatePreferences } from '../../api/queries';
+import { qk, useAccounts, usePrefs, useSession, useUpdatePreferences } from '../../api/queries';
+import { Wordmark } from '../../app/BootScreens';
+import { PRODUCT_VERSION } from '../../app/identity';
 import { cx } from '../../lib/cx';
-import { postToShell, isMacShell } from '../../lib/shell';
+import { isMacShell, showHostSettings } from '../../lib/shell';
 import { formatFull } from '../../lib/time';
 import { type SettingsSection, setUi } from '../../state/app';
 import { showToast } from '../../state/toasts';
 import { confirmAction } from '../overlays/Confirm';
+import { HostConfigEditor, HostingIntro, ListeningInfo, RemoteAccessGuide } from '../setup/Hosting';
+import { PairingCodePanel } from '../setup/Pairing';
+import { PasskeyCreate, PasskeyRow } from '../setup/Passkeys';
+import { useDevices, useHostConfig, usePasskeys, useRecoveryStatus } from '../setup/queries';
+import { RecoveryCodesReveal } from '../setup/Recovery';
+import '../setup/setup.css';
 import { AddAccount, TlsLine } from './AddAccount';
 
 const SECTIONS: { id: Exclude<SettingsSection, 'add-account'>; label: string }[] = [
   { id: 'appearance', label: 'Appearance' },
   { id: 'behaviour', label: 'Behaviour' },
   { id: 'accounts', label: 'Accounts' },
-  { id: 'devices', label: 'Devices' },
+  { id: 'security', label: 'Devices & security' },
+  { id: 'hosting', label: 'Hosting' },
   { id: 'about', label: 'About and privacy' },
 ];
 
@@ -80,7 +89,8 @@ export default function Settings({ section }: { section: SettingsSection }) {
               {current === 'appearance' ? <Appearance /> : null}
               {current === 'behaviour' ? <Behaviour /> : null}
               {current === 'accounts' ? <Accounts adding={section === 'add-account'} /> : null}
-              {current === 'devices' ? <Devices /> : null}
+              {current === 'security' ? <Security /> : null}
+              {current === 'hosting' ? <Hosting /> : null}
               {current === 'about' ? <About /> : null}
             </div>
           </div>
@@ -550,15 +560,18 @@ function AccountItem({ account: a }: { account: Account }) {
   );
 }
 
-/* ----------------------------------------------------------------- devices */
+/* -------------------------------------------------------- devices & security */
 
-function Devices() {
+function Security() {
   const qc = useQueryClient();
   const prefs = usePrefs();
-  const q = useQuery({
-    queryKey: qk.devices,
-    queryFn: async () => (await call('listDevices')).items,
-  });
+  const devices = useDevices();
+  const passkeys = usePasskeys();
+  const recovery = useRecoveryStatus();
+  const [addingPasskey, setAddingPasskey] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  const fmt = (iso: string) => formatFull(iso, prefs.timezone);
+
   const revoke = async (id: string, current: boolean, name: string) => {
     const ok = await confirmAction({
       title: current ? 'Sign out this device?' : `Sign out “${name}”?`,
@@ -576,40 +589,198 @@ function Devices() {
       showToast({ tone: 'danger', message: errorMessage(e) });
     }
   };
+
+  const removePasskey = async (id: string, name: string) => {
+    const list = passkeys.data ?? [];
+    const remaining = recovery.data?.remaining ?? 0;
+    if (list.length === 1 && remaining === 0) {
+      const create = await confirmAction({
+        title: 'Create recovery codes first',
+        body: `“${name}” is your only passkey and you have no recovery codes left. Without either, a new browser could only sign in with a pairing code from a device that’s still signed in. Create recovery codes, then remove the passkey.`,
+        confirmLabel: 'Create recovery codes',
+        cancelLabel: 'Keep passkey',
+        tone: 'primary',
+      });
+      if (create) setRegenerating(true);
+      return;
+    }
+    const ok = await confirmAction({
+      title: `Remove the passkey “${name}”?`,
+      body:
+        list.length === 1
+          ? `It’s your last passkey. You can still sign in with one of your ${remaining} recovery codes or a pairing code.`
+          : 'It won’t work for signing in to this server any more. The device itself keeps it until you delete it there.',
+      confirmLabel: 'Remove passkey',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await call('deletePasskey', { params: { passkeyId: id } });
+      await qc.invalidateQueries({ queryKey: qk.passkeys });
+      showToast({ message: `Removed “${name}”` });
+    } catch (e) {
+      showToast({ tone: 'danger', message: errorMessage(e) });
+    }
+  };
+
+  const regenerate = async () => {
+    const ok = await confirmAction({
+      title: 'Create new recovery codes?',
+      body: 'Your current recovery codes will stop working immediately. The new ones are shown once.',
+      confirmLabel: 'Create new codes',
+      tone: 'danger',
+    });
+    if (ok) setRegenerating(true);
+  };
+
+  const r = recovery.data;
   return (
-    <Section
-      title="Devices"
-      description="Devices signed in to this server. Sign out any you don’t recognise."
-    >
-      {q.isPending ? <Spinner label="Loading devices" /> : null}
-      {q.isError ? <Banner tone="danger">{errorMessage(q.error)}</Banner> : null}
-      <ul className="device-list">
-        {q.data?.map((d) => (
-          <li key={d.id} className="device">
-            <span className="device__icon" aria-hidden="true">
-              {d.kind === 'desktop' ? <Monitor /> : <Smartphone />}
-            </span>
-            <span className="device__text">
-              <span className="device__name">
-                {d.deviceName}
-                {d.current ? <span className="badge">This device</span> : null}
+    <>
+      <Section title="Add a device">
+        <PairingCodePanel />
+      </Section>
+
+      <Section
+        title="Signed-in devices"
+        description="Devices signed in to this server. Sign out any you don’t recognise."
+      >
+        {devices.isPending ? <Spinner label="Loading devices" /> : null}
+        {devices.isError ? <Banner tone="danger">{errorMessage(devices.error)}</Banner> : null}
+        <ul className="device-list">
+          {devices.data?.map((d) => (
+            <li key={d.id} className="device">
+              <span className="device__icon" aria-hidden="true">
+                {d.kind === 'desktop' ? <Monitor /> : <Smartphone />}
               </span>
-              <span className="device__meta">
-                Last active {formatFull(d.lastSeenAt, prefs.timezone)} · expires{' '}
-                {formatFull(d.expiresAt, prefs.timezone)}
+              <span className="device__text">
+                <span className="device__name">
+                  {d.deviceName}
+                  {d.current ? <span className="badge">This device</span> : null}
+                </span>
+                <span className="device__meta">
+                  Last active {fmt(d.lastSeenAt)} · expires {fmt(d.expiresAt)}
+                </span>
               </span>
-            </span>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => void revoke(d.id, d.current, d.deviceName)}
-            >
-              Sign out
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => void revoke(d.id, d.current, d.deviceName)}
+              >
+                Sign out
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      <Section
+        title="Passkeys"
+        description="Sign in on a new browser with your fingerprint, face or device PIN. Passkeys can’t be phished or reused elsewhere."
+      >
+        {passkeys.isPending ? <Spinner label="Loading passkeys" /> : null}
+        {passkeys.data?.length ? (
+          <ul className="device-list">
+            {passkeys.data.map((p) => (
+              <PasskeyRow
+                key={p.id}
+                passkey={p}
+                timezoneFormat={fmt}
+                onRemove={() => void removePasskey(p.id, p.name)}
+              />
+            ))}
+          </ul>
+        ) : passkeys.isSuccess ? (
+          <p className="settings__empty">No passkeys yet.</p>
+        ) : null}
+        {addingPasskey ? (
+          <div className="inset-panel">
+            <PasskeyCreate
+              submitLabel="Add passkey"
+              onCreated={(p) => {
+                setAddingPasskey(false);
+                showToast({ tone: 'success', message: `Added “${p.name}”` });
+              }}
+            />
+            <Button size="sm" variant="ghost" onClick={() => setAddingPasskey(false)}>
+              Cancel
             </Button>
-          </li>
-        ))}
-      </ul>
-    </Section>
+          </div>
+        ) : (
+          <Button icon={<Plus />} onClick={() => setAddingPasskey(true)}>
+            Add a passkey
+          </Button>
+        )}
+      </Section>
+
+      <Section
+        title="Recovery codes"
+        description="Single-use codes that sign you in when you have no passkey and no signed-in device."
+      >
+        {recovery.isPending ? <Spinner label="Loading recovery status" /> : null}
+        {r ? (
+          r.generatedAt === null ? (
+            <Banner tone="warning">You haven’t created recovery codes yet.</Banner>
+          ) : (
+            <p className={r.remaining <= 2 ? 'recovery-status is-low' : 'recovery-status'}>
+              <strong>
+                {r.remaining} {r.remaining === 1 ? 'code' : 'codes'} left
+              </strong>{' '}
+              · created {fmt(r.generatedAt)}
+              {r.remaining <= 2 ? ' · create a new set soon' : ''}
+            </p>
+          )
+        ) : null}
+        {regenerating ? (
+          <div className="inset-panel">
+            <RecoveryCodesReveal
+              autoStart
+              doneLabel="Done"
+              onDone={() => setRegenerating(false)}
+              onCancel={() => setRegenerating(false)}
+            />
+          </div>
+        ) : r ? (
+          <Button
+            icon={<RefreshCw />}
+            onClick={() => (r.generatedAt === null ? setRegenerating(true) : void regenerate())}
+          >
+            {r.generatedAt === null ? 'Create recovery codes' : 'Create new codes…'}
+          </Button>
+        ) : null}
+      </Section>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ hosting */
+
+function Hosting() {
+  const host = useHostConfig();
+  const session = useSession();
+  const hostMode = session.data?.mode === 'desktop-host';
+  return (
+    <>
+      <Section title="Hosting">
+        <HostingIntro />
+        {host.data ? <ListeningInfo host={host.data} /> : <Spinner label="Loading" />}
+        {hostMode && isMacShell() ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<Server />}
+            onClick={() => showHostSettings()}
+          >
+            Open server settings…
+          </Button>
+        ) : null}
+      </Section>
+      <Section title="Addresses">
+        <HostConfigEditor />
+      </Section>
+      <Section title="Reach it from other devices">
+        <RemoteAccessGuide port={host.data?.listen.port ?? 0} />
+      </Section>
+    </>
   );
 }
 
@@ -626,7 +797,9 @@ function About() {
         <dl className="facts">
           <div>
             <dt>App</dt>
-            <dd>{__APP_NAME__} (name is provisional)</dd>
+            <dd>
+              <Wordmark size="sm" /> <span className="facts__version">{PRODUCT_VERSION}</span>
+            </dd>
           </div>
           <div>
             <dt>Server</dt>
@@ -653,12 +826,8 @@ function About() {
             </div>
           ) : null}
         </dl>
-        {isMacShell() ? (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => postToShell({ type: 'show_host_settings' })}
-          >
+        {isMacShell() && s?.mode === 'desktop-host' ? (
+          <Button size="sm" variant="secondary" onClick={() => showHostSettings()}>
             Server settings…
           </Button>
         ) : null}

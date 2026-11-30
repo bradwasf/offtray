@@ -1,6 +1,7 @@
 import type {
   AccountId,
   ConversationId,
+  DraftContent,
   DraftKind,
   EmailAddress,
   MailboxId,
@@ -138,10 +139,12 @@ export interface ComposeIntent {
   subject?: string;
   /** Opened from mailto: in mail content. */
   fromMailto?: boolean;
+  /** Text kept in memory across a sign-out, applied over the stored draft. */
+  restore?: DraftContent;
 }
 
 export type SettingsSection =
-  'appearance' | 'behaviour' | 'accounts' | 'add-account' | 'devices' | 'about';
+  'appearance' | 'behaviour' | 'accounts' | 'add-account' | 'security' | 'hosting' | 'about';
 
 export interface UiState {
   palette: boolean;

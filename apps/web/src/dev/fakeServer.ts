@@ -18,6 +18,7 @@ import {
   type SessionInfo,
 } from '@offtray/contracts';
 import type { EventStreamLike, Transport } from '../api/transport';
+import { FAKE_RECOVERY_CODES, FAKE_SETUP_CODE, FakeAuth } from './fakeAuth';
 import { seedAccounts } from './dataset';
 import { FakeDb, HttpError, type Scenario } from './fakeDb';
 
@@ -39,8 +40,25 @@ const compiled: Compiled[] = (Object.entries(routes) as [RouteName, RouteDef][])
   }))
   .sort((a, b) => a.paramCount - b.paramCount);
 
+/** How `/meta` answers: an Offtray server, or the ways a wrong or missing server looks. */
+export type FakeMetaMode = 'ok' | 'down' | 'html' | 'foreign' | 'old' | 'v2' | 'error';
+
 export interface FakeControls {
   db: FakeDb;
+  auth: FakeAuth;
+  /** The one-time owner setup code "printed on the server console". */
+  setupCode: string;
+  /** Recovery codes valid at start in the signed-out scenarios. */
+  recoveryCodes: readonly string[];
+  setMeta: (mode: FakeMetaMode) => void;
+  /** Ends this device's session as if revoked elsewhere (401s plus a `session_ended` event). */
+  endSession: () => void;
+  /** Issues a pairing code as if created on another signed-in device. */
+  issuePairingCode: () => string;
+  /** Redeems a pairing code issued by this fake (used to pair a second browser context). */
+  redeemPairing: (code: string, deviceName: string) => boolean;
+  /** Decide pending OAuth authorizations explicitly. */
+  setOAuthOutcome: (status: 'complete' | 'denied' | 'failed' | 'expired' | null) => void;
   emit: (ev: ServerEvent) => void;
   /** Make the next call(s) of a route fail: `http` answers 503, `result` returns status "failed" (performAction only). */
   failNext: (route: RouteName, mode?: 'http' | 'result', times?: number) => void;
@@ -56,6 +74,8 @@ export interface FakeControls {
 declare global {
   interface Window {
     __FAKE_API__?: FakeControls;
+    /** Installed by tests to let a second browser context redeem codes issued by the first. */
+    __fakePeerRedeem?: (code: string, deviceName: string) => Promise<boolean>;
   }
 }
 
@@ -81,9 +101,16 @@ function apiError(
   code: string,
   message: string,
   details?: { path: string; message: string }[],
+  retryAfterSeconds?: number,
 ) {
   return json(status, {
-    error: { code, message, requestId: `req_${Math.random().toString(36).slice(2, 10)}`, details },
+    error: {
+      code,
+      message,
+      requestId: `req_${Math.random().toString(36).slice(2, 10)}`,
+      details,
+      retryAfterSeconds,
+    },
   });
 }
 
@@ -104,6 +131,61 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       ? { undoSendSeconds: Number(params.get('fake.undoSend')) }
       : {}),
   });
+
+  // Owner setup and sign-in state. Defaults keep the app signed in on the desktop host.
+  const authState = (params.get('fake.auth') ?? 'signed-in') as
+    'signed-in' | 'signed-out' | 'needs-owner';
+  const num = (key: string, fallback: number) => {
+    const v = params.get(key);
+    return v === null ? fallback : Number(v);
+  };
+  const auth = new FakeAuth(() => Date.now(), {
+    mode:
+      (params.get('fake.mode') as 'desktop-host' | 'headless' | null) ??
+      (authState === 'signed-in' ? 'desktop-host' : 'headless'),
+    setup: authState === 'needs-owner' ? 'needs_owner' : 'ready',
+    passkeys: num('fake.passkeys', authState === 'needs-owner' ? 0 : 1),
+    recovery: num('fake.recovery', authState === 'needs-owner' ? 0 : 1) === 1,
+    lockoutSeconds: num('fake.lockout', 30),
+    pairingSeconds: num('fake.pairing', 300),
+    oauthPolls: num('fake.oauthPolls', 2),
+  });
+  let metaMode = (params.get('fake.meta') ?? 'ok') as FakeMetaMode;
+  if (authState !== 'signed-in') db.signedOut = true;
+  if (authState === 'needs-owner') db.sessions = db.sessions.filter((x) => x.current);
+  const current = () => db.sessions.find((x) => x.current);
+  const signIn = (deviceName: string) => {
+    db.signedOut = false;
+    const now = Date.now();
+    const kind = window.__OFFTRAY_SHELL__ ? ('desktop' as const) : ('browser' as const);
+    db.sessions = [
+      ...db.sessions.filter((x) => !x.current),
+      {
+        id: `ses_${now.toString(36)}` as SessionInfo['sessionId'],
+        deviceName,
+        kind,
+        createdAt: new Date(now).toISOString(),
+        lastSeenAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + 30 * 86_400_000).toISOString(),
+        current: true,
+      },
+    ];
+    return sessionInfo();
+  };
+  const sessionInfo = (): SessionInfo => {
+    const cur = current();
+    return {
+      sessionId: (cur?.id ?? 'ses_current') as SessionInfo['sessionId'],
+      deviceName: cur?.deviceName ?? 'This Mac',
+      kind: cur?.kind ?? 'desktop',
+      csrfToken: CSRF,
+      expiresAt: cur?.expiresAt ?? new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      serverVersion: '0.1.0-fake',
+      apiVersion: 'v1',
+      mode: auth.mode,
+      demo: false,
+    };
+  };
   const streams = new Set<FakeEventStream>();
   let eventsDown = false;
   const failures = new Map<RouteName, { mode: 'http' | 'result'; times: number }>();
@@ -145,20 +227,78 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
     init: RequestInit,
   ): Promise<Response> => {
     switch (name) {
-      case 'getSession': {
-        const info: SessionInfo = {
-          sessionId: 'ses_current' as SessionInfo['sessionId'],
-          deviceName: 'This Mac',
-          kind: 'desktop',
-          csrfToken: CSRF,
-          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
-          serverVersion: '0.1.0-fake',
-          apiVersion: 'v1',
-          mode: 'desktop-host',
-          demo: false,
-        };
-        return json(200, info);
+      case 'getSession':
+        return json(200, sessionInfo());
+      case 'getMeta':
+        return json(200, auth.meta());
+      case 'enroll': {
+        const b = body as { code: string; deviceName: string };
+        const peer = window.__fakePeerRedeem;
+        await auth.enroll(b.code, peer ? (c) => peer(c, b.deviceName) : undefined);
+        return json(200, signIn(b.deviceName));
       }
+      case 'createPairingCode':
+        return json(200, auth.createPairingCode());
+      case 'passkeyRegisterOptions':
+        return json(200, auth.registerOptions());
+      case 'passkeyRegisterVerify': {
+        const b = body as {
+          challengeId: string;
+          name: string;
+          credential: Record<string, unknown>;
+        };
+        return json(200, auth.registerVerify(b.challengeId, b.name, b.credential));
+      }
+      case 'passkeyLoginOptions':
+        return json(200, auth.loginOptions());
+      case 'passkeyLoginVerify': {
+        const b = body as {
+          challengeId: string;
+          deviceName: string;
+          credential: Record<string, unknown>;
+        };
+        auth.loginVerify(b.challengeId, b.credential);
+        return json(200, signIn(b.deviceName));
+      }
+      case 'listPasskeys':
+        return json(200, { items: auth.passkeys });
+      case 'deletePasskey':
+        auth.deletePasskey(p.passkeyId ?? '');
+        return json(204, undefined);
+      case 'getRecoveryStatus':
+        return json(200, auth.recoveryStatus());
+      case 'regenerateRecoveryCodes':
+        return json(200, auth.regenerateRecovery());
+      case 'recoverySignIn': {
+        const b = body as { code: string; deviceName: string };
+        auth.recoverySignIn(b.code);
+        return json(200, signIn(b.deviceName));
+      }
+      case 'getHostConfig':
+        return json(200, auth.host);
+      case 'updateHostConfig': {
+        const b = body as { origins: string[]; relyingPartyId: string | null };
+        return json(200, auth.updateHost(b.origins, b.relyingPartyId));
+      }
+      case 'startOAuth': {
+        const b = body as { clientId: string };
+        return json(200, auth.startOAuth(b.clientId));
+      }
+      case 'getOAuthAuthorization':
+        return json(200, auth.pollOAuth(p.authorizationId ?? ''));
+      case 'oauthCallback':
+        return new Response('<!doctype html><title>Done</title><p>You can close this window.</p>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        });
+      case 'suggestRecipients':
+        return json(200, {
+          items: db.suggestRecipients(
+            String(q.q),
+            q.accountId as string | undefined,
+            Number(q.limit ?? 8),
+          ),
+        });
       case 'logout':
         db.signedOut = true;
         return json(204, undefined);
@@ -177,7 +317,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
         return json(200, {
           serverVersion: '0.1.0-fake',
           apiVersion: 'v1',
-          mode: 'desktop-host',
+          mode: auth.mode,
           demo: false,
           startedAt: new Date(Date.now() - 3_600_000).toISOString(),
           storage: { encrypted: true, cipher: 'sqlcipher (AES-256)', schemaVersion: 1 },
@@ -212,6 +352,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
                 'Requires an app-specific password; your normal password will be rejected.',
                 'Two-step verification must be on to create one.',
               ],
+              automaticSentCopy: false,
             },
             {
               id: 'quill-mail',
@@ -226,6 +367,23 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
               notes: [
                 'Implemented against the protocol specification; not yet tested against the live service.',
               ],
+              automaticSentCopy: false,
+            },
+            {
+              id: 'gmail',
+              name: 'Gmail',
+              provider: 'gmail',
+              status: 'fixture-tested',
+              domains: [],
+              imap: null,
+              smtp: null,
+              authMethods: ['oauth2'],
+              helpUrl: null,
+              notes: [
+                'Uses your own Google Cloud OAuth client; nothing is brokered by the project.',
+                'Gmail saves sent messages itself.',
+              ],
+              automaticSentCopy: true,
             },
             {
               id: 'oauth-sample',
@@ -238,6 +396,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
               authMethods: ['oauth2'],
               helpUrl: null,
               notes: ['Sign-in through the provider is planned and not available yet.'],
+              automaticSentCopy: true,
             },
           ],
         };
@@ -303,15 +462,25 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
         });
       }
       case 'createAccount': {
-        const req = body as { provider: string; displayName?: string; emailAddress?: string };
+        const req = body as {
+          provider: string;
+          displayName?: string;
+          emailAddress?: string;
+          authorizationId?: string;
+        };
+        if (req.provider === 'gmail')
+          req.emailAddress = auth.consumeOAuth(req.authorizationId ?? '');
         const template = seedAccounts(Date.now())[req.provider === 'mock' ? 0 : 0] as Account;
         const n = db.accounts.length;
         const id = `acc_new${Date.now().toString(36)}` as AccountId;
         const account: Account = {
           ...template,
           id,
-          provider: req.provider === 'mock' ? 'mock' : 'imap-smtp',
-          displayName: req.displayName ?? (req.provider === 'mock' ? 'Demo' : 'New account'),
+          provider:
+            req.provider === 'mock' ? 'mock' : req.provider === 'gmail' ? 'gmail' : 'imap-smtp',
+          displayName:
+            req.displayName ??
+            (req.provider === 'mock' ? 'Demo' : req.provider === 'gmail' ? 'Gmail' : 'New account'),
           emailAddress: req.emailAddress ?? 'demo@example.com',
           colorIndex: (n * 3 + 2) % 8,
           identities: template.identities.map((i) => ({
@@ -478,6 +647,27 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
     const { name, def } = match;
     const headers = new Headers(init.headers);
 
+    if (name === 'getMeta' && metaMode !== 'ok') {
+      calls.push({ route: name, method });
+      switch (metaMode) {
+        case 'down':
+          throw new TypeError('Failed to fetch');
+        case 'html':
+          return new Response('<!doctype html><title>Router</title><h1>Welcome</h1>', {
+            status: 200,
+            headers: { 'content-type': 'text/html' },
+          });
+        case 'foreign':
+          return json(200, { name: 'some-other-service', version: '2.4' });
+        case 'old':
+          return apiError(404, 'not_found', 'No such route.');
+        case 'v2':
+          return json(200, { ...auth.meta(), apiVersion: 'v2', serverVersion: '3.0.0' });
+        case 'error':
+          return apiError(503, 'unavailable', 'The server is starting.');
+      }
+    }
+
     let body: unknown;
     if (typeof init.body === 'string') {
       try {
@@ -490,7 +680,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
 
     if (db.signedOut && def.auth === 'session')
       return apiError(401, 'unauthenticated', 'Sign in again.');
-    if (method !== 'GET' && headers.get(CSRF_HEADER) !== CSRF)
+    if (def.auth === 'session' && method !== 'GET' && headers.get(CSRF_HEADER) !== CSRF)
       return apiError(403, 'csrf_failed', 'Missing or invalid CSRF token.');
 
     const failure = failures.get(name);
@@ -547,7 +737,8 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       }
       return await handle(name, groups, query, body, init);
     } catch (e) {
-      if (e instanceof HttpError) return apiError(e.status, e.code, e.message);
+      if (e instanceof HttpError)
+        return apiError(e.status, e.code, e.message, undefined, e.retryAfterSeconds);
       return apiError(500, 'internal', 'Fake server error.');
     }
   };
@@ -575,6 +766,34 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
 
   const controls: FakeControls = {
     db,
+    auth,
+    setupCode: FAKE_SETUP_CODE,
+    recoveryCodes: FAKE_RECOVERY_CODES,
+    setMeta: (mode) => {
+      metaMode = mode;
+    },
+    endSession: () => {
+      db.signedOut = true;
+      emit({ type: 'session_ended' });
+    },
+    issuePairingCode: () => auth.createPairingCode().code,
+    redeemPairing: (code, deviceName) => {
+      if (!auth.redeemPairing(code)) return false;
+      const now = Date.now();
+      db.sessions.push({
+        id: `ses_peer${now.toString(36)}` as SessionInfo['sessionId'],
+        deviceName,
+        kind: 'browser',
+        createdAt: new Date(now).toISOString(),
+        lastSeenAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + 30 * 86_400_000).toISOString(),
+        current: false,
+      });
+      return true;
+    },
+    setOAuthOutcome: (status) => {
+      auth.oauthOverride = status;
+    },
     emit,
     calls,
     failNext: (route, mode = 'http', times = 1) => failures.set(route, { mode, times }),

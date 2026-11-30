@@ -231,3 +231,8 @@
   color: var(--text-muted);
   font-size: var(--text-xs);
 }
+/* Item totals (drafts, snoozed, scheduled, pinned) read as counts of things, not unread mail. */
+.nav-item__count.is-total {
+  color: var(--text-muted);
+  font-weight: var(--weight-regular);
+}

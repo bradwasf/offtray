@@ -41,6 +41,7 @@ import {
   useNav,
 } from '../../state/app';
 import type { LayoutMode } from '../layout/MailApp';
+import { Wordmark } from '../../app/BootScreens';
 import { ConnectionStatus } from './ConnectionStatus';
 
 interface ViewDef {
@@ -69,6 +70,17 @@ const VIEWS: ViewDef[] = [
 
 /** Counts are unread counts; for these views a badge would mislead, so they show none. */
 const UNCOUNTED = new Set<ViewId>(['sent', 'done', 'all', 'trash', 'junk']);
+/** Views where the number of items reads better than an unread count. */
+const TOTALED = new Set<ViewId>(['drafts', 'snoozed', 'scheduled', 'pinned']);
+
+type Counts = ReturnType<typeof useCounts>['data'];
+
+function badgeFor(view: ViewId, counts: Counts): { count: number; total: boolean } {
+  if (UNCOUNTED.has(view) || !counts) return { count: 0, total: false };
+  const total = counts.totals?.[view];
+  if (TOTALED.has(view) && total !== undefined) return { count: total, total: true };
+  return { count: counts.unified[view] ?? 0, total: false };
+}
 
 export function Sidebar({ visible, mode }: { visible: boolean; mode: LayoutMode }) {
   const counts = useCounts().data;
@@ -85,7 +97,7 @@ export function Sidebar({ visible, mode }: { visible: boolean; mode: LayoutMode 
   const views = VIEWS.filter(
     (v) =>
       !v.optional ||
-      (counts?.unified[v.view] ?? 0) > 0 ||
+      badgeFor(v.view, counts).count > 0 ||
       (location.kind === 'view' && location.view === v.view),
   );
 
@@ -96,8 +108,14 @@ export function Sidebar({ visible, mode }: { visible: boolean; mode: LayoutMode 
       data-visible={visible}
       hidden={!visible && mode !== 'wide' ? true : undefined}
     >
-      <div className="pane-header sidebar__header">
-        {!isMacShell() ? <span className="sidebar__app-name">{__APP_NAME__}</span> : <span />}
+      <div data-tauri-drag-region="" className="pane-header sidebar__header">
+        {!isMacShell() ? (
+          <span className="sidebar__app-name">
+            <Wordmark size="sm" />
+          </span>
+        ) : (
+          <span />
+        )}
         <div className="sidebar__header-actions">
           <IconButton label="New message" shortcut="C" onClick={() => openCompose({ kind: 'new' })}>
             <SquarePen />
@@ -121,7 +139,7 @@ export function Sidebar({ visible, mode }: { visible: boolean; mode: LayoutMode 
                 key={v.view}
                 icon={<v.icon />}
                 label={v.label}
-                count={UNCOUNTED.has(v.view) ? 0 : (counts?.unified[v.view] ?? 0)}
+                {...badgeFor(v.view, counts)}
                 emphasize={v.view === 'inbox'}
                 current={sameLocation(location, { kind: 'view', view: v.view })}
                 onClick={() => go({ kind: 'view', view: v.view })}
@@ -149,7 +167,7 @@ export function Sidebar({ visible, mode }: { visible: boolean; mode: LayoutMode 
                     key={v.view}
                     icon={<v.icon />}
                     label={v.label}
-                    count={UNCOUNTED.has(v.view) ? 0 : (counts?.unified[v.view] ?? 0)}
+                    {...badgeFor(v.view, counts)}
                     current={sameLocation(location, { kind: 'view', view: v.view })}
                     onClick={() => go({ kind: 'view', view: v.view })}
                   />
@@ -194,6 +212,7 @@ function NavItem({
   icon,
   label,
   count,
+  total = false,
   current,
   onClick,
   emphasize,
@@ -204,6 +223,8 @@ function NavItem({
   icon: ReactNode;
   label: string;
   count: number;
+  /** The count is a number of items, not of unread ones. */
+  total?: boolean;
   current: boolean;
   onClick: () => void;
   emphasize?: boolean;
@@ -233,8 +254,8 @@ function NavItem({
         {trailing}
         {count > 0 ? (
           <span
-            className={cx('nav-item__count', emphasize && 'is-strong')}
-            aria-label={`${count} unread`}
+            className={cx('nav-item__count', emphasize && 'is-strong', total && 'is-total')}
+            aria-label={total ? `${count} ${count === 1 ? 'item' : 'items'}` : `${count} unread`}
           >
             {count > 999 ? '999+' : count}
           </span>

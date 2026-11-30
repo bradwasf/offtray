@@ -254,7 +254,12 @@ function ReaderToolbar({
   const ids = [id];
   const canDone = canAll(ctx, ids, 'archive');
   return (
-    <div className="pane-header reader-toolbar" role="toolbar" aria-label="Conversation actions">
+    <div
+      data-tauri-drag-region=""
+      className="pane-header reader-toolbar"
+      role="toolbar"
+      aria-label="Conversation actions"
+    >
       {mode === 'narrow' ? (
         <IconButton label="Back to list" shortcut="Esc" onClick={() => openConversation(null)}>
           <ArrowLeft />

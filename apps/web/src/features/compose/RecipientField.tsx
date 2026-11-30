@@ -1,12 +1,23 @@
-import type { EmailAddress } from '@offtray/contracts';
-import { useQueryClient } from '@tanstack/react-query';
+import type { AccountId, EmailAddress } from '@offtray/contracts';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { TriangleExclamationPoint, X } from 'lucide-react';
-import { type ClipboardEvent, type KeyboardEvent, useId, useMemo, useRef, useState } from 'react';
-import { forEachListCache } from '../../api/queries';
+import {
+  type ClipboardEvent,
+  type KeyboardEvent,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { call } from '../../api/client';
+import { forEachListCache, qk } from '../../api/queries';
 import { formatAddress, isValidAddress, parseRecipients } from '../../lib/address';
 import { cx } from '../../lib/cx';
 
 interface Props {
+  /** Narrows suggestions to correspondents of the sending account. */
+  accountId?: AccountId;
   label: string;
   value: EmailAddress[];
   onChange: (next: EmailAddress[]) => void;
@@ -14,7 +25,34 @@ interface Props {
   trailing?: React.ReactNode;
 }
 
-/** Known correspondents from cached lists, for suggestions. Memory only. */
+export const SUGGEST_DEBOUNCE_MS = 160;
+
+/**
+ * Correspondents from the server (`suggestRecipients`), debounced. The typed
+ * text goes only to the server's own route and is never logged or stored; the
+ * result cache is short-lived. Falls back to addresses already in memory.
+ */
+function useSuggestions(text: string, accountId: AccountId | undefined, enabled: boolean) {
+  const [debounced, setDebounced] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(text.trim().slice(0, 128)), SUGGEST_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [text]);
+  const q = useQuery({
+    queryKey: qk.recipients(debounced, accountId ?? null),
+    enabled: enabled && debounced.length > 0,
+    queryFn: async ({ signal }) =>
+      (await call('suggestRecipients', { query: { q: debounced, accountId, limit: 8 }, signal }))
+        .items,
+    staleTime: 30_000,
+    gcTime: 60_000,
+    retry: false,
+    placeholderData: (prev) => prev,
+  });
+  return { items: q.data, failed: q.isError };
+}
+
+/** Known correspondents from cached lists: the fallback when the server can't suggest. Memory only. */
 function useKnownAddresses(): EmailAddress[] {
   const qc = useQueryClient();
   return useMemo(() => {
@@ -29,25 +67,29 @@ function useKnownAddresses(): EmailAddress[] {
   }, [qc]);
 }
 
-export function RecipientField({ label, value, onChange, autoFocus, trailing }: Props) {
+export function RecipientField({ accountId, label, value, onChange, autoFocus, trailing }: Props) {
   const [text, setText] = useState('');
   const [hint, setHint] = useState(0);
+  const [dismissed, setDismissed] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const id = useId();
   const known = useKnownAddresses();
+  const remote = useSuggestions(text, accountId, !dismissed);
 
   const suggestions = useMemo(() => {
     const t = text.trim().toLowerCase();
-    if (t.length < 1) return [];
+    if (t.length < 1 || dismissed) return [];
     const taken = new Set(value.map((v) => v.address.toLowerCase()));
-    return known
-      .filter(
-        (a) =>
-          !taken.has(a.address.toLowerCase()) &&
-          (a.address.toLowerCase().includes(t) || (a.name ?? '').toLowerCase().includes(t)),
-      )
-      .slice(0, 6);
-  }, [text, known, value]);
+    const matches = (a: EmailAddress) =>
+      a.address.toLowerCase().includes(t) || (a.name ?? '').toLowerCase().includes(t);
+    const source = remote.failed || !remote.items ? known : remote.items;
+    // Results for a previous prefix are filtered against what's typed now.
+    return source.filter((a) => !taken.has(a.address.toLowerCase()) && matches(a)).slice(0, 6);
+  }, [text, known, remote.items, remote.failed, value, dismissed]);
+
+  useEffect(() => {
+    if (hint >= suggestions.length && suggestions.length > 0) setHint(suggestions.length - 1);
+  }, [hint, suggestions.length]);
 
   const commit = (raw: string) => {
     const parsed = parseRecipients(raw);
@@ -59,6 +101,13 @@ export function RecipientField({ label, value, onChange, autoFocus, trailing }: 
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (suggestions.length > 0 && e.key === 'Escape') {
+      // Close the suggestions first; a second Escape reaches the composer.
+      e.preventDefault();
+      e.stopPropagation();
+      setDismissed(true);
+      return;
+    }
     if (suggestions.length > 0 && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
       setHint((h) =>
@@ -147,6 +196,7 @@ export function RecipientField({ label, value, onChange, autoFocus, trailing }: 
           onChange={(e) => {
             setText(e.target.value);
             setHint(0);
+            setDismissed(false);
           }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
@@ -163,7 +213,7 @@ export function RecipientField({ label, value, onChange, autoFocus, trailing }: 
         >
           {suggestions.map((s, i) => (
             <li
-              key={s.address}
+              key={s.address.toLowerCase()}
               id={`${id}-${i}`}
               role="option"
               aria-selected={i === hint}

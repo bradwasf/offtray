@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { openApp, rowByText } from './helpers';
+import { fakeUrl, openApp, openSettings, rowByText } from './helpers';
 
 /** Design review captures (synthetic data only). Written to apps/web/screenshots (git-ignored). */
 const OUT = 'screenshots';
@@ -114,10 +114,11 @@ for (const theme of ['dark', 'light'] as const) {
       });
     }
 
-    test('onboarding', async ({ page }) => {
+    test('add mail (setup)', async ({ page }) => {
       await openApp(page, { theme, scenario: 'empty' });
-      await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible();
-      await shot(page, `${theme}-13-onboarding`);
+      await expect(page.getByRole('heading', { name: 'Add your mail' })).toBeVisible();
+      await page.waitForTimeout(300);
+      await shot(page, `${theme}-13-setup-add-mail`);
     });
 
     test('empty and shortcuts', async ({ page }) => {
@@ -130,6 +131,109 @@ for (const theme of ['dark', 'light'] as const) {
       await page.keyboard.press('Shift+?');
       await page.waitForTimeout(300);
       await shot(page, `${theme}-15-shortcuts`);
+    });
+
+    test('boot: unreachable and wrong server', async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.goto(fakeUrl({ fake: { meta: 'down' } }));
+      await expect(page.getByRole('heading', { name: /Can’t reach/ })).toBeVisible();
+      await shot(page, `${theme}-16-boot-unreachable`);
+      await page.goto(fakeUrl({ fake: { meta: 'v2' } }));
+      await expect(page.getByRole('heading', { name: /don’t match/ })).toBeVisible();
+      await shot(page, `${theme}-16-boot-incompatible`);
+    });
+
+    test('sign in', async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.goto(fakeUrl({ fake: { auth: 'signed-out', lockout: 300 } }));
+      await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+      await shot(page, `${theme}-17-sign-in`);
+      await page.getByRole('button', { name: /Use a recovery code/ }).click();
+      await page.getByLabel('Recovery code').fill('R7KD2-M4Q');
+      await shot(page, `${theme}-18-sign-in-recovery`);
+      await page.getByRole('button', { name: /Other ways/ }).click();
+      await page.getByRole('button', { name: /Enter a pairing code/ }).click();
+      for (let i = 0; i < 5; i += 1) {
+        await page.getByLabel('Pairing code').fill(`ZZZZ-ZZZZ-ZZZ${i}`);
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+        await page.waitForTimeout(80);
+      }
+      await expect(page.getByTestId('lockout')).toBeVisible();
+      await shot(page, `${theme}-18-sign-in-lockout`);
+    });
+
+    test('first-run setup', async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.goto(fakeUrl({ scenario: 'empty', theme, fake: { auth: 'needs-owner' } }));
+      await expect(page.getByRole('heading', { name: 'Claim this server' })).toBeVisible();
+      const code = await page.evaluate(() => window.__FAKE_API__?.setupCode ?? '');
+      await page.getByLabel('Setup code').fill(code.slice(0, 9));
+      await shot(page, `${theme}-19-setup-claim`);
+      await page.getByLabel('Setup code').fill(code);
+      await page.getByRole('button', { name: 'Claim server' }).click();
+      await expect(page.getByRole('heading', { name: 'Secure your access' })).toBeVisible();
+      await page.waitForTimeout(300);
+      await shot(page, `${theme}-20-setup-secure`);
+      await page.getByRole('button', { name: 'Show my recovery codes' }).click();
+      await expect(page.getByTestId('recovery-codes')).toBeVisible();
+      await page.getByTestId('recovery-codes').scrollIntoViewIfNeeded();
+      await shot(page, `${theme}-20-setup-recovery-codes`);
+      await page.getByLabel('I saved these codes somewhere safe').check();
+      await page.getByRole('button', { name: 'Continue' }).click();
+      await expect(page.getByRole('heading', { name: /Reach it from/ })).toBeVisible();
+      await page.waitForTimeout(300);
+      await shot(page, `${theme}-21-setup-remote`);
+      await page.getByLabel('Add an address').fill('https://offtray.tailnet-name.ts.net');
+      await page.getByLabel('Add an address').press('Enter');
+      await page.getByRole('button', { name: 'Save addresses' }).click();
+      await page.getByRole('button', { name: 'Save addresses' }).scrollIntoViewIfNeeded();
+      await shot(page, `${theme}-21-setup-remote-saved`);
+      await page.getByRole('button', { name: 'Continue' }).click();
+      await page.getByRole('button', { name: /Gmail/ }).click();
+      await page.getByLabel('Client ID').fill('1234567890-test.apps.example.com');
+      await page.getByRole('button', { name: 'Continue' }).click();
+      await expect(page.getByLabel('Redirect URI')).toBeVisible();
+      await shot(page, `${theme}-22-setup-gmail`);
+      await page.getByRole('button', { name: 'All providers' }).click();
+      await page.getByRole('button', { name: /Explore with demo data/ }).click();
+      await expect(page.getByRole('heading', { name: 'You’re all set' })).toBeVisible();
+      await shot(page, `${theme}-23-setup-done`);
+    });
+
+    test('setup at phone width', async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.emulateMedia({ colorScheme: theme });
+      await page.goto(
+        fakeUrl({ scenario: 'empty', theme, fake: { mode: 'headless', recovery: 0, passkeys: 0 } }),
+      );
+      await expect(page.getByRole('heading', { name: 'Secure your access' })).toBeVisible();
+      await shot(page, `${theme}-24-w390-setup`);
+      await page.goto(fakeUrl({ fake: { auth: 'signed-out' } }));
+      await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+      await shot(page, `${theme}-24-w390-sign-in`);
+    });
+
+    test('settings: devices & security, hosting', async ({ page }) => {
+      await openApp(page, { theme });
+      const settings = await openSettings(page, 'Devices & security');
+      await settings.getByRole('button', { name: 'Add a device' }).click();
+      await expect(settings.getByTestId('pairing-code')).toBeVisible();
+      await page.waitForTimeout(300);
+      await shot(page, `${theme}-25-settings-security`);
+      await settings.getByRole('navigation').getByRole('button', { name: 'Hosting' }).click();
+      await page.waitForTimeout(300);
+      await shot(page, `${theme}-26-settings-hosting`);
+    });
+
+    test('session ended mid-compose', async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await openApp(page, { theme });
+      await page.keyboard.press('c');
+      const composer = page.getByTestId('composer');
+      await composer.getByLabel('Subject').fill('Budget notes');
+      await page.evaluate(() => window.__FAKE_API__?.endSession());
+      await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+      await shot(page, `${theme}-27-session-ended`);
     });
   });
 }
