@@ -9,8 +9,8 @@ import { z } from 'zod';
  * environment. When stdin reaches EOF the server shuts down gracefully, so an
  * orphaned server cannot outlive a crashed shell.
  *
- * The shell launches the server as `node server.mjs --mode=desktop-host` with
- * a minimal environment (PATH, HOME, TMPDIR, NODE_ENV).
+ * The desktop app launches the server as `offtray-server desktop-host` with a
+ * minimal environment (PATH, HOME, TMPDIR).
  */
 export const DESKTOP_IPC_PROTOCOL = 1;
 
@@ -27,10 +27,12 @@ export const ShellToServer = z.discriminatedUnion('type', [
     protocol: z.literal(DESKTOP_IPC_PROTOCOL),
     /** Absolute path of the per-install data directory. */
     dataDir: z.string().min(1),
-    /** Directory holding the built web UI to serve. */
+    /** `embedded` to serve the UI built into the server, or a directory path (development only). */
     webRoot: z.string().min(1),
     /** 256-bit database key from the Keychain, base64. */
     databaseKey: base64Key,
+    /** Independent 256-bit key for the attachment and raw-message store, base64. */
+    blobKey: base64Key,
     /** Per-launch secret the shell later exchanges for its session cookie. */
     bootstrapSecret: z.string().min(43).max(256),
     /** Preferred loopback port from the previous run, or 0 to pick a free one. */
@@ -79,6 +81,8 @@ export const ServerToShell = z.discriminatedUnion('type', [
     value: z.string().max(65536),
   }),
   z.object({ type: z.literal('secret.delete'), id: z.number().int(), key: SecretKey }),
+  /** Coarse activity for the menu-bar item. Never carries account or mail detail. */
+  z.object({ type: z.literal('activity'), state: z.enum(['idle', 'syncing', 'attention']) }),
   /** Unread inbox count for the Dock badge. */
   z.object({ type: z.literal('badge'), count: z.number().int().nonnegative() }),
   /** Request a native notification. `body` is empty unless the owner opted into sender display. */

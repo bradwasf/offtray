@@ -68,6 +68,7 @@ describe('contracts', () => {
       dataDir: '/tmp/x',
       webRoot: '/tmp/w',
       databaseKey: 'short',
+      blobKey: Buffer.alloc(32, 9).toString('base64'),
       bootstrapSecret: 'x'.repeat(43),
       preferredPort: 0,
       demo: true,
