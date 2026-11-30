@@ -1,0 +1,8 @@
+# Build output and local artefacts of the desktop app
+src-tauri/binaries/
+src-tauri/gen/
+ui/dist/
+screenshots/
+artifacts/
+test-results/
+playwright-report/

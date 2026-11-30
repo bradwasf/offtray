@@ -1,0 +1,92 @@
+# The desktop app is its own Cargo workspace (the root workspace excludes it)
+# so that server crates never pull in GUI dependencies.
+[workspace]
+resolver = "3"
+members = [".", "core", "macos"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+repository = "https://github.com/bradwasf/offtray"
+publish = false
+
+# Same policy as the root workspace. `unsafe_code` is `forbid` everywhere
+# except the `macos` crate, which holds the one reviewed FFI module (see its
+# README) and therefore uses `deny` with a module-level allow.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "warn"
+panic = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+todo = "deny"
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+
+[workspace.dependencies]
+offtray-ipc = { path = "../../../crates/offtray-ipc", features = ["tokio"] }
+offtray-desktop-core = { path = "core" }
+offtray-desktop-macos = { path = "macos" }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.145"
+thiserror = "2.0.17"
+tokio = { version = "1.54.1", default-features = false }
+url = "2.5.7"
+zeroize = "1.8.2"
+
+[package]
+name = "offtray-desktop"
+description = "Offtray desktop app (Tauri): setup, server supervision, Keychain broker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+default-run = "offtray-desktop"
+
+[lib]
+name = "offtray_desktop_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+serde_json = "1.0.145"
+
+[dependencies]
+tauri = { version = "2.13.0", features = ["tray-icon", "image-png"] }
+offtray-ipc.workspace = true
+offtray-desktop-core.workspace = true
+offtray-desktop-macos.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "fs", "signal"] }
+url.workspace = true
+uuid = { version = "1.18.1", features = ["v4"] }
+
+[lints]
+workspace = true
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+debug = false
+panic = "unwind"
+
+[profile.dev.package."*"]
+opt-level = 1

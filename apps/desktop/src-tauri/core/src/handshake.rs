@@ -1,0 +1,314 @@
+//! After `ready`: `GET /healthz`, then `POST /api/v1/auth/desktop/exchange`
+//! with the per-launch bootstrap secret, from Rust (never from the page).
+//! The session cookie is taken from `Set-Cookie`, checked, and handed to the
+//! app to install in the webview's cookie store. It is never logged or
+//! written anywhere.
+
+use std::time::Duration;
+
+use offtray_ipc::BootstrapSecret;
+use reqwest::header::{CONTENT_TYPE, ORIGIN, SET_COOKIE};
+use zeroize::Zeroizing;
+
+use crate::origin::{Origin, Scheme};
+
+pub const HEALTH_PATH: &str = "/healthz";
+pub const EXCHANGE_PATH: &str = "/api/v1/auth/desktop/exchange";
+pub const SESSION_PATH: &str = "/api/v1/auth/session";
+/// Session cookie on loopback HTTP; HTTPS origins use the `__Host-` name.
+pub const SESSION_COOKIE: &str = "offtray_session";
+pub const SESSION_COOKIE_SECURE: &str = "__Host-offtray_session";
+const MAX_BODY: usize = 64 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum HandshakeError {
+    #[error("health check failed: {0}")]
+    Health(String),
+    #[error("session exchange failed: {0}")]
+    Exchange(String),
+    #[error("session exchange returned no usable session cookie")]
+    NoSessionCookie,
+    #[error("session exchange returned invalid session info")]
+    InvalidSessionInfo,
+}
+
+/// A session cookie ready to install in the webview. `Debug` hides the value.
+#[derive(Clone)]
+pub struct SessionCookie {
+    pub name: String,
+    pub value: Zeroizing<String>,
+    pub host: String,
+    pub path: String,
+    pub secure: bool,
+    pub http_only: bool,
+}
+
+impl std::fmt::Debug for SessionCookie {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionCookie")
+            .field("name", &self.name)
+            .field("value", &"<redacted>")
+            .field("host", &self.host)
+            .field("path", &self.path)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The parts of `SessionInfo` the shell uses. The CSRF token is not kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSummary {
+    pub kind: String,
+    pub server_version: String,
+    pub api_version: String,
+    pub demo: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct SessionGrant {
+    pub cookie: SessionCookie,
+    pub summary: SessionSummary,
+}
+
+/// `{"status":"ok"}` and nothing else.
+pub fn is_healthy(status: u16, body: &[u8]) -> bool {
+    status == 200
+        && serde_json::from_slice::<serde_json::Value>(body)
+            .ok()
+            .and_then(|v| v.as_object().cloned())
+            .is_some_and(|o| o.len() == 1 && o.get("status").and_then(|s| s.as_str()) == Some("ok"))
+}
+
+/// Picks the session cookie out of `Set-Cookie` headers and checks that it
+/// is scoped to exactly the origin's host.
+pub fn parse_session_cookie<'a>(
+    headers: impl IntoIterator<Item = &'a str>,
+    origin: &Origin,
+) -> Option<SessionCookie> {
+    let secure_origin = origin.scheme() == Scheme::Https;
+    let expected = if secure_origin {
+        SESSION_COOKIE_SECURE
+    } else {
+        SESSION_COOKIE
+    };
+    for header in headers {
+        let Ok(c) = cookie::Cookie::parse(header) else {
+            continue;
+        };
+        let domain_ok = c.domain().is_none_or(|d| {
+            d.trim_start_matches('.')
+                .eq_ignore_ascii_case(origin.host())
+        });
+        let path = c.path().unwrap_or("/");
+        if c.name() == expected
+            && !c.value().is_empty()
+            && c.value().len() <= 4096
+            && domain_ok
+            && path.starts_with('/')
+            && c.http_only() == Some(true)
+            && (!secure_origin || c.secure() == Some(true))
+        {
+            return Some(SessionCookie {
+                name: c.name().to_owned(),
+                value: Zeroizing::new(c.value().to_owned()),
+                host: origin.host().to_owned(),
+                path: path.to_owned(),
+                secure: c.secure() == Some(true),
+                http_only: true,
+            });
+        }
+    }
+    None
+}
+
+pub fn parse_session_summary(body: &[u8]) -> Option<SessionSummary> {
+    let v: serde_json::Value = serde_json::from_slice(body).ok()?;
+    let o = v.as_object()?;
+    let s = |k: &str| o.get(k).and_then(serde_json::Value::as_str);
+    if s("kind")? != "desktop" || s("csrfToken").is_none() || s("sessionId").is_none() {
+        return None;
+    }
+    Some(SessionSummary {
+        kind: "desktop".into(),
+        server_version: s("serverVersion")?
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(64)
+            .collect(),
+        api_version: s("apiVersion")?
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(16)
+            .collect(),
+        demo: o.get("demo")?.as_bool()?,
+    })
+}
+
+async fn read_capped(mut resp: reqwest::Response) -> Result<Vec<u8>, String> {
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+        if body.len() + chunk.len() > MAX_BODY {
+            return Err("response too large".into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
+/// `GET /healthz`, retried a few times while the listener settles.
+pub async fn check_health(client: &reqwest::Client, origin: &Origin) -> Result<(), HandshakeError> {
+    let url = origin
+        .join(HEALTH_PATH)
+        .ok_or_else(|| HandshakeError::Health("bad origin".into()))?;
+    let mut last = String::from("no response");
+    for attempt in 0..3 {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        match client.get(url.clone()).send().await {
+            Ok(resp) => {
+                let status = resp.status().as_u16();
+                match read_capped(resp).await {
+                    Ok(body) if is_healthy(status, &body) => return Ok(()),
+                    Ok(_) => last = format!("unexpected response (HTTP {status})"),
+                    Err(e) => last = e,
+                }
+            }
+            Err(e) => {
+                last = if e.is_timeout() {
+                    "timed out".into()
+                } else {
+                    "connection failed".into()
+                }
+            }
+        }
+    }
+    Err(HandshakeError::Health(last))
+}
+
+/// `POST /api/v1/auth/desktop/exchange`.
+pub async fn exchange(
+    client: &reqwest::Client,
+    origin: &Origin,
+    secret: &BootstrapSecret,
+    device_name: &str,
+) -> Result<SessionGrant, HandshakeError> {
+    let url = origin
+        .join(EXCHANGE_PATH)
+        .ok_or_else(|| HandshakeError::Exchange("bad origin".into()))?;
+    let device: String = device_name.chars().take(64).collect();
+    let body = Zeroizing::new(
+        serde_json::to_vec(&serde_json::json!({
+            "bootstrapSecret": secret.as_str(),
+            "deviceName": device,
+        }))
+        .map_err(|_| HandshakeError::Exchange("encode".into()))?,
+    );
+    let resp = client
+        .post(url)
+        .header(CONTENT_TYPE, "application/json")
+        .header(ORIGIN, origin.serialized())
+        .body(body.to_vec())
+        .send()
+        .await
+        .map_err(|e| {
+            HandshakeError::Exchange(if e.is_timeout() {
+                "timed out".into()
+            } else {
+                "connection failed".into()
+            })
+        })?;
+    let status = resp.status().as_u16();
+    if status != 200 {
+        return Err(HandshakeError::Exchange(format!("HTTP {status}")));
+    }
+    let set_cookies: Vec<String> = resp
+        .headers()
+        .get_all(SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok().map(str::to_owned))
+        .collect();
+    let cookie = parse_session_cookie(set_cookies.iter().map(String::as_str), origin)
+        .ok_or(HandshakeError::NoSessionCookie)?;
+    let body = read_capped(resp).await.map_err(HandshakeError::Exchange)?;
+    let summary = parse_session_summary(&body).ok_or(HandshakeError::InvalidSessionInfo)?;
+    Ok(SessionGrant { cookie, summary })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn loopback() -> Origin {
+        Origin::trusted_loopback("http://127.0.0.1:4100", 4100).unwrap()
+    }
+
+    #[test]
+    fn health_body_is_exact() {
+        assert!(is_healthy(200, br#"{"status":"ok"}"#));
+        assert!(!is_healthy(500, br#"{"status":"ok"}"#));
+        assert!(!is_healthy(200, br#"{"status":"ok","x":1}"#));
+        assert!(!is_healthy(200, br#"{"status":"degraded"}"#));
+        assert!(!is_healthy(200, b"ok"));
+    }
+
+    #[test]
+    fn cookie_matrix() {
+        let o = loopback();
+        let ok = parse_session_cookie(
+            ["offtray_session=abc; Path=/; HttpOnly; SameSite=Strict"],
+            &o,
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                ok.name.as_str(),
+                ok.value.as_str(),
+                ok.host.as_str(),
+                ok.path.as_str()
+            ),
+            ("offtray_session", "abc", "127.0.0.1", "/")
+        );
+        assert!(!format!("{ok:?}").contains("abc"));
+        let rejected = [
+            "other=abc; Path=/; HttpOnly",
+            "offtray_session=; Path=/; HttpOnly",
+            "offtray_session=abc; Path=/",
+            "offtray_session=abc; Path=/; HttpOnly; Domain=evil.example",
+            "__Host-offtray_session=abc; Path=/; HttpOnly; Secure",
+        ];
+        for h in rejected {
+            assert!(parse_session_cookie([h], &o).is_none(), "{h}");
+        }
+        // Picks the right one among several.
+        assert!(parse_session_cookie(["a=b", "offtray_session=x; HttpOnly"], &o).is_some());
+        let https = Origin::parse("https://mail.example.com").unwrap();
+        assert!(
+            parse_session_cookie(
+                ["__Host-offtray_session=abc; Path=/; HttpOnly; Secure"],
+                &https
+            )
+            .is_some()
+        );
+        assert!(
+            parse_session_cookie(["__Host-offtray_session=abc; Path=/; HttpOnly"], &https)
+                .is_none()
+        );
+        assert!(
+            parse_session_cookie(["offtray_session=abc; Path=/; HttpOnly; Secure"], &https)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn session_summary() {
+        let body = br#"{"sessionId":"s","deviceName":"This Mac","kind":"desktop","csrfToken":"t","expiresAt":"2099-01-01T00:00:00.000Z","serverVersion":"1.0","apiVersion":"v1","mode":"desktop-host","demo":false}"#;
+        let s = parse_session_summary(body).unwrap();
+        assert_eq!(
+            (s.server_version.as_str(), s.api_version.as_str(), s.demo),
+            ("1.0", "v1", false)
+        );
+        assert!(parse_session_summary(br#"{"kind":"browser","csrfToken":"t","sessionId":"s","serverVersion":"1","apiVersion":"v1","demo":false}"#).is_none());
+        assert!(parse_session_summary(b"[]").is_none());
+    }
+}

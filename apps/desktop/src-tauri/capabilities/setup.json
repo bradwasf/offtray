@@ -1,0 +1,28 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "setup",
+  "description": "The app's own setup / Servers / Settings window (bundled assets only). No remote URL can use it.",
+  "local": true,
+  "windows": ["home"],
+  "webviews": ["home"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "allow-setup-state",
+    "allow-setup-create-local",
+    "allow-setup-check-server",
+    "allow-setup-add-remote",
+    "allow-setup-open",
+    "allow-setup-rename",
+    "allow-setup-remove",
+    "allow-host-control",
+    "allow-settings-update",
+    "allow-login-item-set",
+    "allow-reveal-data",
+    "allow-show-logs",
+    "allow-open-docs",
+    "allow-uninstall-stop",
+    "allow-delete-local-data"
+  ]
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reveal-data"
+description = "Enables the reveal_data command without any pre-configured scope."
+commands.allow = ["reveal_data"]
+
+[[permission]]
+identifier = "deny-reveal-data"
+description = "Denies the reveal_data command without any pre-configured scope."
+commands.deny = ["reveal_data"]

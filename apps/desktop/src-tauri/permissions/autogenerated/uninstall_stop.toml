@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-uninstall-stop"
+description = "Enables the uninstall_stop command without any pre-configured scope."
+commands.allow = ["uninstall_stop"]
+
+[[permission]]
+identifier = "deny-uninstall-stop"
+description = "Denies the uninstall_stop command without any pre-configured scope."
+commands.deny = ["uninstall_stop"]

@@ -1,0 +1,61 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Offtray",
+  "identifier": "app.offtray.Offtray",
+  "version": "0.1.0",
+  "mainBinaryName": "Offtray",
+  "build": {
+    "frontendDist": "../ui/dist",
+    "devUrl": "http://localhost:5183",
+    "beforeDevCommand": "corepack pnpm --filter @offtray/desktop dev:ui",
+    "beforeBuildCommand": "corepack pnpm --filter @offtray/desktop build:ui"
+  },
+  "app": {
+    "windows": [],
+    "withGlobalTauri": false,
+    "macOSPrivateApi": false,
+    "security": {
+      "capabilities": ["setup"],
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self'",
+        "img-src": "'self' data:",
+        "font-src": "'self'",
+        "connect-src": "ipc: http://ipc.localhost",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-ancestors": "'none'"
+      },
+      "freezePrototype": false
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "category": "Productivity",
+    "copyright": "Copyright The Offtray contributors. Licensed under the Apache License 2.0.",
+    "shortDescription": "Private email client that runs on hardware you control",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.png"
+    ],
+    "externalBin": ["binaries/offtray-server"],
+    "resources": {
+      "icons/tray-template.png": "tray-template.png",
+      "icons/tray-template-stopped.png": "tray-template-stopped.png",
+      "../../../LICENSE": "licenses/LICENSE",
+      "../../../NOTICE": "licenses/NOTICE"
+    },
+    "macOS": {
+      "minimumSystemVersion": "14.0",
+      "hardenedRuntime": true,
+      "entitlements": "entitlements/Offtray.entitlements",
+      "infoPlist": "Info.plist"
+    }
+  }
+}
