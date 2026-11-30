@@ -17,3 +17,7 @@ regexes = ['''(?i)keyExchangeGroup['"]?\s*[:=]\s*['"](X25519MLKEM768|SecP256r1ML
 description = "Name of a localStorage entry that caches theme, accent and density only; it is an identifier, not a credential."
 regexTarget = "match"
 regexes = ['''CACHE_KEY\s*=\s*'offtray\.appearance\.v1'|CACHE_KEY\s*=\s*'shm\.appearance\.v1'''']
+
+[[allowlists]]
+description = "Hand-written synthetic example values for the API contract (fake bootstrap secrets and idempotency keys). They exist only to test schema compatibility."
+paths = ['''packages/contracts/examples\.json''', '''packages/contracts/scripts/examples\.ts''']

@@ -1,0 +1,3278 @@
+{
+  "components": {
+    "schemas": {
+      "Account": {
+        "additionalProperties": false,
+        "properties": {
+          "capabilities": { "$ref": "#/components/schemas/ProviderCapabilities" },
+          "colorIndex": { "maximum": 7, "minimum": 0, "type": "integer" },
+          "createdAt": { "$ref": "#/components/schemas/Instant" },
+          "displayName": { "maxLength": 128, "type": "string" },
+          "emailAddress": { "maxLength": 320, "type": "string" },
+          "id": { "$ref": "#/components/schemas/AccountId" },
+          "identities": { "items": { "$ref": "#/components/schemas/Identity" }, "type": "array" },
+          "presetId": { "type": ["string", "null"] },
+          "provider": { "$ref": "#/components/schemas/ProviderKind" },
+          "sync": { "$ref": "#/components/schemas/SyncState" }
+        },
+        "required": [
+          "id",
+          "provider",
+          "presetId",
+          "displayName",
+          "emailAddress",
+          "colorIndex",
+          "capabilities",
+          "identities",
+          "sync",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "AccountId": {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "type": "string"
+      },
+      "AccountTestResult": {
+        "additionalProperties": false,
+        "properties": {
+          "capabilities": {
+            "anyOf": [{ "$ref": "#/components/schemas/ProviderCapabilities" }, { "type": "null" }]
+          },
+          "ok": { "type": "boolean" },
+          "steps": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "errorCategory": {
+                  "anyOf": [{ "$ref": "#/components/schemas/ErrorCategory" }, { "type": "null" }]
+                },
+                "message": { "type": ["string", "null"] },
+                "name": {
+                  "enum": [
+                    "resolve",
+                    "imap_connect",
+                    "imap_auth",
+                    "imap_capabilities",
+                    "smtp_connect",
+                    "smtp_auth"
+                  ],
+                  "type": "string"
+                },
+                "ok": { "type": "boolean" },
+                "tls": { "anyOf": [{ "$ref": "#/components/schemas/TlsInfo" }, { "type": "null" }] }
+              },
+              "required": ["name", "ok", "errorCategory", "message", "tls"],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["ok", "steps", "capabilities"],
+        "type": "object"
+      },
+      "ActionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "conversationIds": {
+            "default": [],
+            "items": { "$ref": "#/components/schemas/ConversationId" },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "mailboxId": { "$ref": "#/components/schemas/MailboxId" },
+          "messageIds": {
+            "default": [],
+            "items": { "$ref": "#/components/schemas/MessageId" },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "operationId": { "$ref": "#/components/schemas/OperationId" },
+          "priority": { "$ref": "#/components/schemas/Priority" },
+          "snoozeUntil": { "$ref": "#/components/schemas/Instant" },
+          "type": { "$ref": "#/components/schemas/ActionType" }
+        },
+        "required": ["operationId", "type"],
+        "type": "object"
+      },
+      "ActionResult": {
+        "additionalProperties": false,
+        "properties": {
+          "affectedConversationIds": {
+            "items": { "$ref": "#/components/schemas/ConversationId" },
+            "type": "array"
+          },
+          "failures": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "category": { "$ref": "#/components/schemas/ErrorCategory" },
+                "id": { "type": "string" },
+                "message": { "type": "string" }
+              },
+              "required": ["id", "category", "message"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "operationId": { "$ref": "#/components/schemas/OperationId" },
+          "status": {
+            "enum": ["queued", "applied", "partially_failed", "failed"],
+            "type": "string"
+          },
+          "undoable": { "type": "boolean" }
+        },
+        "required": ["operationId", "status", "affectedConversationIds", "undoable", "failures"],
+        "type": "object"
+      },
+      "ActionType": {
+        "enum": [
+          "done",
+          "restore",
+          "mark_read",
+          "mark_unread",
+          "star",
+          "unstar",
+          "pin",
+          "unpin",
+          "trash",
+          "spam",
+          "not_spam",
+          "move",
+          "add_label",
+          "remove_label",
+          "snooze",
+          "unsnooze",
+          "set_priority"
+        ],
+        "type": "string"
+      },
+      "ApiError": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "additionalProperties": false,
+            "properties": {
+              "code": { "$ref": "#/components/schemas/ApiErrorCode" },
+              "details": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": { "message": { "type": "string" }, "path": { "type": "string" } },
+                  "required": ["path", "message"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "message": { "type": "string" },
+              "requestId": { "type": "string" },
+              "retryAfterSeconds": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
+            },
+            "required": ["code", "message", "requestId"],
+            "type": "object"
+          }
+        },
+        "required": ["error"],
+        "type": "object"
+      },
+      "ApiErrorCode": {
+        "enum": [
+          "unauthenticated",
+          "forbidden",
+          "not_found",
+          "validation_failed",
+          "conflict",
+          "precondition_failed",
+          "rate_limited",
+          "origin_rejected",
+          "csrf_failed",
+          "payload_too_large",
+          "unsupported",
+          "provider_error",
+          "unavailable",
+          "internal"
+        ],
+        "type": "string"
+      },
+      "AttachmentId": {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "type": "string"
+      },
+      "AttachmentMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "filename": { "maxLength": 255, "type": "string" },
+          "id": { "$ref": "#/components/schemas/AttachmentId" },
+          "inline": { "type": "boolean" },
+          "messageId": { "$ref": "#/components/schemas/MessageId" },
+          "mimeType": { "maxLength": 255, "type": "string" },
+          "preview": { "enum": ["none", "image", "pdf", "text"], "type": "string" },
+          "sizeBytes": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
+        },
+        "required": ["id", "messageId", "filename", "mimeType", "sizeBytes", "inline", "preview"],
+        "type": "object"
+      },
+      "AuthMethod": { "enum": ["app-password", "password", "oauth2"], "type": "string" },
+      "BodyState": { "enum": ["pending", "ready", "too_large", "error"], "type": "string" },
+      "ConversationDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation": { "$ref": "#/components/schemas/ConversationSummary" },
+          "messages": {
+            "items": { "$ref": "#/components/schemas/MessageSummary" },
+            "type": "array"
+          }
+        },
+        "required": ["conversation", "messages"],
+        "type": "object"
+      },
+      "ConversationId": {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "type": "string"
+      },
+      "ConversationListQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": { "$ref": "#/components/schemas/AccountId" },
+          "after": { "$ref": "#/components/schemas/Instant" },
+          "before": { "$ref": "#/components/schemas/Instant" },
+          "cursor": { "$ref": "#/components/schemas/Cursor" },
+          "hasAttachment": { "enum": ["true", "false"], "type": "string" },
+          "limit": { "default": 50, "maximum": 200, "minimum": 1, "type": "integer" },
+          "mailboxId": { "$ref": "#/components/schemas/MailboxId" },
+          "priority": { "$ref": "#/components/schemas/Priority" },
+          "starred": { "enum": ["true", "false"], "type": "string" },
+          "unread": { "enum": ["true", "false"], "type": "string" },
+          "view": { "$ref": "#/components/schemas/ViewId" }
+        },
+        "type": "object"
+      },
+      "ConversationPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": { "$ref": "#/components/schemas/ConversationSummary" },
+            "type": "array"
+          },
+          "nextCursor": { "anyOf": [{ "$ref": "#/components/schemas/Cursor" }, { "type": "null" }] }
+        },
+        "required": ["items", "nextCursor"],
+        "type": "object"
+      },
+      "ConversationSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": { "$ref": "#/components/schemas/AccountId" },
+          "draftCount": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "failed": { "type": "boolean" },
+          "hasAttachments": { "type": "boolean" },
+          "id": { "$ref": "#/components/schemas/ConversationId" },
+          "lastMessageAt": { "$ref": "#/components/schemas/Instant" },
+          "mailboxIds": { "items": { "$ref": "#/components/schemas/MailboxId" }, "type": "array" },
+          "messageCount": { "exclusiveMinimum": 0, "maximum": 9007199254740991, "type": "integer" },
+          "participants": {
+            "items": { "$ref": "#/components/schemas/EmailAddress" },
+            "type": "array"
+          },
+          "pending": { "type": "boolean" },
+          "pinned": { "type": "boolean" },
+          "priority": { "$ref": "#/components/schemas/Priority" },
+          "roles": { "items": { "$ref": "#/components/schemas/MailboxRole" }, "type": "array" },
+          "snippet": { "type": "string" },
+          "snoozedUntil": {
+            "anyOf": [{ "$ref": "#/components/schemas/Instant" }, { "type": "null" }]
+          },
+          "starred": { "type": "boolean" },
+          "subject": { "type": "string" },
+          "unreadCount": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
+        },
+        "required": [
+          "id",
+          "accountId",
+          "subject",
+          "snippet",
+          "participants",
+          "lastMessageAt",
+          "messageCount",
+          "unreadCount",
+          "draftCount",
+          "hasAttachments",
+          "starred",
+          "pinned",
+          "priority",
+          "snoozedUntil",
+          "roles",
+          "mailboxIds",
+          "pending",
+          "failed"
+        ],
+        "type": "object"
+      },
+      "CreateAccountRequest": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "dataset": {
+                "default": "demo",
+                "enum": ["demo", "empty", "large"],
+                "type": "string"
+              },
+              "displayName": { "maxLength": 128, "minLength": 1, "type": "string" },
+              "provider": { "const": "mock", "type": "string" }
+            },
+            "required": ["provider"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "displayName": { "maxLength": 128, "minLength": 1, "type": "string" },
+              "emailAddress": { "maxLength": 320, "minLength": 3, "type": "string" },
+              "presetId": { "type": ["string", "null"] },
+              "provider": { "const": "imap-smtp", "type": "string" },
+              "settings": { "$ref": "#/components/schemas/ImapSmtpSettings" }
+            },
+            "required": ["provider", "presetId", "displayName", "emailAddress", "settings"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "authorizationId": { "maxLength": 128, "minLength": 1, "type": "string" },
+              "displayName": { "maxLength": 128, "minLength": 1, "type": "string" },
+              "provider": { "const": "gmail", "type": "string" }
+            },
+            "required": ["provider", "authorizationId"],
+            "type": "object"
+          }
+        ]
+      },
+      "CreateDraftRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": { "$ref": "#/components/schemas/AccountId" },
+          "content": {
+            "additionalProperties": false,
+            "properties": {
+              "bcc": {
+                "items": { "$ref": "#/components/schemas/EmailAddress" },
+                "maxItems": 500,
+                "type": "array"
+              },
+              "bodyHtml": {
+                "anyOf": [{ "maxLength": 4000000, "type": "string" }, { "type": "null" }]
+              },
+              "bodyText": { "maxLength": 2000000, "type": "string" },
+              "cc": {
+                "items": { "$ref": "#/components/schemas/EmailAddress" },
+                "maxItems": 500,
+                "type": "array"
+              },
+              "identityId": { "$ref": "#/components/schemas/IdentityId" },
+              "subject": { "maxLength": 998, "type": "string" },
+              "to": {
+                "items": { "$ref": "#/components/schemas/EmailAddress" },
+                "maxItems": 500,
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "inReplyToMessageId": { "$ref": "#/components/schemas/MessageId" },
+          "kind": { "$ref": "#/components/schemas/DraftKind" }
+        },
+        "required": ["accountId", "kind"],
+        "type": "object"
+      },
+      "Cursor": { "maxLength": 1024, "minLength": 1, "type": "string" },
+      "DesktopExchangeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "bootstrapSecret": { "maxLength": 256, "minLength": 32, "type": "string" },
+          "deviceName": { "maxLength": 64, "minLength": 1, "type": "string" }
+        },
+        "required": ["bootstrapSecret", "deviceName"],
+        "type": "object"
+      },
+      "DeviceSession": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": { "$ref": "#/components/schemas/Instant" },
+          "current": { "type": "boolean" },
+          "deviceName": { "type": "string" },
+          "expiresAt": { "$ref": "#/components/schemas/Instant" },
+          "id": { "$ref": "#/components/schemas/SessionId" },
+          "kind": { "enum": ["desktop", "browser"], "type": "string" },
+          "lastSeenAt": { "$ref": "#/components/schemas/Instant" }
+        },
+        "required": ["id", "deviceName", "kind", "createdAt", "lastSeenAt", "expiresAt", "current"],
+        "type": "object"
+      },
+      "Draft": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": { "$ref": "#/components/schemas/AccountId" },
+          "attachments": {
+            "items": { "$ref": "#/components/schemas/DraftAttachment" },
+            "type": "array"
+          },
+          "bcc": {
+            "items": { "$ref": "#/components/schemas/EmailAddress" },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "bodyHtml": { "anyOf": [{ "maxLength": 4000000, "type": "string" }, { "type": "null" }] },
+          "bodyText": { "maxLength": 2000000, "type": "string" },
+          "cc": {
+            "items": { "$ref": "#/components/schemas/EmailAddress" },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "conversationId": {
+            "anyOf": [{ "$ref": "#/components/schemas/ConversationId" }, { "type": "null" }]
+          },
+          "id": { "$ref": "#/components/schemas/DraftId" },
+          "identityId": { "$ref": "#/components/schemas/IdentityId" },
+          "inReplyToMessageId": {
+            "anyOf": [{ "$ref": "#/components/schemas/MessageId" }, { "type": "null" }]
+          },
+          "kind": { "$ref": "#/components/schemas/DraftKind" },
+          "revision": { "exclusiveMinimum": 0, "maximum": 9007199254740991, "type": "integer" },
+          "subject": { "maxLength": 998, "type": "string" },
+          "syncState": { "enum": ["local", "syncing", "synced", "error"], "type": "string" },
+          "to": {
+            "items": { "$ref": "#/components/schemas/EmailAddress" },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "updatedAt": { "$ref": "#/components/schemas/Instant" }
+        },
+        "required": [
+          "identityId",
+          "to",
+          "cc",
+          "bcc",
+          "subject",
+          "bodyText",
+          "bodyHtml",
+          "id",
+          "accountId",
+          "kind",
+          "inReplyToMessageId",
+          "conversationId",
+          "revision",
+          "attachments",
+          "updatedAt",
+          "syncState"
+        ],
+        "type": "object"
+      },
+      "DraftAttachment": {
+        "additionalProperties": false,
+        "properties": {
+          "filename": { "maxLength": 255, "type": "string" },
+          "id": { "$ref": "#/components/schemas/AttachmentId" },
+          "mimeType": { "maxLength": 255, "type": "string" },
+          "sizeBytes": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
+        },
+        "required": ["id", "filename", "mimeType", "sizeBytes"],
+        "type": "object"
+      },
+      "DraftContent": {
+        "additionalProperties": false,
+        "properties": {
+          "bcc": {
+            "items": { "$ref": "#/components/schemas/EmailAddress" },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "bodyHtml": { "anyOf": [{ "maxLength": 4000000, "type": "string" }, { "type": "null" }] },
+          "bodyText": { "maxLength": 2000000, "type": "string" },
+          "cc": {
+            "items": { "$ref": "#/components/schemas/EmailAddress" },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "identityId": { "$ref": "#/components/schemas/IdentityId" },
+          "subject": { "maxLength": 998, "type": "string" },
+          "to": {
+            "items": { "$ref": "#/components/schemas/EmailAddress" },
+            "maxItems": 500,
+            "type": "array"
+          }
+        },
+        "required": ["identityId", "to", "cc", "bcc", "subject", "bodyText", "bodyHtml"],
+        "type": "object"
+      },
+      "DraftId": {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "type": "string"
+      },
+      "DraftKind": { "enum": ["new", "reply", "reply_all", "forward"], "type": "string" },
+      "DraftList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": { "items": { "$ref": "#/components/schemas/Draft" }, "type": "array" }
+        },
+        "required": ["items"],
+        "type": "object"
+      },
+      "EmailAddress": {
+        "additionalProperties": false,
+        "properties": {
+          "address": { "maxLength": 320, "type": "string" },
+          "name": { "anyOf": [{ "maxLength": 998, "type": "string" }, { "type": "null" }] }
+        },
+        "required": ["name", "address"],
+        "type": "object"
+      },
+      "EnrollRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "code": { "maxLength": 256, "minLength": 8, "type": "string" },
+          "deviceName": { "maxLength": 64, "minLength": 1, "type": "string" }
+        },
+        "required": ["code", "deviceName"],
+        "type": "object"
+      },
+      "ErrorCategory": {
+        "enum": [
+          "auth",
+          "transient",
+          "rate_limited",
+          "invalid_cursor",
+          "conflict",
+          "not_found",
+          "unsupported",
+          "tls",
+          "ambiguous",
+          "permanent"
+        ],
+        "type": "string"
+      },
+      "GetAttachmentQuery": {
+        "additionalProperties": false,
+        "properties": { "inline": { "enum": ["true", "false"], "type": "string" } },
+        "type": "object"
+      },
+      "Health": {
+        "additionalProperties": false,
+        "properties": { "status": { "const": "ok", "type": "string" } },
+        "required": ["status"],
+        "type": "object"
+      },
+      "HostConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "listen": {
+            "additionalProperties": false,
+            "properties": {
+              "loopbackOnly": { "type": "boolean" },
+              "port": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "tls": { "enum": ["none", "builtin"], "type": "string" }
+            },
+            "required": ["loopbackOnly", "port", "tls"],
+            "type": "object"
+          },
+          "origins": {
+            "items": { "format": "uri", "type": "string" },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "relyingPartyId": {
+            "anyOf": [{ "maxLength": 253, "type": "string" }, { "type": "null" }]
+          }
+        },
+        "required": ["origins", "relyingPartyId", "listen"],
+        "type": "object"
+      },
+      "Identity": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": { "$ref": "#/components/schemas/AccountId" },
+          "address": { "maxLength": 320, "type": "string" },
+          "id": { "$ref": "#/components/schemas/IdentityId" },
+          "isDefault": { "type": "boolean" },
+          "name": { "maxLength": 256, "type": "string" },
+          "providerConfirmed": { "type": "boolean" },
+          "signatureText": {
+            "anyOf": [{ "maxLength": 10000, "type": "string" }, { "type": "null" }]
+          }
+        },
+        "required": [
+          "id",
+          "accountId",
+          "name",
+          "address",
+          "isDefault",
+          "providerConfirmed",
+          "signatureText"
+        ],
+        "type": "object"
+      },
+      "IdentityId": {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "type": "string"
+      },
+      "ImapSmtpSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "allowPrivateNetwork": { "default": false, "type": "boolean" },
+          "auth": { "$ref": "#/components/schemas/PasswordAuth" },
+          "extraCaPem": { "maxLength": 65536, "type": "string" },
+          "imap": { "$ref": "#/components/schemas/ServerEndpoint" },
+          "smtp": { "$ref": "#/components/schemas/ServerEndpoint" }
+        },
+        "required": ["imap", "smtp", "auth"],
+        "type": "object"
+      },
+      "Instant": {
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+        "type": "string"
+      },
+      "ListAccountsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": { "items": { "$ref": "#/components/schemas/Account" }, "type": "array" }
+        },
+        "required": ["items"],
+        "type": "object"
+      },
+      "ListDevicesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": { "items": { "$ref": "#/components/schemas/DeviceSession" }, "type": "array" }
+        },
+        "required": ["items"],
+        "type": "object"
+      },
+      "ListDraftsQuery": {
+        "additionalProperties": false,
+        "properties": { "accountId": { "$ref": "#/components/schemas/AccountId" } },
+        "type": "object"
+      },
+      "ListMailboxesQuery": {
+        "additionalProperties": false,
+        "properties": { "accountId": { "$ref": "#/components/schemas/AccountId" } },
+        "type": "object"
+      },
+      "ListMailboxesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": { "items": { "$ref": "#/components/schemas/Mailbox" }, "type": "array" }
+        },
+        "required": ["items"],
+        "type": "object"
+      },
+      "ListPasskeysResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": { "items": { "$ref": "#/components/schemas/Passkey" }, "type": "array" }
+        },
+        "required": ["items"],
+        "type": "object"
+      },
+      "Mailbox": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": { "$ref": "#/components/schemas/AccountId" },
+          "id": { "$ref": "#/components/schemas/MailboxId" },
+          "kind": { "enum": ["folder", "label"], "type": "string" },
+          "name": { "maxLength": 512, "type": "string" },
+          "parentId": {
+            "anyOf": [{ "$ref": "#/components/schemas/MailboxId" }, { "type": "null" }]
+          },
+          "path": { "items": { "maxLength": 512, "type": "string" }, "type": "array" },
+          "role": { "anyOf": [{ "$ref": "#/components/schemas/MailboxRole" }, { "type": "null" }] },
+          "selectable": { "type": "boolean" },
+          "totalCount": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "unreadCount": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
+        },
+        "required": [
+          "id",
+          "accountId",
+          "kind",
+          "role",
+          "name",
+          "path",
+          "parentId",
+          "selectable",
+          "unreadCount",
+          "totalCount"
+        ],
+        "type": "object"
+      },
+      "MailboxId": {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "type": "string"
+      },
+      "MailboxRole": {
+        "enum": [
+          "inbox",
+          "archive",
+          "drafts",
+          "sent",
+          "trash",
+          "junk",
+          "all",
+          "starred",
+          "important"
+        ],
+        "type": "string"
+      },
+      "MessageBody": {
+        "additionalProperties": false,
+        "properties": {
+          "blockedRemoteImages": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "html": { "type": ["string", "null"] },
+          "messageId": { "$ref": "#/components/schemas/MessageId" },
+          "remoteImagesLoaded": { "type": "boolean" },
+          "text": { "type": ["string", "null"] },
+          "truncated": { "type": "boolean" }
+        },
+        "required": [
+          "messageId",
+          "html",
+          "text",
+          "blockedRemoteImages",
+          "remoteImagesLoaded",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "MessageBodyQuery": {
+        "additionalProperties": false,
+        "properties": { "remoteImages": { "enum": ["true", "false"], "type": "string" } },
+        "type": "object"
+      },
+      "MessageId": {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "type": "string"
+      },
+      "MessageSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": { "$ref": "#/components/schemas/AccountId" },
+          "answered": { "type": "boolean" },
+          "attachments": {
+            "items": { "$ref": "#/components/schemas/AttachmentMeta" },
+            "type": "array"
+          },
+          "bcc": { "items": { "$ref": "#/components/schemas/EmailAddress" }, "type": "array" },
+          "bodyState": { "$ref": "#/components/schemas/BodyState" },
+          "cc": { "items": { "$ref": "#/components/schemas/EmailAddress" }, "type": "array" },
+          "conversationId": { "$ref": "#/components/schemas/ConversationId" },
+          "deliveredTo": { "type": ["string", "null"] },
+          "from": {
+            "anyOf": [{ "$ref": "#/components/schemas/EmailAddress" }, { "type": "null" }]
+          },
+          "hasAttachments": { "type": "boolean" },
+          "id": { "$ref": "#/components/schemas/MessageId" },
+          "isDraft": { "type": "boolean" },
+          "mailboxIds": { "items": { "$ref": "#/components/schemas/MailboxId" }, "type": "array" },
+          "receivedAt": { "$ref": "#/components/schemas/Instant" },
+          "replyTo": { "items": { "$ref": "#/components/schemas/EmailAddress" }, "type": "array" },
+          "sentAt": { "anyOf": [{ "$ref": "#/components/schemas/Instant" }, { "type": "null" }] },
+          "sizeBytes": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "snippet": { "type": "string" },
+          "starred": { "type": "boolean" },
+          "subject": { "type": "string" },
+          "to": { "items": { "$ref": "#/components/schemas/EmailAddress" }, "type": "array" },
+          "unread": { "type": "boolean" }
+        },
+        "required": [
+          "id",
+          "accountId",
+          "conversationId",
+          "from",
+          "to",
+          "cc",
+          "bcc",
+          "replyTo",
+          "deliveredTo",
+          "subject",
+          "snippet",
+          "sentAt",
+          "receivedAt",
+          "unread",
+          "starred",
+          "answered",
+          "isDraft",
+          "hasAttachments",
+          "sizeBytes",
+          "mailboxIds",
+          "attachments",
+          "bodyState"
+        ],
+        "type": "object"
+      },
+      "OAuthAuthorization": {
+        "additionalProperties": false,
+        "properties": {
+          "authorizationId": { "type": "string" },
+          "authorizationUrl": {
+            "anyOf": [{ "format": "uri", "type": "string" }, { "type": "null" }]
+          },
+          "emailAddress": { "type": ["string", "null"] },
+          "message": { "type": ["string", "null"] },
+          "redirectUri": { "format": "uri", "type": "string" },
+          "status": {
+            "enum": ["pending", "complete", "denied", "failed", "expired"],
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorizationId",
+          "authorizationUrl",
+          "redirectUri",
+          "status",
+          "emailAddress",
+          "message"
+        ],
+        "type": "object"
+      },
+      "OauthCallbackQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "code": { "maxLength": 4096, "type": "string" },
+          "error": { "maxLength": 256, "type": "string" },
+          "state": { "maxLength": 512, "type": "string" }
+        },
+        "type": "object"
+      },
+      "OperationId": {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "type": "string"
+      },
+      "OutboxId": {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "type": "string"
+      },
+      "OutboxItem": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": { "$ref": "#/components/schemas/AccountId" },
+          "createdAt": { "$ref": "#/components/schemas/Instant" },
+          "draftId": { "anyOf": [{ "$ref": "#/components/schemas/DraftId" }, { "type": "null" }] },
+          "errorCategory": {
+            "anyOf": [{ "$ref": "#/components/schemas/ErrorCategory" }, { "type": "null" }]
+          },
+          "errorMessage": { "type": ["string", "null"] },
+          "id": { "$ref": "#/components/schemas/OutboxId" },
+          "recipientCount": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "sendAt": { "$ref": "#/components/schemas/Instant" },
+          "status": { "$ref": "#/components/schemas/OutboxStatus" },
+          "subject": { "type": "string" },
+          "updatedAt": { "$ref": "#/components/schemas/Instant" }
+        },
+        "required": [
+          "id",
+          "accountId",
+          "draftId",
+          "status",
+          "subject",
+          "recipientCount",
+          "sendAt",
+          "createdAt",
+          "updatedAt",
+          "errorCategory",
+          "errorMessage"
+        ],
+        "type": "object"
+      },
+      "OutboxList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": { "items": { "$ref": "#/components/schemas/OutboxItem" }, "type": "array" }
+        },
+        "required": ["items"],
+        "type": "object"
+      },
+      "OutboxStatus": {
+        "enum": ["undo_window", "scheduled", "sending", "sent", "failed", "unknown", "cancelled"],
+        "type": "string"
+      },
+      "PairingCode": {
+        "additionalProperties": false,
+        "properties": {
+          "code": { "type": "string" },
+          "expiresAt": { "$ref": "#/components/schemas/Instant" }
+        },
+        "required": ["code", "expiresAt"],
+        "type": "object"
+      },
+      "Passkey": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": { "$ref": "#/components/schemas/Instant" },
+          "id": { "maxLength": 128, "minLength": 1, "type": "string" },
+          "lastUsedAt": {
+            "anyOf": [{ "$ref": "#/components/schemas/Instant" }, { "type": "null" }]
+          },
+          "name": { "maxLength": 64, "type": "string" }
+        },
+        "required": ["id", "name", "createdAt", "lastUsedAt"],
+        "type": "object"
+      },
+      "PasskeyChallenge": {
+        "additionalProperties": false,
+        "properties": {
+          "challengeId": { "maxLength": 128, "minLength": 1, "type": "string" },
+          "options": {
+            "additionalProperties": {},
+            "propertyNames": { "type": "string" },
+            "type": "object"
+          }
+        },
+        "required": ["challengeId", "options"],
+        "type": "object"
+      },
+      "PasskeyLoginVerify": {
+        "additionalProperties": false,
+        "properties": {
+          "challengeId": { "maxLength": 128, "minLength": 1, "type": "string" },
+          "credential": {
+            "additionalProperties": {},
+            "propertyNames": { "type": "string" },
+            "type": "object"
+          },
+          "deviceName": { "maxLength": 64, "minLength": 1, "type": "string" }
+        },
+        "required": ["challengeId", "deviceName", "credential"],
+        "type": "object"
+      },
+      "PasskeyRegisterVerify": {
+        "additionalProperties": false,
+        "properties": {
+          "challengeId": { "maxLength": 128, "minLength": 1, "type": "string" },
+          "credential": {
+            "additionalProperties": {},
+            "propertyNames": { "type": "string" },
+            "type": "object"
+          },
+          "name": { "maxLength": 64, "minLength": 1, "type": "string" }
+        },
+        "required": ["challengeId", "name", "credential"],
+        "type": "object"
+      },
+      "PasswordAuth": {
+        "additionalProperties": false,
+        "properties": {
+          "password": { "maxLength": 1024, "minLength": 1, "type": "string" },
+          "type": { "const": "password", "type": "string" },
+          "username": { "maxLength": 320, "minLength": 1, "type": "string" }
+        },
+        "required": ["type", "username", "password"],
+        "type": "object"
+      },
+      "Preferences": {
+        "additionalProperties": false,
+        "properties": {
+          "accent": {
+            "enum": ["indigo", "blue", "teal", "green", "amber", "rose", "graphite"],
+            "type": "string"
+          },
+          "afterTriage": { "enum": ["next", "list"], "type": "string" },
+          "density": { "enum": ["comfortable", "compact"], "type": "string" },
+          "markReadOnOpen": { "type": "boolean" },
+          "notifications": {
+            "additionalProperties": false,
+            "properties": {
+              "enabled": { "type": "boolean" },
+              "quietHours": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "end": { "maximum": 23, "minimum": 0, "type": "integer" },
+                      "start": { "maximum": 23, "minimum": 0, "type": "integer" }
+                    },
+                    "required": ["start", "end"],
+                    "type": "object"
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "showSender": { "type": "boolean" }
+            },
+            "required": ["enabled", "showSender", "quietHours"],
+            "type": "object"
+          },
+          "remoteImages": { "enum": ["never", "ask"], "type": "string" },
+          "snooze": {
+            "additionalProperties": false,
+            "properties": {
+              "eveningHour": { "maximum": 23, "minimum": 0, "type": "integer" },
+              "morningHour": { "maximum": 23, "minimum": 0, "type": "integer" },
+              "weekStartDay": { "maximum": 6, "minimum": 0, "type": "integer" },
+              "weekendDay": { "maximum": 6, "minimum": 0, "type": "integer" }
+            },
+            "required": ["morningHour", "eveningHour", "weekendDay", "weekStartDay"],
+            "type": "object"
+          },
+          "theme": { "enum": ["system", "dark", "oled", "light"], "type": "string" },
+          "timezone": { "maxLength": 64, "type": "string" },
+          "undoSendSeconds": { "maximum": 60, "minimum": 0, "type": "integer" },
+          "updateChecks": { "type": "boolean" }
+        },
+        "required": [
+          "theme",
+          "density",
+          "accent",
+          "timezone",
+          "undoSendSeconds",
+          "remoteImages",
+          "markReadOnOpen",
+          "afterTriage",
+          "snooze",
+          "notifications",
+          "updateChecks"
+        ],
+        "type": "object"
+      },
+      "Priority": { "enum": ["high", "normal", "low"], "type": "string" },
+      "ProviderCapabilities": {
+        "additionalProperties": false,
+        "properties": {
+          "archive": { "type": "boolean" },
+          "automaticSentCopy": { "type": "boolean" },
+          "copy": { "type": "boolean" },
+          "createMailbox": { "type": "boolean" },
+          "incrementalSync": {
+            "enum": ["history", "delta", "condstore", "uid-poll", "none"],
+            "type": "string"
+          },
+          "mailboxModel": { "enum": ["folders", "labels"], "type": "string" },
+          "move": { "type": "boolean" },
+          "nativeThreads": { "type": "boolean" },
+          "push": { "type": "boolean" },
+          "sendAs": { "type": "boolean" },
+          "serverDrafts": { "type": "boolean" },
+          "serverSearch": { "type": "boolean" },
+          "spam": { "type": "boolean" },
+          "star": { "type": "boolean" },
+          "trash": { "type": "boolean" }
+        },
+        "required": [
+          "mailboxModel",
+          "nativeThreads",
+          "archive",
+          "trash",
+          "spam",
+          "move",
+          "copy",
+          "star",
+          "serverDrafts",
+          "serverSearch",
+          "push",
+          "automaticSentCopy",
+          "createMailbox",
+          "sendAs",
+          "incrementalSync"
+        ],
+        "type": "object"
+      },
+      "ProviderCatalog": {
+        "additionalProperties": false,
+        "properties": {
+          "presets": { "items": { "$ref": "#/components/schemas/ProviderPreset" }, "type": "array" }
+        },
+        "required": ["presets"],
+        "type": "object"
+      },
+      "ProviderKind": {
+        "enum": ["mock", "imap-smtp", "gmail", "microsoft-graph"],
+        "type": "string"
+      },
+      "ProviderPreset": {
+        "additionalProperties": false,
+        "properties": {
+          "authMethods": {
+            "items": { "$ref": "#/components/schemas/AuthMethod" },
+            "type": "array"
+          },
+          "automaticSentCopy": { "type": "boolean" },
+          "domains": { "items": { "type": "string" }, "type": "array" },
+          "helpUrl": { "anyOf": [{ "format": "uri", "type": "string" }, { "type": "null" }] },
+          "id": { "pattern": "^[a-z0-9-]+$", "type": "string" },
+          "imap": {
+            "anyOf": [{ "$ref": "#/components/schemas/ServerEndpoint" }, { "type": "null" }]
+          },
+          "name": { "type": "string" },
+          "notes": { "items": { "type": "string" }, "type": "array" },
+          "provider": { "$ref": "#/components/schemas/ProviderKind" },
+          "smtp": {
+            "anyOf": [{ "$ref": "#/components/schemas/ServerEndpoint" }, { "type": "null" }]
+          },
+          "status": { "$ref": "#/components/schemas/SupportStatus" }
+        },
+        "required": [
+          "id",
+          "name",
+          "provider",
+          "status",
+          "domains",
+          "imap",
+          "smtp",
+          "authMethods",
+          "helpUrl",
+          "notes",
+          "automaticSentCopy"
+        ],
+        "type": "object"
+      },
+      "RawHeaders": {
+        "additionalProperties": false,
+        "properties": {
+          "headers": { "type": "string" },
+          "messageId": { "$ref": "#/components/schemas/MessageId" }
+        },
+        "required": ["messageId", "headers"],
+        "type": "object"
+      },
+      "RecipientSuggestQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": { "$ref": "#/components/schemas/AccountId" },
+          "limit": { "default": 8, "maximum": 20, "minimum": 1, "type": "integer" },
+          "q": { "maxLength": 128, "minLength": 1, "type": "string" }
+        },
+        "required": ["q"],
+        "type": "object"
+      },
+      "RecipientSuggestions": {
+        "additionalProperties": false,
+        "properties": {
+          "items": { "items": { "$ref": "#/components/schemas/EmailAddress" }, "type": "array" }
+        },
+        "required": ["items"],
+        "type": "object"
+      },
+      "RecoveryCodes": {
+        "additionalProperties": false,
+        "properties": {
+          "codes": { "items": { "type": "string" }, "type": "array" },
+          "generatedAt": { "$ref": "#/components/schemas/Instant" }
+        },
+        "required": ["codes", "generatedAt"],
+        "type": "object"
+      },
+      "RecoverySignIn": {
+        "additionalProperties": false,
+        "properties": {
+          "code": { "maxLength": 256, "minLength": 8, "type": "string" },
+          "deviceName": { "maxLength": 64, "minLength": 1, "type": "string" }
+        },
+        "required": ["code", "deviceName"],
+        "type": "object"
+      },
+      "RecoveryStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "generatedAt": {
+            "anyOf": [{ "$ref": "#/components/schemas/Instant" }, { "type": "null" }]
+          },
+          "remaining": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
+        },
+        "required": ["remaining", "generatedAt"],
+        "type": "object"
+      },
+      "SearchPage": {
+        "additionalProperties": false,
+        "properties": {
+          "coverage": {
+            "additionalProperties": false,
+            "properties": {
+              "complete": { "type": "boolean" },
+              "oldestIndexedAt": {
+                "anyOf": [{ "$ref": "#/components/schemas/Instant" }, { "type": "null" }]
+              }
+            },
+            "required": ["complete", "oldestIndexedAt"],
+            "type": "object"
+          },
+          "interpreted": {
+            "additionalProperties": false,
+            "properties": {
+              "filters": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": { "key": { "type": "string" }, "value": { "type": "string" } },
+                  "required": ["key", "value"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "text": { "type": "string" },
+              "warnings": { "items": { "type": "string" }, "type": "array" }
+            },
+            "required": ["text", "filters", "warnings"],
+            "type": "object"
+          },
+          "items": {
+            "items": { "$ref": "#/components/schemas/ConversationSummary" },
+            "type": "array"
+          },
+          "nextCursor": { "anyOf": [{ "$ref": "#/components/schemas/Cursor" }, { "type": "null" }] }
+        },
+        "required": ["items", "nextCursor", "interpreted", "coverage"],
+        "type": "object"
+      },
+      "SearchQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": { "$ref": "#/components/schemas/AccountId" },
+          "cursor": { "$ref": "#/components/schemas/Cursor" },
+          "limit": { "default": 30, "maximum": 100, "minimum": 1, "type": "integer" },
+          "q": { "maxLength": 512, "minLength": 1, "type": "string" }
+        },
+        "required": ["q"],
+        "type": "object"
+      },
+      "SendDraftRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "idempotencyKey": { "$ref": "#/components/schemas/OperationId" },
+          "sendAt": {
+            "anyOf": [{ "$ref": "#/components/schemas/Instant" }, { "type": "null" }],
+            "default": null
+          }
+        },
+        "required": ["idempotencyKey", "expectedRevision"],
+        "type": "object"
+      },
+      "ServerEndpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "host": { "maxLength": 253, "minLength": 1, "type": "string" },
+          "port": { "maximum": 65535, "minimum": 1, "type": "integer" },
+          "security": { "$ref": "#/components/schemas/TransportSecurity" }
+        },
+        "required": ["host", "port", "security"],
+        "type": "object"
+      },
+      "ServerEvent": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "apiVersion": { "type": "string" },
+              "serverVersion": { "type": "string" },
+              "type": { "const": "hello", "type": "string" }
+            },
+            "required": ["type", "serverVersion", "apiVersion"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accountId": { "$ref": "#/components/schemas/AccountId" },
+              "sync": { "$ref": "#/components/schemas/SyncState" },
+              "type": { "const": "sync", "type": "string" }
+            },
+            "required": ["type", "accountId", "sync"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accountId": {
+                "anyOf": [{ "$ref": "#/components/schemas/AccountId" }, { "type": "null" }]
+              },
+              "conversationIds": {
+                "anyOf": [
+                  { "items": { "$ref": "#/components/schemas/ConversationId" }, "type": "array" },
+                  { "type": "null" }
+                ]
+              },
+              "scope": {
+                "enum": [
+                  "conversations",
+                  "mailboxes",
+                  "accounts",
+                  "drafts",
+                  "outbox",
+                  "preferences"
+                ],
+                "type": "string"
+              },
+              "type": { "const": "changed", "type": "string" }
+            },
+            "required": ["type", "scope", "accountId", "conversationIds"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accountId": { "$ref": "#/components/schemas/AccountId" },
+              "count": { "exclusiveMinimum": 0, "maximum": 9007199254740991, "type": "integer" },
+              "type": { "const": "new_mail", "type": "string" }
+            },
+            "required": ["type", "accountId", "count"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "item": { "$ref": "#/components/schemas/OutboxItem" },
+              "type": { "const": "outbox", "type": "string" }
+            },
+            "required": ["type", "item"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": { "type": { "const": "session_ended", "type": "string" } },
+            "required": ["type"],
+            "type": "object"
+          }
+        ]
+      },
+      "ServerMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "apiVersion": { "type": "string" },
+          "auth": {
+            "additionalProperties": false,
+            "properties": {
+              "enrollmentCode": { "type": "boolean" },
+              "passkeys": { "type": "boolean" },
+              "recoveryCode": { "type": "boolean" }
+            },
+            "required": ["passkeys", "enrollmentCode", "recoveryCode"],
+            "type": "object"
+          },
+          "mode": { "$ref": "#/components/schemas/ServerMode" },
+          "product": { "const": "offtray", "type": "string" },
+          "serverVersion": { "type": "string" },
+          "setup": { "enum": ["needs_owner", "ready"], "type": "string" }
+        },
+        "required": ["product", "apiVersion", "serverVersion", "mode", "setup", "auth"],
+        "type": "object"
+      },
+      "ServerMode": { "enum": ["desktop-host", "headless"], "type": "string" },
+      "ServerStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "accountId": { "$ref": "#/components/schemas/AccountId" },
+                "pendingMutations": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "phase": { "type": "string" }
+              },
+              "required": ["accountId", "phase", "pendingMutations"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "apiVersion": { "type": "string" },
+          "demo": { "type": "boolean" },
+          "mode": { "$ref": "#/components/schemas/ServerMode" },
+          "outboxPending": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "serverVersion": { "type": "string" },
+          "startedAt": { "$ref": "#/components/schemas/Instant" },
+          "storage": {
+            "additionalProperties": false,
+            "properties": {
+              "cipher": { "type": "string" },
+              "encrypted": { "type": "boolean" },
+              "schemaVersion": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": ["encrypted", "cipher", "schemaVersion"],
+            "type": "object"
+          }
+        },
+        "required": [
+          "serverVersion",
+          "apiVersion",
+          "mode",
+          "demo",
+          "startedAt",
+          "storage",
+          "accounts",
+          "outboxPending"
+        ],
+        "type": "object"
+      },
+      "SessionId": {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "type": "string"
+      },
+      "SessionInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "apiVersion": { "type": "string" },
+          "csrfToken": { "type": "string" },
+          "demo": { "type": "boolean" },
+          "deviceName": { "type": "string" },
+          "expiresAt": { "$ref": "#/components/schemas/Instant" },
+          "kind": { "enum": ["desktop", "browser"], "type": "string" },
+          "mode": { "$ref": "#/components/schemas/ServerMode" },
+          "serverVersion": { "type": "string" },
+          "sessionId": { "$ref": "#/components/schemas/SessionId" }
+        },
+        "required": [
+          "sessionId",
+          "deviceName",
+          "kind",
+          "csrfToken",
+          "expiresAt",
+          "serverVersion",
+          "apiVersion",
+          "mode",
+          "demo"
+        ],
+        "type": "object"
+      },
+      "StartOAuthRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "clientId": { "maxLength": 256, "minLength": 8, "type": "string" },
+          "clientSecret": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "provider": { "const": "gmail", "type": "string" }
+        },
+        "required": ["provider", "clientId"],
+        "type": "object"
+      },
+      "SupportStatus": {
+        "enum": ["live-tested", "fixture-tested", "implemented", "planned", "unsupported"],
+        "type": "string"
+      },
+      "SyncPhase": {
+        "enum": ["idle", "initial", "incremental", "backoff", "auth_required", "error", "paused"],
+        "type": "string"
+      },
+      "SyncState": {
+        "additionalProperties": false,
+        "properties": {
+          "coverage": {
+            "additionalProperties": false,
+            "properties": {
+              "complete": { "type": "boolean" },
+              "messageCount": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+              "oldestSyncedAt": {
+                "anyOf": [{ "$ref": "#/components/schemas/Instant" }, { "type": "null" }]
+              }
+            },
+            "required": ["oldestSyncedAt", "complete", "messageCount"],
+            "type": "object"
+          },
+          "errorCategory": {
+            "anyOf": [{ "$ref": "#/components/schemas/ErrorCategory" }, { "type": "null" }]
+          },
+          "errorMessage": { "type": ["string", "null"] },
+          "failedMutations": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "lastAttemptAt": {
+            "anyOf": [{ "$ref": "#/components/schemas/Instant" }, { "type": "null" }]
+          },
+          "lastSuccessAt": {
+            "anyOf": [{ "$ref": "#/components/schemas/Instant" }, { "type": "null" }]
+          },
+          "nextRetryAt": {
+            "anyOf": [{ "$ref": "#/components/schemas/Instant" }, { "type": "null" }]
+          },
+          "pendingMutations": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "phase": { "$ref": "#/components/schemas/SyncPhase" },
+          "progress": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "done": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                  "total": {
+                    "anyOf": [
+                      { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                      { "type": "null" }
+                    ]
+                  }
+                },
+                "required": ["done", "total"],
+                "type": "object"
+              },
+              { "type": "null" }
+            ]
+          },
+          "tls": { "anyOf": [{ "$ref": "#/components/schemas/TlsInfo" }, { "type": "null" }] }
+        },
+        "required": [
+          "phase",
+          "lastSuccessAt",
+          "lastAttemptAt",
+          "nextRetryAt",
+          "errorCategory",
+          "errorMessage",
+          "pendingMutations",
+          "failedMutations",
+          "progress",
+          "coverage",
+          "tls"
+        ],
+        "type": "object"
+      },
+      "TlsInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "cipher": { "type": "string" },
+          "keyExchangeGroup": { "type": ["string", "null"] },
+          "postQuantum": { "type": "boolean" },
+          "protocol": { "type": "string" }
+        },
+        "required": ["protocol", "cipher", "keyExchangeGroup", "postQuantum"],
+        "type": "object"
+      },
+      "TransportSecurity": { "enum": ["tls", "starttls"], "type": "string" },
+      "UpdateAccountBody": {
+        "additionalProperties": false,
+        "properties": {
+          "colorIndex": { "maximum": 7, "minimum": 0, "type": "integer" },
+          "displayName": { "maxLength": 128, "minLength": 1, "type": "string" },
+          "paused": { "type": "boolean" }
+        },
+        "type": "object"
+      },
+      "UpdateDraftRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "content": { "$ref": "#/components/schemas/DraftContent" },
+          "expectedRevision": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": ["expectedRevision", "content"],
+        "type": "object"
+      },
+      "UpdateHostConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "origins": {
+            "items": { "format": "uri", "type": "string" },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "relyingPartyId": {
+            "anyOf": [{ "maxLength": 253, "type": "string" }, { "type": "null" }]
+          }
+        },
+        "required": ["origins", "relyingPartyId"],
+        "type": "object"
+      },
+      "UpdatePreferencesBody": {
+        "additionalProperties": false,
+        "properties": {
+          "accent": {
+            "enum": ["indigo", "blue", "teal", "green", "amber", "rose", "graphite"],
+            "type": "string"
+          },
+          "afterTriage": { "enum": ["next", "list"], "type": "string" },
+          "density": { "enum": ["comfortable", "compact"], "type": "string" },
+          "markReadOnOpen": { "type": "boolean" },
+          "notifications": {
+            "additionalProperties": false,
+            "properties": {
+              "enabled": { "type": "boolean" },
+              "quietHours": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "end": { "maximum": 23, "minimum": 0, "type": "integer" },
+                      "start": { "maximum": 23, "minimum": 0, "type": "integer" }
+                    },
+                    "required": ["start", "end"],
+                    "type": "object"
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "showSender": { "type": "boolean" }
+            },
+            "required": ["enabled", "showSender", "quietHours"],
+            "type": "object"
+          },
+          "remoteImages": { "enum": ["never", "ask"], "type": "string" },
+          "snooze": {
+            "additionalProperties": false,
+            "properties": {
+              "eveningHour": { "maximum": 23, "minimum": 0, "type": "integer" },
+              "morningHour": { "maximum": 23, "minimum": 0, "type": "integer" },
+              "weekStartDay": { "maximum": 6, "minimum": 0, "type": "integer" },
+              "weekendDay": { "maximum": 6, "minimum": 0, "type": "integer" }
+            },
+            "required": ["morningHour", "eveningHour", "weekendDay", "weekStartDay"],
+            "type": "object"
+          },
+          "theme": { "enum": ["system", "dark", "oled", "light"], "type": "string" },
+          "timezone": { "maxLength": 64, "type": "string" },
+          "undoSendSeconds": { "maximum": 60, "minimum": 0, "type": "integer" },
+          "updateChecks": { "type": "boolean" }
+        },
+        "type": "object"
+      },
+      "ViewCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "additionalProperties": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "propertyNames": { "type": "string" },
+            "type": "object"
+          },
+          "totals": {
+            "additionalProperties": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "propertyNames": { "$ref": "#/components/schemas/ViewId" },
+            "type": "object"
+          },
+          "unified": {
+            "additionalProperties": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "propertyNames": { "$ref": "#/components/schemas/ViewId" },
+            "type": "object"
+          }
+        },
+        "required": ["unified", "accounts", "totals"],
+        "type": "object"
+      },
+      "ViewId": {
+        "enum": [
+          "inbox",
+          "unread",
+          "priority",
+          "pinned",
+          "snoozed",
+          "done",
+          "drafts",
+          "scheduled",
+          "sent",
+          "junk",
+          "trash",
+          "all"
+        ],
+        "type": "string"
+      }
+    },
+    "securitySchemes": {
+      "csrf": { "in": "header", "name": "x-csrf-token", "type": "apiKey" },
+      "session": {
+        "description": "Session cookie; `__Host-offtray_session` on HTTPS origins.",
+        "in": "cookie",
+        "name": "offtray_session",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "description": "Generated from packages/contracts by scripts/export-openapi.ts. Do not edit. Paths are relative to the server URL. `GET /healthz` (outside the prefix) returns `Health` and is the only other endpoint. Unknown request fields are rejected.",
+    "title": "Offtray HTTP API",
+    "version": "1"
+  },
+  "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
+  "openapi": "3.1.1",
+  "paths": {
+    "/accounts": {
+      "get": {
+        "operationId": "listAccounts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ListAccountsResponse" }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      },
+      "post": {
+        "operationId": "createAccount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateAccountRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Account" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/accounts/test": {
+      "post": {
+        "operationId": "testAccount",
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/ImapSmtpSettings" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/AccountTestResult" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/accounts/{accountId}": {
+      "delete": {
+        "operationId": "deleteAccount",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "accountId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/AccountId" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "No content" },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      },
+      "patch": {
+        "operationId": "updateAccount",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "accountId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/AccountId" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/UpdateAccountBody" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Account" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/accounts/{accountId}/sync": {
+      "post": {
+        "operationId": "syncAccount",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "accountId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/AccountId" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "No content" },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/actions": {
+      "post": {
+        "operationId": "performAction",
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/ActionRequest" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ActionResult" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/actions/{operationId}/undo": {
+      "post": {
+        "operationId": "undoAction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operationId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/OperationId" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ActionResult" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/auth/desktop/exchange": {
+      "post": {
+        "operationId": "desktopExchange",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/DesktopExchangeRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SessionInfo" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [],
+        "x-auth": "bootstrap"
+      }
+    },
+    "/auth/devices": {
+      "get": {
+        "operationId": "listDevices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ListDevicesResponse" }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/auth/devices/{sessionId}": {
+      "delete": {
+        "operationId": "revokeDevice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/SessionId" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "No content" },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/auth/enroll": {
+      "post": {
+        "operationId": "enroll",
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/EnrollRequest" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SessionInfo" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [],
+        "x-auth": "public"
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "operationId": "logout",
+        "responses": {
+          "204": { "description": "No content" },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/auth/pairing-codes": {
+      "post": {
+        "operationId": "createPairingCode",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PairingCode" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/auth/passkeys": {
+      "get": {
+        "operationId": "listPasskeys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ListPasskeysResponse" }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/auth/passkeys/login/options": {
+      "post": {
+        "operationId": "passkeyLoginOptions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PasskeyChallenge" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [],
+        "x-auth": "public"
+      }
+    },
+    "/auth/passkeys/login/verify": {
+      "post": {
+        "operationId": "passkeyLoginVerify",
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/PasskeyLoginVerify" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SessionInfo" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [],
+        "x-auth": "public"
+      }
+    },
+    "/auth/passkeys/register/options": {
+      "post": {
+        "operationId": "passkeyRegisterOptions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PasskeyChallenge" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/auth/passkeys/register/verify": {
+      "post": {
+        "operationId": "passkeyRegisterVerify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PasskeyRegisterVerify" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Passkey" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/auth/passkeys/{passkeyId}": {
+      "delete": {
+        "operationId": "deletePasskey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passkeyId",
+            "required": true,
+            "schema": { "maxLength": 128, "minLength": 1, "type": "string" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "No content" },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/auth/recovery": {
+      "post": {
+        "operationId": "recoverySignIn",
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/RecoverySignIn" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SessionInfo" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [],
+        "x-auth": "public"
+      }
+    },
+    "/auth/recovery-codes": {
+      "get": {
+        "operationId": "getRecoveryStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RecoveryStatus" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      },
+      "post": {
+        "operationId": "regenerateRecoveryCodes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RecoveryCodes" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/auth/session": {
+      "get": {
+        "operationId": "getSession",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SessionInfo" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/conversations": {
+      "get": {
+        "operationId": "listConversations",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/ConversationListQuery/properties/view" }
+          },
+          {
+            "in": "query",
+            "name": "mailboxId",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/ConversationListQuery/properties/mailboxId" }
+          },
+          {
+            "in": "query",
+            "name": "accountId",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/ConversationListQuery/properties/accountId" }
+          },
+          {
+            "in": "query",
+            "name": "unread",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/ConversationListQuery/properties/unread" }
+          },
+          {
+            "in": "query",
+            "name": "starred",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/ConversationListQuery/properties/starred" }
+          },
+          {
+            "in": "query",
+            "name": "hasAttachment",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ConversationListQuery/properties/hasAttachment"
+            }
+          },
+          {
+            "in": "query",
+            "name": "priority",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/ConversationListQuery/properties/priority" }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/ConversationListQuery/properties/after" }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/ConversationListQuery/properties/before" }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/ConversationListQuery/properties/cursor" }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/ConversationListQuery/properties/limit" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ConversationPage" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session",
+        "x-query-schema": { "$ref": "#/components/schemas/ConversationListQuery" }
+      }
+    },
+    "/conversations/counts": {
+      "get": {
+        "operationId": "getViewCounts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ViewCounts" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/conversations/{conversationId}": {
+      "get": {
+        "operationId": "getConversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/ConversationId" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ConversationDetail" }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/drafts": {
+      "get": {
+        "operationId": "listDrafts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "accountId",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/ListDraftsQuery/properties/accountId" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/DraftList" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session",
+        "x-query-schema": { "$ref": "#/components/schemas/ListDraftsQuery" }
+      },
+      "post": {
+        "operationId": "createDraft",
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CreateDraftRequest" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Draft" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/drafts/{draftId}": {
+      "delete": {
+        "operationId": "deleteDraft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draftId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/DraftId" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "No content" },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      },
+      "get": {
+        "operationId": "getDraft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draftId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/DraftId" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Draft" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      },
+      "put": {
+        "operationId": "updateDraft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draftId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/DraftId" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/UpdateDraftRequest" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Draft" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/drafts/{draftId}/attachments": {
+      "post": {
+        "operationId": "addDraftAttachment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draftId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/DraftId" }
+          },
+          {
+            "description": "URI-encoded file name of the upload.",
+            "in": "header",
+            "name": "X-Filename",
+            "required": false,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": { "application/octet-stream": { "schema": {} } },
+          "description": "Raw upload. The body is the file bytes; filename and type come from the `X-Filename` (URI-encoded) and `Content-Type` headers.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Draft" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/drafts/{draftId}/attachments/{attachmentId}": {
+      "delete": {
+        "operationId": "removeDraftAttachment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draftId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/DraftId" }
+          },
+          {
+            "in": "path",
+            "name": "attachmentId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/AttachmentId" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Draft" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/drafts/{draftId}/send": {
+      "post": {
+        "operationId": "sendDraft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draftId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/DraftId" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/SendDraftRequest" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/OutboxItem" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/events": {
+      "get": {
+        "operationId": "events",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {},
+                "x-event-schema": { "$ref": "#/components/schemas/ServerEvent" }
+              }
+            },
+            "description": "Server-sent events; each `data` field is one `ServerEvent` (see `x-event-schema`)."
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/host": {
+      "get": {
+        "operationId": "getHostConfig",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HostConfig" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      },
+      "put": {
+        "operationId": "updateHostConfig",
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/UpdateHostConfig" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HostConfig" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/mailboxes": {
+      "get": {
+        "operationId": "listMailboxes",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "accountId",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/ListMailboxesQuery/properties/accountId" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ListMailboxesResponse" }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session",
+        "x-query-schema": { "$ref": "#/components/schemas/ListMailboxesQuery" }
+      }
+    },
+    "/messages/{messageId}/attachments/{attachmentId}": {
+      "get": {
+        "operationId": "getAttachment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "messageId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/MessageId" }
+          },
+          {
+            "in": "path",
+            "name": "attachmentId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/AttachmentId" }
+          },
+          {
+            "in": "query",
+            "name": "inline",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/GetAttachmentQuery/properties/inline" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": { "application/octet-stream": { "schema": {} } },
+            "description": "The attachment bytes. The actual Content-Type is the attachment type; always `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff` unless `inline=true` and the type is inert."
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session",
+        "x-query-schema": { "$ref": "#/components/schemas/GetAttachmentQuery" }
+      }
+    },
+    "/messages/{messageId}/body": {
+      "get": {
+        "operationId": "getMessageBody",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "messageId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/MessageId" }
+          },
+          {
+            "in": "query",
+            "name": "remoteImages",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/MessageBodyQuery/properties/remoteImages" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/MessageBody" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session",
+        "x-query-schema": { "$ref": "#/components/schemas/MessageBodyQuery" }
+      }
+    },
+    "/messages/{messageId}/headers": {
+      "get": {
+        "operationId": "getMessageHeaders",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "messageId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/MessageId" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RawHeaders" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/meta": {
+      "get": {
+        "operationId": "getMeta",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ServerMeta" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [],
+        "x-auth": "public"
+      }
+    },
+    "/oauth/authorizations": {
+      "post": {
+        "operationId": "startOAuth",
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/StartOAuthRequest" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/OAuthAuthorization" }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/oauth/authorizations/{authorizationId}": {
+      "get": {
+        "operationId": "getOAuthAuthorization",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "authorizationId",
+            "required": true,
+            "schema": { "maxLength": 128, "minLength": 1, "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/OAuthAuthorization" }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/oauth/callback": {
+      "get": {
+        "operationId": "oauthCallback",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/OauthCallbackQuery/properties/state" }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/OauthCallbackQuery/properties/code" }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/OauthCallbackQuery/properties/error" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": { "text/html": { "schema": {} } },
+            "description": "A small static HTML page. Reveals nothing without a valid pending `state`."
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [],
+        "x-auth": "oauth_callback",
+        "x-query-schema": { "$ref": "#/components/schemas/OauthCallbackQuery" }
+      }
+    },
+    "/outbox": {
+      "get": {
+        "operationId": "listOutbox",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/OutboxList" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/outbox/{outboxId}/cancel": {
+      "post": {
+        "operationId": "cancelOutboxItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outboxId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/OutboxId" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/OutboxItem" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/preferences": {
+      "get": {
+        "operationId": "getPreferences",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Preferences" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      },
+      "patch": {
+        "operationId": "updatePreferences",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdatePreferencesBody" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Preferences" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/providers": {
+      "get": {
+        "operationId": "getProviderCatalog",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProviderCatalog" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/recipients": {
+      "get": {
+        "operationId": "suggestRecipients",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/RecipientSuggestQuery/properties/q" }
+          },
+          {
+            "in": "query",
+            "name": "accountId",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/RecipientSuggestQuery/properties/accountId" }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/RecipientSuggestQuery/properties/limit" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RecipientSuggestions" }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session",
+        "x-query-schema": { "$ref": "#/components/schemas/RecipientSuggestQuery" }
+      }
+    },
+    "/search": {
+      "get": {
+        "operationId": "search",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/SearchQuery/properties/q" }
+          },
+          {
+            "in": "query",
+            "name": "accountId",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/SearchQuery/properties/accountId" }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/SearchQuery/properties/cursor" }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/SearchQuery/properties/limit" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SearchPage" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session",
+        "x-query-schema": { "$ref": "#/components/schemas/SearchQuery" }
+      }
+    },
+    "/status": {
+      "get": {
+        "operationId": "getStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ServerStatus" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      }
+    }
+  },
+  "servers": [{ "url": "/api/v1" }],
+  "x-synthesized-schemas": [
+    "GetAttachmentQuery",
+    "ListAccountsResponse",
+    "ListDevicesResponse",
+    "ListDraftsQuery",
+    "ListMailboxesQuery",
+    "ListMailboxesResponse",
+    "ListPasskeysResponse",
+    "OauthCallbackQuery",
+    "UpdateAccountBody",
+    "UpdatePreferencesBody"
+  ]
+}
