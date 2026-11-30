@@ -12,7 +12,15 @@
  *   operation for a missing capability (no delete in place of archive).
  * - Fetching must not change provider state (use non-mutating fetches; never mark read).
  * - Throw `ProviderError` with an accurate category; the engine decides on retries.
- * - Honour the AbortSignal promptly and release connections.
+ * - Honour the AbortSignal promptly and release connections. An aborted call
+ *   rejects with the signal's own reason (an AbortError), not a ProviderError.
+ * - A call made before `connect()` throws ProviderError('transient').
+ * - Message-ID values (`headers.messageId`, `inReplyTo`, `references`) keep
+ *   their angle brackets exactly as they appear in the header.
+ * - `mailbox_remove` for a label implies that label is dropped from every message.
+ * - `remove_mailbox` on a folders provider is 'unsupported': removing a folder
+ *   copy would be an expunge.
+ * - Labels providers have no archive mailbox: archived means "no inbox label".
  * - Never log message content, addresses, filenames or credentials.
  */
 import type { ProviderCapabilities, ProviderKind, TlsInfo } from './capabilities';
@@ -214,6 +222,9 @@ export interface SendOutcome {
   status: 'accepted' | 'rejected' | 'unknown';
   /** How the Sent copy came to exist, so the engine never appends a duplicate. */
   sentCopy: 'provider' | 'appended' | 'none';
+  /** Envelope recipients the provider refused while accepting the rest. */
+  rejectedRecipients?: string[];
+  /** Set for `rejected` and `unknown`. A refused identity is returned as `rejected`, not thrown. */
   error?: { category: ErrorCategory; message: string };
 }
 
@@ -257,6 +268,7 @@ export interface ProviderAdapter {
   /** Store a provider draft; resolves to its key. Requires `serverDrafts`. */
   saveDraft(request: SaveDraftRequest, signal: AbortSignal): Promise<{ key: string }>;
 
+  /** Remove a provider draft. An unknown key is a no-op. */
   deleteDraft(key: string, signal: AbortSignal): Promise<void>;
 
   send(request: SendRequest, signal: AbortSignal): Promise<SendOutcome>;

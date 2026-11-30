@@ -8,6 +8,9 @@ import { z } from 'zod';
  * Secrets travel over this private pipe and are never passed in argv or the
  * environment. When stdin reaches EOF the server shuts down gracefully, so an
  * orphaned server cannot outlive a crashed shell.
+ *
+ * The shell launches the server as `node server.mjs --mode=desktop-host` with
+ * a minimal environment (PATH, HOME, TMPDIR, NODE_ENV).
  */
 export const DESKTOP_IPC_PROTOCOL = 1;
 
@@ -39,7 +42,7 @@ export const ShellToServer = z.discriminatedUnion('type', [
     type: z.literal('secret.result'),
     id: z.number().int(),
     ok: z.boolean(),
-    /** Present for a successful `secret.get` of an existing key; null when the key does not exist. */
+    /** Present for a successful `secret.get` of an existing key; null when the key does not exist. A request with an invalid key is answered with `ok: false`. */
     value: z.string().nullable(),
   }),
   z.object({ type: z.literal('shutdown') }),
@@ -52,7 +55,7 @@ export const ServerToShell = z.discriminatedUnion('type', [
     type: z.literal('ready'),
     protocol: z.literal(DESKTOP_IPC_PROTOCOL),
     port: z.number().int().min(1).max(65535),
-    /** Exact origin the shell must load and restrict navigation to. */
+    /** Exact origin the shell must load and restrict navigation to: always `http://127.0.0.1:<port>`. */
     origin: z.string().url(),
     serverVersion: z.string(),
   }),
@@ -96,6 +99,12 @@ export const WebToShell = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ui_ready') }),
   /** Ask the shell to open its native settings / server-status window. */
   z.object({ type: z.literal('show_host_settings') }),
+  /**
+   * The owner explicitly chose "Load images" for the message on screen. While
+   * enabled the shell permits `https:` image subresources (nothing else);
+   * the UI disables it again when that message is left. Off by default.
+   */
+  z.object({ type: z.literal('remote_images'), enabled: z.boolean() }),
 ]);
 export type WebToShell = z.infer<typeof WebToShell>;
 

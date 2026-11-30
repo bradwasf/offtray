@@ -71,6 +71,8 @@ export const ProviderPreset = z.object({
   helpUrl: z.string().url().nullable(),
   /** Short, factual setup guidance and known limits. */
   notes: z.array(z.string()),
+  /** True only when the provider documents that it saves SMTP submissions to Sent itself. */
+  automaticSentCopy: z.boolean(),
 });
 export type ProviderPreset = z.infer<typeof ProviderPreset>;
 

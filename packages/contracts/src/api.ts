@@ -6,6 +6,7 @@ import {
   ConversationSummary,
   Draft,
   DraftContent,
+  EmailAddress,
   DraftKind,
   Mailbox,
   MessageBody,
@@ -108,9 +109,16 @@ export const ImapSmtpSettings = z.object({
   auth: PasswordAuth,
   /**
    * Explicit owner approval to connect to loopback, private or link-local
-   * addresses (a self-run mail server). Always false for public presets.
+   * addresses and non-standard ports (a self-run mail server). Always false
+   * for public presets. Never relaxes TLS verification.
    */
   allowPrivateNetwork: z.boolean().default(false),
+  /**
+   * Extra PEM certificate authorities to trust for this account only (an
+   * owner's private CA). The only trust customization: there is no way to
+   * skip certificate or hostname verification.
+   */
+  extraCaPem: z.string().max(65_536).optional(),
 });
 export type ImapSmtpSettings = z.infer<typeof ImapSmtpSettings>;
 
@@ -211,6 +219,8 @@ export const ViewCounts = z.object({
   unified: z.partialRecord(ViewId, z.number().int().nonnegative()),
   /** Unread inbox conversations per account. */
   accounts: z.record(z.string(), z.number().int().nonnegative()),
+  /** Total items for views where a total is more useful than an unread count (drafts, snoozed, scheduled, pinned). */
+  totals: z.partialRecord(ViewId, z.number().int().nonnegative()),
 });
 export type ViewCounts = z.infer<typeof ViewCounts>;
 
@@ -336,6 +346,45 @@ export const SearchPage = z.object({
 });
 export type SearchPage = z.infer<typeof SearchPage>;
 
+/* ------------------------------------------------------------- recipients */
+
+export const RecipientSuggestQuery = z.object({
+  q: z.string().min(1).max(128),
+  accountId: AccountId.optional(),
+  limit: z.coerce.number().int().min(1).max(20).default(8),
+});
+
+/** Correspondents derived from mail already held locally. Never leaves the server. */
+export const RecipientSuggestions = z.object({ items: z.array(EmailAddress) });
+export type RecipientSuggestions = z.infer<typeof RecipientSuggestions>;
+
+/* -------------------------------------------------------------------- oauth */
+
+/**
+ * Bring-your-own OAuth client. The owner registers their own client with the
+ * provider; nothing is brokered by the project. The client secret of an
+ * installed-app client is stored in the secret store, never in the database.
+ */
+export const StartOAuthRequest = z.object({
+  provider: z.literal('gmail'),
+  clientId: z.string().min(8).max(256),
+  clientSecret: z.string().min(1).max(256).optional(),
+});
+export type StartOAuthRequest = z.infer<typeof StartOAuthRequest>;
+
+export const OAuthAuthorization = z.object({
+  authorizationId: z.string(),
+  /** Provider consent URL to open in the system browser on an explicit click. Present while pending. */
+  authorizationUrl: z.string().url().nullable(),
+  /** Exact loopback redirect URI to register with the provider. */
+  redirectUri: z.string().url(),
+  status: z.enum(['pending', 'complete', 'denied', 'failed', 'expired']),
+  /** Address of the authorized mailbox once complete. */
+  emailAddress: z.string().nullable(),
+  message: z.string().nullable(),
+});
+export type OAuthAuthorization = z.infer<typeof OAuthAuthorization>;
+
 /* ------------------------------------------------------------------ routing */
 
 export interface RouteDef<
@@ -347,8 +396,12 @@ export interface RouteDef<
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** Path below API_PREFIX, with `:name` placeholders. */
   path: string;
-  /** `public`: no session. `bootstrap`: desktop exchange only. `session`: valid session; non-GET also needs CSRF. */
-  auth: 'public' | 'bootstrap' | 'session';
+  /**
+   * `bootstrap`: desktop exchange only. `oauth_callback`: sessionless browser
+   * redirect authenticated by its single-use `state`. `session`: valid
+   * session; non-GET also needs CSRF.
+   */
+  auth: 'bootstrap' | 'oauth_callback' | 'session';
   params?: Params;
   query?: Query;
   body?: Body;
@@ -480,6 +533,33 @@ export const routes = {
     response: z.object({ items: z.array(Mailbox) }),
   }),
 
+  // provider authorization (bring-your-own OAuth client, loopback redirect)
+  startOAuth: route({
+    method: 'POST',
+    path: '/oauth/authorizations',
+    auth: 'session',
+    body: StartOAuthRequest,
+    response: OAuthAuthorization,
+  }),
+  getOAuthAuthorization: route({
+    method: 'GET',
+    path: '/oauth/authorizations/:authorizationId',
+    auth: 'session',
+    params: z.object({ authorizationId: z.string().min(1).max(128) }),
+    response: OAuthAuthorization,
+  }),
+  /** Redirect target for the provider. Returns a small static HTML page; reveals nothing without a valid pending `state`. */
+  oauthCallback: route({
+    method: 'GET',
+    path: '/oauth/callback',
+    auth: 'oauth_callback',
+    query: z.object({
+      state: z.string().max(512).optional(),
+      code: z.string().max(4096).optional(),
+      error: z.string().max(256).optional(),
+    }),
+  }),
+
   // reading
   listConversations: route({
     method: 'GET',
@@ -598,6 +678,13 @@ export const routes = {
     auth: 'session',
     params: z.object({ draftId: DraftId, attachmentId: AttachmentId }),
     response: Draft,
+  }),
+  suggestRecipients: route({
+    method: 'GET',
+    path: '/recipients',
+    auth: 'session',
+    query: RecipientSuggestQuery,
+    response: RecipientSuggestions,
   }),
   sendDraft: route({
     method: 'POST',
