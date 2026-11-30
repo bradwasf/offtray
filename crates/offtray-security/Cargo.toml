@@ -13,10 +13,9 @@ workspace = true
 
 [features]
 default = ["passkeys"]
-# WebAuthn relying party (`passkeys` module). Isolated behind a feature so the
-# WebAuthn library can be swapped without touching the rest of the crate; see
-# README "WebAuthn library decision".
-passkeys = ["dep:passkey-auth"]
+# WebAuthn relying party (`passkeys` module), on `webauthn-rs` (MPL-2.0,
+# per-crate exception in deny.toml). See README "WebAuthn library decision".
+passkeys = ["dep:webauthn-rs"]
 
 [dependencies]
 offtray-contracts = { path = "../offtray-contracts" }
@@ -27,7 +26,7 @@ aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-
 # Argon2id (RustCrypto), the only primitive not taken from AWS-LC.
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
 async-trait = "0.1.92"
-base64 = "0.23.1"
+base64 = "0.22.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"
@@ -35,7 +34,9 @@ tokio = { version = "1.54.1", default-features = false, features = ["sync", "rt"
 unicode-normalization = "0.1.26"
 zeroize = "1.9.2"
 
-passkey-auth = { version = "=0.3.2", optional = true }
+# Only `conditional-ui` (discoverable / usernameless authentication). No
+# `attestation`, no state or credential-internals serialisation features.
+webauthn-rs = { version = "0.6.2", default-features = false, features = ["conditional-ui"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
 # Safe `getuid()` for the key-file ownership check (no `unsafe` in this crate).

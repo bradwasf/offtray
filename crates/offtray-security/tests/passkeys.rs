@@ -24,7 +24,7 @@ use serde_json::{Map, Value};
 const ORIGIN: &str = "https://mail.example.com";
 const OTHER_ORIGIN: &str = "https://example.com:8443";
 const RP_ID: &str = "example.com";
-const USER_HANDLE: [u8; 32] = [7; 32];
+const USER_HANDLE: [u8; 16] = [7; 16];
 
 /// Edits a credential JSON object (negative tests).
 type Mutation = Box<dyn Fn(&mut Map<String, Value>)>;
@@ -42,11 +42,7 @@ fn rp() -> Rp {
     let store = Arc::new(MemoryPasskeyStore::new());
     let host = validate_host_config(&[ORIGIN.into(), OTHER_ORIGIN.into()], Some(RP_ID)).unwrap();
     Rp {
-        manager: PasskeyManager::new(
-            store.clone(),
-            PasskeyConfig::new(USER_HANDLE.to_vec()),
-            dyn_clock,
-        ),
+        manager: PasskeyManager::new(store.clone(), PasskeyConfig::new(USER_HANDLE), dyn_clock),
         clock,
         store,
         host,
@@ -147,9 +143,9 @@ async fn registration_and_sign_in_happy_path_es256() {
 }
 
 #[tokio::test]
-async fn registration_and_sign_in_happy_path_eddsa_on_the_second_origin() {
+async fn registration_and_sign_in_happy_path_on_the_second_origin() {
     let rp = rp();
-    let mut auth = SoftAuthenticator::new(Alg::EdDsa);
+    let mut auth = SoftAuthenticator::new(Alg::Es256);
     rp.register_at(&mut auth, OTHER_ORIGIN).await.unwrap();
     let ch = rp.manager.start_authentication(&rp.host).unwrap();
     let cred = auth.get(&ch.options, OTHER_ORIGIN);
@@ -187,7 +183,8 @@ async fn options_are_standard_json_with_required_user_verification() {
         .iter()
         .map(|p| p["alg"].as_i64().unwrap())
         .collect();
-    assert!(algs.contains(&-7) && algs.contains(&-8));
+    // webauthn-rs offers ES256, ES384 and RS256 (not EdDSA).
+    assert!(algs.contains(&-7) && algs.contains(&-257) && !algs.contains(&-8));
 
     let a = rp.manager.start_authentication(&rp.host).unwrap();
     let b = rp.manager.start_authentication(&rp.host).unwrap();
@@ -390,11 +387,15 @@ async fn tampered_signature_or_authenticator_data_is_refused() {
             );
         }
     }
-    let mut ed = SoftAuthenticator::new(Alg::EdDsa);
-    rp.register(&mut ed).await.unwrap();
+    let mut second = SoftAuthenticator::new(Alg::Es256);
+    rp.register(&mut second).await.unwrap();
     let ch = rp.manager.start_authentication(&rp.host).unwrap();
-    let mut cred = ed.get(&ch.options, ORIGIN);
-    tamper_response_field(&mut cred, "signature", Some(0));
+    let mut cred = second.get(&ch.options, ORIGIN);
+    let sig_len = {
+        let resp = cred["response"]["signature"].as_str().unwrap();
+        offtray_security::tokens::b64url_decode(resp).unwrap().len()
+    };
+    tamper_response_field(&mut cred, "signature", Some(sig_len - 1));
     assert!(matches!(
         rp.manager
             .finish_authentication(&rp.host, &login(&ch.challenge_id, cred))
@@ -456,7 +457,7 @@ async fn counter_regression_is_refused_and_zero_counters_are_allowed() {
     ));
     rp.sign_in(&mut auth).await.unwrap(); // 12
 
-    let mut synced = SoftAuthenticator::new(Alg::EdDsa);
+    let mut synced = SoftAuthenticator::new(Alg::Es256);
     synced.counter_step = 0;
     rp.register(&mut synced).await.unwrap();
     rp.sign_in(&mut synced).await.unwrap();
@@ -668,22 +669,44 @@ async fn pending_ceremonies_are_bounded() {
     );
 }
 
-#[test]
-fn stored_credential_round_trips_and_redacts() {
-    let c = StoredCredential {
-        v: 1,
-        rp_id: RP_ID.into(),
-        user_handle: b64url(&USER_HANDLE),
-        public_key_cose: "pQECAyYgASFYIA".into(),
-        counter: 3,
-        transports: vec!["internal".into()],
-        aaguid: b64url(&[0; 16]),
-        backup_eligible: Some(true),
-        backup_state: Some(false),
-    };
-    assert_eq!(StoredCredential::from_bytes(&c.to_bytes()), Some(c.clone()));
-    let mut v2 = c.clone();
-    v2.v = 2;
-    assert_eq!(StoredCredential::from_bytes(&v2.to_bytes()), None);
-    assert!(!format!("{c:?}").contains("pQECAy"));
+#[tokio::test]
+async fn eddsa_is_not_offered_and_refused() {
+    let rp = rp();
+    let mut auth = SoftAuthenticator::new(Alg::EdDsa);
+    let ch = rp
+        .manager
+        .start_registration(&rp.host, &rp.session)
+        .await
+        .unwrap();
+    assert!(!auth.offered(&ch.options));
+    let cred = auth.create(&ch.options, ORIGIN);
+    let r = rp
+        .manager
+        .finish_registration(&rp.host, &rp.session, &reg(&ch.challenge_id, cred))
+        .await;
+    assert!(
+        matches!(r, Err(PasskeyError::Verification("unsupported_algorithm"))),
+        "{r:?}"
+    );
+}
+
+#[tokio::test]
+async fn stored_credential_round_trips_and_redacts() {
+    let rp = rp();
+    let mut auth = SoftAuthenticator::new(Alg::Es256);
+    let record = rp.register(&mut auth).await.unwrap();
+    let c = record.credential;
+    assert_eq!(c.v, 2);
+    assert!(c.passkey.is_object(), "webauthn-rs Passkey JSON");
+    let bytes = c.to_bytes();
+    assert_eq!(StoredCredential::from_bytes(&bytes), Some(c.clone()));
+    let mut v1 = c.clone();
+    v1.v = 1;
+    assert_eq!(StoredCredential::from_bytes(&v1.to_bytes()), None);
+    let dump = format!("{c:?}");
+    assert!(!dump.contains("passkey"), "{dump}");
+    // A credential that went through the storage blob still verifies.
+    let reloaded = StoredCredential::from_bytes(&bytes).unwrap();
+    assert_eq!(reloaded.counter, 0);
+    rp.sign_in(&mut auth).await.unwrap();
 }

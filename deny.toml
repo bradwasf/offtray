@@ -41,7 +41,42 @@ allow = [
 confidence-threshold = 0.93
 # The list is the policy, not an inventory: allowances not used yet are fine.
 unused-allowed-license = "allow"
-exceptions = []
+
+# MPL-2.0 (file-level weak copyleft), for the passkey relying party only
+# (offtray-security, feature `passkeys`). Lead decision: authentication is the
+# most security-critical path in the server, and a single-maintainer crate
+# whose release line is days old is a larger supply-chain risk than a
+# file-level weak-copyleft license on the mature, audited webauthn-rs
+# (kanidm). Unmodified upstream sources; no OpenSSL. Exactly these crates:
+[[licenses.exceptions]]
+crate = "webauthn-rs"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-rs-core"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-rs-proto"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-attestation-ca"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "crypto-glue"
+allow = ["MPL-2.0"]
+
+# offtray-storage: the SQLCipher amalgamation, a build-time dependency of
+# rusqlite `bundled-sqlcipher` (libsqlite3-sys build script; nothing else may
+# use it). The crate is MIT, SQLCipher BSD-3-Clause, SQLite public domain
+# (its "blessing"), and the bundled libtomcrypt public domain or WTFPL;
+# libtomcrypt is compiled only for wasm targets (native builds use
+# CommonCrypto or libcrypto). Exactly this crate, exactly these two:
+[[licenses.exceptions]]
+crate = "sqlcipher-src"
+allow = ["blessing", "WTFPL"]
 
 [licenses.private]
 # Workspace crates are `publish = false` and Apache-2.0 themselves.

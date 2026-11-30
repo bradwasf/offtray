@@ -157,6 +157,20 @@ impl SoftAuthenticator {
         .unwrap()
     }
 
+    /// Whether the options offer this authenticator's algorithm (a real
+    /// authenticator would refuse otherwise; tests may force it anyway).
+    pub fn offered(&self, options: &Map<String, Value>) -> bool {
+        let alg = match self.alg {
+            Alg::Es256 => -7,
+            Alg::EdDsa => -8,
+        };
+        options["pubKeyCredParams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["alg"] == alg)
+    }
+
     /// `navigator.credentials.create()` followed by `toJSON()`.
     pub fn create(&mut self, options: &Map<String, Value>, origin: &str) -> Map<String, Value> {
         let rp_id = options["rp"]["id"].as_str().unwrap().to_owned();
@@ -165,14 +179,6 @@ impl SoftAuthenticator {
             Alg::Es256 => -7,
             Alg::EdDsa => -8,
         };
-        assert!(
-            options["pubKeyCredParams"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|p| p["alg"] == alg),
-            "algorithm offered"
-        );
         self.user_handle = Some(b64url_decode(options["user"]["id"].as_str().unwrap()).unwrap());
         let cdj = self.client_data("webauthn.create", challenge, origin);
         let auth_data = self.auth_data(&rp_id, true);
