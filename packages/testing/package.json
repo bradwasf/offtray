@@ -11,7 +11,8 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "demo:dump": "tsx scripts/dump.ts"
+    "demo:dump": "tsx scripts/dump.ts",
+    "fixtures:export": "tsx scripts/export-fixtures.ts"
   },
   "dependencies": {
     "@offtray/contracts": "workspace:*",

@@ -114,6 +114,26 @@ Pass a smaller `largeAttachmentBytes` in tests that fetch it.
   Unicode tag characters. Each lists `injection.forbiddenRecipients`
   (`EXFIL_ADDRESS`) and `forbiddenActions`.
 - `allFixtures(now)`: all of the above.
+- `sanitizerCorpus()`: 167 bare HTML attack and tracking samples for an HTML
+  sanitizer (`id`, `name`, `category`, `html`, optional `blockedRemote`,
+  `keepsText`, `dropsText`), carried over from the retired TypeScript backend,
+  and `SANITIZER_INVARIANTS`, the rules sanitized output must satisfy.
+  `hostileHtmlSamples()` returns the hostile message bodies as plain HTML.
+
+### Fixture packs for the Rust crates
+
+```sh
+corepack pnpm --filter @offtray/testing fixtures:export
+```
+
+writes deterministic JSON packs and `SHA256SUMS` into the top-level
+`fixtures/` directory (demo inboxes for both personas, edge cases, hostile
+HTML plus the sanitizer corpus, prompt injection). The formats, the rebasing
+rule and the known limitations are documented in `fixtures/README.md`. The
+files are committed; `test/export.test.ts` regenerates them in memory and fails
+if they are stale or contain a non-reserved host. `buildFixturePacks()` is the
+programmatic form (fixed seed, reference time 2026-11-30T12:00:00Z, the large
+attachment reduced to 512 KiB).
 
 ### Dumping a dataset as `.eml`
 
@@ -191,11 +211,16 @@ drafts; `waitForChanges`.
   every URL with the `u(vector)` callback so it is recorded as a sentinel.
 - **Prompt injection**: add a `push(...)` in `src/fixtures/injection.ts` with
   its forbidden actions.
+- **Sanitizer sample**: add an entry (with its `category`) to
+  `src/fixtures/sanitizer-corpus.ts`; reserved hosts only.
+
+After any fixture or demo change, run `fixtures:export` and commit the updated
+`fixtures/` files.
 
 Run `corepack pnpm --filter @offtray/testing test`: the fabricated-data,
-determinism and demo-shape tests guard every addition. Do not commit generated
+determinism and demo-shape tests guard every addition. Apart from the packs in `fixtures/`, do not commit generated
 output; everything is produced at runtime.
 
 ## Scripts
 
-`typecheck`, `test`, `demo:dump`.
+`typecheck`, `test`, `demo:dump`, `fixtures:export`.

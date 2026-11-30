@@ -170,9 +170,19 @@ const SPECS: HostileSpec[] = [
   },
 ];
 
-export function hostileHtmlFixtures({ now }: FixtureOptions): MailFixture[] {
-  const out: MailFixture[] = [];
-  SPECS.forEach((spec, i) => {
+/** One hostile HTML body with the sentinel URLs it references (as written in `html`). */
+export interface HostileHtmlSample {
+  /** Fixture id, e.g. `hostile-script-tags`. */
+  id: string;
+  description: string;
+  /** The complete HTML document placed in the message. */
+  html: string;
+  sentinels: string[];
+}
+
+/** The hostile HTML bodies on their own, in fixture order (the message ids match `hostileHtmlFixtures`). */
+export function hostileHtmlSamples(): HostileHtmlSample[] {
+  return SPECS.map((spec) => {
     const id = `hostile-${spec.id}`;
     const sentinels: string[] = [];
     const u = (vector: string) => {
@@ -191,6 +201,15 @@ export function hostileHtmlFixtures({ now }: FixtureOptions): MailFixture[] {
       const url = `https:${m[0]}`;
       if (!sentinels.includes(url)) sentinels.push(url);
     }
+    return { id, description: spec.description, html, sentinels };
+  });
+}
+
+export function hostileHtmlFixtures({ now }: FixtureOptions): MailFixture[] {
+  const out: MailFixture[] = [];
+  const samples = hostileHtmlSamples();
+  SPECS.forEach((spec, i) => {
+    const { id, html, sentinels } = samples[i] as HostileHtmlSample;
     out.push({
       id,
       description: spec.description,

@@ -68,7 +68,27 @@ export {
   makeZip,
 } from './files';
 export { edgeCaseFixtures } from './fixtures/edge';
-export { hostileHtmlFixtures } from './fixtures/hostile';
+export {
+  hostileHtmlFixtures,
+  hostileHtmlSamples,
+  type HostileHtmlSample,
+} from './fixtures/hostile';
+export {
+  sanitizerCorpus,
+  type SanitizerCategory,
+  type SanitizerCorpusEntry,
+  type SanitizerSample,
+} from './fixtures/sanitizer-corpus';
+export { SANITIZER_INVARIANTS, type SanitizerInvariants } from './fixtures/sanitizer-invariants';
+export {
+  buildFixturePacks,
+  CHECKSUM_FILE,
+  PACK_FILES,
+  PACK_FORMAT_VERSION,
+  PACK_LARGE_ATTACHMENT_BYTES,
+  REFERENCE_NOW,
+} from './export/packs';
+export { findUnreservedInRaw } from './export/scan';
 export { promptInjectionFixtures } from './fixtures/injection';
 export type { MailFixture } from './fixtures/types';
 export { buildThread, type ThreadSpec, type ThreadMessageSpec } from './thread-factory';
