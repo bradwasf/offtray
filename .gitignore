@@ -63,3 +63,8 @@ artifacts/
 .claude/
 .t3/
 .install.lock/
+
+# Rust
+target/
+**/src-tauri/target/
+**/src-tauri/gen/schemas/

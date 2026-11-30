@@ -1,147 +1,218 @@
 # Architecture
 
-This document records the binding architecture of the project. Individual
+This document records the binding architecture of Offtray. Individual
 decisions with their trade-offs live in [`adr/`](./adr). Security invariants in
 this file are requirements, not aspirations: a change that violates one needs a
 new ADR and a security review, not just a passing build.
 
-The product name is undecided. `offtray` and the display label "Mail"
-are provisional placeholders that live only in `project.config.json`.
-
 ## What this is
 
-A private email **client and synchronization engine**. Mail stays with the
-providers (Gmail, iCloud, Microsoft, any IMAP/SMTP host). One installation runs
-one authoritative server that syncs the owner's accounts into an encrypted
-local store and serves one UI to that owner's devices. There is no vendor
-account, no hosted relay, no telemetry and no developer-controlled OAuth
-broker.
+Offtray is a private email **client and synchronization engine**. Mail stays
+with the providers (Gmail, iCloud, Microsoft, any IMAP/SMTP host). One
+installation runs one authoritative server that syncs the owner's accounts into
+an encrypted local store and serves one UI to that owner's devices. There is no
+vendor account, no hosted relay, no telemetry and no developer-controlled OAuth
+broker. **You bring your own hosting**: a Mac, a home server, a NAS or any
+machine you control.
 
 It is not an end-to-end encrypted mail system: the server necessarily handles
 plaintext mail.
 
-## First increment: the Mac app
-
-The first deliverable is the downloadable macOS application in **host mode**.
-The PWA device work, public website, Linux container and remote access are
-later phases, but the boundaries below are drawn so they slot in without
-rework.
+## Shape
 
 ```text
  Mail providers (Gmail API / IMAP+SMTP / Microsoft Graph)
             ^  outbound TLS only, hybrid post-quantum where offered
             |
  +----------+--------------------------------------------------+
- | Server process (Node, one per installation)                 |
+ | offtray-server: one standalone Rust executable              |
  |   provider adapters -> sync + mutation engine -> storage    |
- |   HTTP API /api/v1 + SSE, bound to 127.0.0.1                |
+ |   HTTP API /api/v1 + SSE, embedded web UI                   |
  +----------^------------------------^-------------------------+
-            | stdio pipe (NDJSON)    | loopback HTTP, session cookie
- +----------+------------------------+-------------------------+
- | macOS shell (Swift, AppKit/SwiftUI)                         |
- |   Keychain broker, process supervisor, menus, WKWebView     |
- +--------------------------------------------------------------+
+            |                        |
+   stdio pipe (host mode)     HTTP(S) + session cookie
+            |                        |
+ +----------+-----------+   +--------+---------------------------+
+ | Offtray desktop app  |   | Browsers and (later) the PWA on    |
+ | (Tauri): supervises  |   | the owner's other devices, over a  |
+ | or connects          |   | private network                    |
+ +----------------------+   +------------------------------------+
 ```
+
+Three ways to run it, one server binary:
+
+1. **Desktop host mode.** The desktop app starts `offtray-server` as a child
+   process on the same Mac and shows its UI.
+2. **Headless.** `offtray-server run` on any machine the owner controls. The
+   owner reaches it from a browser or from the desktop app in client mode.
+3. **Desktop client mode.** The desktop app connects to an existing server and
+   runs no mail engine of its own.
 
 ## Repository layout
 
-| Path                           | Owns                                                                                                                  | May depend on                 |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| `packages/contracts`           | Zod API schemas, route table, provider adapter interface, desktop IPC protocol                                        | nothing                       |
-| `packages/security`            | Sessions, CSRF, origin/Host validation, secret-store interface, crypto helpers                                        | contracts                     |
-| `packages/storage`             | SQLCipher database, migrations, repositories, encrypted blob store, FTS index                                         | contracts                     |
-| `packages/mail-core`           | MIME parsing, HTML sanitization, threading, search-query parsing, snooze time rules, sync and mutation engine, outbox | contracts, storage, security  |
-| `packages/providers/mock`      | Deterministic in-memory provider used by demo mode and tests                                                          | contracts, testing            |
-| `packages/providers/imap-smtp` | Generic IMAP + SMTP adapter and provider presets                                                                      | contracts                     |
-| `packages/providers/gmail`     | Gmail API adapter and loopback OAuth                                                                                  | contracts                     |
-| `packages/testing`             | Synthetic mail generator, demo dataset, adapter conformance suite                                                     | contracts                     |
-| `packages/testing-protocols`   | In-process fake IMAP server and SMTP sink for tests                                                                   | (test-only)                   |
-| `packages/ui`                  | Design tokens and reusable UI primitives                                                                              | nothing                       |
-| `apps/server`                  | Executable entry point, HTTP API, composition root                                                                    | all packages                  |
-| `apps/web`                     | React UI shared by the Mac shell and (later) the PWA                                                                  | contracts, ui                 |
-| `apps/macos`                   | Native shell, Keychain broker, packaging                                                                              | the desktop IPC protocol only |
+| Path                                             | Language   | Owns                                                                                                                 |
+| ------------------------------------------------ | ---------- | -------------------------------------------------------------------------------------------------------------------- |
+| `crates/offtray-contracts`                       | Rust       | API and domain types (serde), provider adapter traits, error taxonomy. Mirrors `packages/contracts`                  |
+| `crates/offtray-ipc`                             | Rust       | Desktop app to server stdio protocol types and codec                                                                 |
+| `crates/offtray-security`                        | Rust       | Sessions, CSRF, origin and Host validation, passkeys, recovery codes, secret stores, cryptographic helpers           |
+| `crates/offtray-storage`                         | Rust       | SQLCipher database, migrations, repositories, FTS5 search, AES-256-GCM blob store                                    |
+| `crates/offtray-mail`                            | Rust       | MIME parsing, HTML sanitization, threading, search-query parsing, snooze time rules, MIME construction, retry policy |
+| `crates/offtray-provider-mock`                   | Rust       | Deterministic in-memory provider for demo mode and tests, plus the adapter conformance suite                         |
+| `crates/offtray-provider-imap`                   | Rust       | Generic IMAP + SMTP adapter and provider presets                                                                     |
+| `crates/offtray-provider-gmail`                  | Rust       | Gmail API adapter and loopback OAuth                                                                                 |
+| `crates/offtray-engine`                          | Rust       | Sync workers, durable mutation outbox, send pipeline, schedulers                                                     |
+| `crates/offtray-server`                          | Rust       | The `offtray-server` executable: HTTP API, composition root, CLI                                                     |
+| `apps/desktop`                                   | Rust + TS  | Tauri desktop app: setup, server supervision, Keychain broker                                                        |
+| `apps/web`                                       | TypeScript | React UI served by the server                                                                                        |
+| `packages/contracts`                             | TypeScript | Zod schemas and the route table: the source of truth for the HTTP contract                                           |
+| `packages/ui`                                    | TypeScript | Design tokens and UI primitives                                                                                      |
+| `packages/testing`, `packages/testing-protocols` | TypeScript | Synthetic mail generator and in-process protocol fakes used to produce fixtures and to test adapters                 |
+| `fixtures/`                                      | data       | Generated synthetic fixture packs consumed by Rust tests and demo mode                                               |
 
-Dependencies point downward only. Provider adapters never import storage, the
-HTTP layer or the UI. The UI never imports server packages: it talks to the
-route table in `@offtray/contracts`.
+Dependencies point downward only: contracts, then security / storage / mail,
+then providers, then engine, then server. Provider adapters never touch
+storage, HTTP or the UI. The UI never links server code: it talks to the route
+table. `legacy/` holds the earlier TypeScript backend and Swift shell as
+porting reference and is deleted when the Rust implementation reaches parity.
 
-Workspace packages export TypeScript source (`"exports": "./src/index.ts"`),
-use extensionless relative imports and are consumed directly by `tsx`,
-`vitest`, `vite` and `esbuild`. There is no per-package build step.
+**The HTTP contract has one source of truth:** `packages/contracts`. An
+OpenAPI document with JSON Schemas is exported from it and committed. Rust
+types are written by hand and proven compatible by contract tests that
+validate real serialized values and real server responses against those
+schemas.
 
 ## Stack
 
-- **Runtime:** Node 24 LTS (pinned in `.node-version`), pnpm workspaces, TypeScript strict.
-- **Server:** Fastify 5, Zod 4 validation at every boundary, pino logging with redaction.
-- **Storage:** SQLite through `better-sqlite3-multiple-ciphers` using the SQLCipher scheme, FTS5 for search, WAL mode.
-- **Mail:** `imapflow` (IMAP), `nodemailer` (SMTP and MIME construction), `postal-mime` (MIME parsing), `sanitize-html` (allowlist sanitizer).
-- **Web:** React 19, Vite, TanStack Query and Virtual, CSS custom-property tokens, `lucide` line icons. No remote fonts or runtime asset requests.
-- **Mac shell:** Swift, AppKit + SwiftUI, WKWebView, XcodeGen project, a local Swift package for testable logic.
-- **Tests:** Vitest, Playwright (WebKit and Chromium), XCTest.
+- **Server:** Rust (stable, pinned in `rust-toolchain.toml`), Axum on Tokio.
+- **TLS:** Rustls with the AWS-LC cryptographic provider, for outbound
+  provider connections and for the optional built-in HTTPS listener. No
+  OpenSSL or native-tls in the server's TLS path.
+- **Storage:** SQLite with SQLCipher through `rusqlite`, FTS5 for search, WAL.
+  Attachments and raw messages in a separate blob store sealed with
+  AES-256-GCM.
+- **Mail:** maintained crates for MIME parsing and construction, IMAP, SMTP
+  and allowlist HTML sanitization. Nothing hand-rolled.
+- **Desktop:** Tauri 2.
+- **Web:** React 19, Vite, TanStack Query and Virtual, CSS custom-property
+  tokens, `lucide` icons. No remote fonts or runtime asset requests.
+- **Tests:** `cargo test`, Vitest, Playwright (WebKit and Chromium).
 
-## Process and trust model (host mode)
+### Footprint is a requirement
 
-1. The shell reads (or creates on first run) a 256-bit database key in the
-   macOS Keychain and spawns the bundled server with a private stdio pipe.
-2. The shell sends one `init` message over the pipe (`@offtray/contracts`
-   `desktop-ipc.ts`): data directory, database key, a fresh per-launch
-   bootstrap secret, preferred port. **Secrets never appear in argv or the
-   environment.**
-3. The server opens the encrypted database, runs migrations, binds
-   `127.0.0.1` on the preferred or a free port and replies `ready`.
-4. The shell exchanges the bootstrap secret for a session cookie
-   (`POST /api/v1/auth/desktop/exchange`), installs the cookie in the
-   WKWebView cookie store and loads the UI from the server's origin.
-5. Provider credentials are held in the Keychain. The server asks the shell
-   for them over the pipe (`secret.get/set/delete`); they are not written to
-   the database.
+The server must be able to run continuously without the owner noticing it.
+
+- One statically linked executable with the web UI embedded. No runtime to
+  install, no interpreter, no container required.
+- Idle means idle: IMAP IDLE or long, jittered polling intervals; no busy
+  loops; timers coalesced; nothing wakes more often than it must.
+- Bounded everything: per-account connection and concurrency caps, bounded
+  queues, streaming for large bodies and attachments, no unbounded caches.
+- Background work runs at low scheduling priority (utility QoS on macOS).
+- Budgets are measured, not assumed: idle resident memory, idle CPU and
+  wakeups are recorded in `docs/implementation-status.md` for each release.
+
+## Process and trust model
+
+### Desktop host mode
+
+1. The desktop app reads (or creates on first run) a 256-bit database key and
+   a blob key in the macOS Keychain and spawns `offtray-server desktop-host`
+   with a private stdio pipe and a minimal environment.
+2. The app sends one `init` message over the pipe (`offtray-ipc`): data
+   directory, keys, a fresh per-launch bootstrap secret, preferred port.
+   **Secrets never appear in argv or the environment.**
+3. The server opens the encrypted store, runs migrations, binds `127.0.0.1`
+   on the preferred or a free port and replies `ready`.
+4. The app exchanges the bootstrap secret for a session cookie, installs it in
+   the webview's cookie store and loads the UI from the server's origin.
+5. Provider credentials are held in the Keychain. The server asks the app for
+   them over the pipe; they are not written to the database.
 6. When the pipe closes the server shuts down gracefully.
 
-Loopback is **not** a trust boundary. Any local process can reach the port, so:
+### Headless
 
-- Every `/api/v1` route except the bootstrap exchange requires a valid session.
-- The bootstrap secret is single-use, per-launch and compared in constant time.
-- `Host` must equal the server's own loopback origin (DNS-rebinding defence);
-  `Origin` must match on every state-changing request; non-GET requests also
-  need the CSRF token. CORS is never enabled.
-- Forwarded headers (`X-Forwarded-*`, identity headers of any proxy) are
-  ignored unless a trusted proxy is explicitly configured, and are never an
-  authentication mechanism.
-- Sessions are 256-bit opaque tokens, stored only as hashes, with expiry, idle
+`offtray-server init` creates the data directory (0700), key material (0600)
+and a configuration file. Keys live in the OS keychain where one is available,
+otherwise in an owner-supplied protected key file kept apart from the data.
+`offtray-server run` binds loopback by default. Listening on another address
+requires an explicit flag, and remote access requires the owner to register
+the exact origin (see below).
+
+### Owner setup and devices
+
+A new server belongs to nobody until someone proves local presence:
+
+1. At first run the server prints a **single-use setup code** to its own
+   console (never to a network client). The setup screen asks for it.
+2. The first device enrols with that code and becomes the owner's session.
+   On a secure origin the owner then registers a **passkey** and receives
+   **recovery codes** (shown once, stored as hashes).
+3. Further devices sign in with a passkey, or with a short-lived **pairing
+   code** generated on a device that is already signed in.
+
+There is no default password, no shared secret baked into the software and no
+anonymous first-visitor takeover.
+
+### Every request, on every listener
+
+Loopback is **not** a trust boundary, and neither is a private network or a
+reverse proxy.
+
+- Every `/api/v1` route requires a valid session except the few public ones
+  listed in the contract (server meta, enrolment, passkey sign-in, recovery,
+  the desktop bootstrap exchange and the OAuth redirect), which are strictly
+  rate limited.
+- `Host` must be the server's own loopback origin or an origin the owner
+  registered (DNS-rebinding defence). `Origin` must match on every
+  state-changing request and on the event stream. Non-GET requests also need
+  the CSRF token. CORS is never enabled.
+- Forwarded headers and proxy identity headers are ignored unless a trusted
+  proxy is explicitly configured, and are never an authentication mechanism.
+- Sessions are 256-bit opaque tokens stored only as hashes, with expiry, idle
   timeout and revocation. The cookie is `HttpOnly`, `SameSite=Strict`, and
   `Secure` with the `__Host-` prefix on HTTPS origins.
 - `GET /healthz` returns `{"status":"ok"}` and nothing else.
 
-Remote devices (the later PWA) will authenticate with passkeys against the
-same session machinery; that work is tracked in the implementation status.
+### Remote access
+
+Remote access is opt-in and owner-controlled. Tailscale Serve is the
+recommended path; any private network with HTTPS in front of the server (the
+built-in Rustls listener with the owner's certificate, or the owner's reverse
+proxy) works. The project never operates a relay, and the documentation never
+tells anyone to expose an unauthenticated port or to disable TLS.
 
 ## Cryptography and post-quantum posture
 
 Policy: use post-quantum or hybrid cryptography wherever the platform and the
 peer make it possible, and say plainly where they do not. No homegrown
-primitives: only the Node/OpenSSL implementations and SQLCipher.
+primitives: AWS-LC (through `aws-lc-rs` and Rustls), SQLCipher and audited
+RustCrypto crates only. Constructions that combine primitives follow published
+designs and are documented with their wire formats.
 
-| Use                                                                 | Choice                                                                                               | Post-quantum status                                                                                                                                             |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Database, FTS index, WAL, blobs                                     | SQLCipher scheme, AES-256, 256-bit random key                                                        | Symmetric 256-bit: quantum-resistant (Grover leaves about 128-bit strength)                                                                                     |
-| Secret wrapping, backup payloads                                    | AES-256-GCM, 256-bit keys, random 96-bit nonces                                                      | Quantum-resistant                                                                                                                                               |
-| Hashing of tokens and integrity                                     | SHA-384 / SHA-512, HMAC-SHA-512                                                                      | Quantum-resistant at these sizes                                                                                                                                |
-| Passphrase key derivation                                           | Argon2id                                                                                             | Symmetric; quantum-resistant with a strong passphrase                                                                                                           |
-| Outbound TLS to providers                                           | TLS 1.2 minimum, TLS 1.3 preferred, key-exchange preference `X25519MLKEM768`, then `X25519`, `P-256` | **Hybrid PQ when the provider supports it** (TLS 1.3 only); classical fallback otherwise. The negotiated group is recorded per account and shown in diagnostics |
-| Public-key encryption (backup recipients)                           | Hybrid: ML-KEM-768 + X25519, combined with HKDF-SHA-512                                              | Hybrid PQ                                                                                                                                                       |
-| Signatures made by the project (update manifests, backup manifests) | Dual: Ed25519 **and** ML-DSA-65, both must verify                                                    | Hybrid PQ                                                                                                                                                       |
-| Loopback HTTP between shell and server                              | Not encrypted: never leaves the machine                                                              | Not applicable                                                                                                                                                  |
-| Apple code signing and notarization                                 | Apple's scheme                                                                                       | Not PQ: outside the project's control                                                                                                                           |
-| WebAuthn passkeys, Web Push (later phases)                          | Platform algorithms                                                                                  | Not PQ today: outside the project's control                                                                                                                     |
+| Use                                                          | Choice                                                                                               | Post-quantum status                                                                                                                                        |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Database, FTS index, WAL                                     | SQLCipher, AES-256, random 256-bit key, per-page HMAC                                                | Symmetric 256-bit: quantum-resistant (Grover leaves about 128-bit strength)                                                                                |
+| Attachments and raw messages                                 | AES-256-GCM in a chunked STREAM construction, separate random 256-bit key                            | Quantum-resistant                                                                                                                                          |
+| Secret-store files, backups                                  | AES-256-GCM, 256-bit keys                                                                            | Quantum-resistant                                                                                                                                          |
+| Token and code hashing, integrity                            | SHA-384 / SHA-512, HMAC-SHA-512, HKDF-SHA-512                                                        | Quantum-resistant at these sizes                                                                                                                           |
+| Passphrase-derived keys                                      | Argon2id                                                                                             | Symmetric; quantum-resistant with a strong passphrase                                                                                                      |
+| Outbound TLS to providers                                    | TLS 1.2 minimum, TLS 1.3 preferred, key-exchange preference `X25519MLKEM768`, then `X25519`, `P-256` | **Hybrid PQ when the provider supports it** (TLS 1.3 only); classical fallback otherwise. The negotiated group is recorded per account and shown in the UI |
+| Inbound HTTPS (built-in listener)                            | TLS 1.3, `X25519MLKEM768` preferred                                                                  | Hybrid PQ with clients that support it                                                                                                                     |
+| Public-key encryption (backup recipients)                    | Hybrid: ML-KEM-768 + X25519, combined with HKDF-SHA-512                                              | Hybrid PQ                                                                                                                                                  |
+| Signatures made by the project (update and backup manifests) | Dual: Ed25519 **and** ML-DSA-65, both must verify                                                    | Hybrid PQ                                                                                                                                                  |
+| Loopback HTTP between desktop app and server                 | Not encrypted: never leaves the machine                                                              | Not applicable                                                                                                                                             |
+| Apple code signing and notarization                          | Apple's scheme                                                                                       | Not PQ: outside the project's control                                                                                                                      |
+| WebAuthn passkeys                                            | Platform authenticator algorithms                                                                    | Not PQ today: outside the project's control                                                                                                                |
+| Tailscale / WireGuard transport                              | Tailscale's scheme                                                                                   | Outside the project's control; the HTTPS session inside it follows the rows above                                                                          |
 
 Classical fallback for provider TLS is a compatibility necessity, not a
 silent downgrade: the UI reports whether each account's connection is hybrid
 post-quantum. Certificate and hostname verification is always on; there is no
 option to accept invalid certificates and no plaintext fallback.
 
-Keys are separated by purpose: database key, secret-store wrapping key and
-session material are independent random values. Nothing is derived from, or
-stored beside, the data it protects.
+Keys are separated by purpose: database key, blob key, secret-store wrapping
+key and session material are independent random values. Nothing is derived
+from, or stored beside, the data it protects.
 
 ## Mail content is hostile
 
@@ -165,15 +236,15 @@ from known contacts.
 - Attachments are addressed by account- and message-scoped IDs, served with
   `Content-Disposition: attachment` and `nosniff`, never auto-opened, and only
   inert types are previewable.
-- The native bridge is reachable only from the main frame at the trusted
-  origin and accepts three validated message types. Mail content cannot reach
-  it or the authenticated API.
+- The desktop bridge is reachable only from the main frame at the trusted
+  origin and accepts a small set of validated messages. Mail content cannot
+  reach it or the authenticated API.
 
 ## Sync, mutations and delivery
 
 - One sync worker per account, isolated from other accounts, with bounded
   queues, cancellation, jittered exponential backoff and `Retry-After`.
-- Adapters stream `SyncBatch`es. The engine commits each batch **and its
+- Adapters stream sync batches. The engine commits each batch **and its
   cursor in one transaction**, so a crash never skips or repeats work.
 - An invalid cursor triggers a full reconciliation that preserves app-local
   data: drafts, pins, snoozes and pending mutations.

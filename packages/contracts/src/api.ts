@@ -69,6 +69,116 @@ export const DeviceSession = z.object({
 });
 export type DeviceSession = z.infer<typeof DeviceSession>;
 
+/* -------------------------------------------------- setup, devices, passkeys */
+
+/**
+ * Unauthenticated description of a server, so a client can tell what it is
+ * talking to and which sign-in methods to offer. Reveals nothing about
+ * accounts, mail or configuration.
+ */
+export const ServerMeta = z.object({
+  product: z.literal('offtray'),
+  apiVersion: z.string(),
+  serverVersion: z.string(),
+  mode: ServerMode,
+  /** `needs_owner`: nobody has enrolled yet; the first-run setup must be completed with the console code. */
+  setup: z.enum(['needs_owner', 'ready']),
+  auth: z.object({
+    /** Passkeys work on this origin (secure context with a relying party configured) and at least one is registered. */
+    passkeys: z.boolean(),
+    /** A one-time code from the server console or from an already signed-in device can enrol this device. */
+    enrollmentCode: z.boolean(),
+    recoveryCode: z.boolean(),
+  }),
+});
+export type ServerMeta = z.infer<typeof ServerMeta>;
+
+/**
+ * Enrol this device with a one-time code: the owner-setup code the server
+ * prints on its console at first run, or a pairing code created on a device
+ * that is already signed in. Single use, short lived, rate limited.
+ */
+export const EnrollRequest = z.object({
+  code: z.string().min(8).max(256),
+  deviceName: z.string().min(1).max(64),
+});
+export type EnrollRequest = z.infer<typeof EnrollRequest>;
+
+export const PairingCode = z.object({
+  /** Shown once. Grouped for typing, e.g. `K7QF-2M9X-TD4P`. */
+  code: z.string(),
+  expiresAt: Instant,
+});
+export type PairingCode = z.infer<typeof PairingCode>;
+
+export const Passkey = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().max(64),
+  createdAt: Instant,
+  lastUsedAt: Instant.nullable(),
+});
+export type Passkey = z.infer<typeof Passkey>;
+
+/** A WebAuthn ceremony in progress. `options` is the standard JSON form for `navigator.credentials`. */
+export const PasskeyChallenge = z.object({
+  challengeId: z.string().min(1).max(128),
+  options: z.record(z.string(), z.unknown()),
+});
+export type PasskeyChallenge = z.infer<typeof PasskeyChallenge>;
+
+export const PasskeyRegisterVerify = z.object({
+  challengeId: z.string().min(1).max(128),
+  name: z.string().min(1).max(64),
+  /** `PublicKeyCredential.toJSON()` of the created credential. */
+  credential: z.record(z.string(), z.unknown()),
+});
+
+export const PasskeyLoginVerify = z.object({
+  challengeId: z.string().min(1).max(128),
+  deviceName: z.string().min(1).max(64),
+  /** `PublicKeyCredential.toJSON()` of the assertion. */
+  credential: z.record(z.string(), z.unknown()),
+});
+
+export const RecoveryStatus = z.object({
+  remaining: z.number().int().nonnegative(),
+  generatedAt: Instant.nullable(),
+});
+export type RecoveryStatus = z.infer<typeof RecoveryStatus>;
+
+/** Fresh recovery codes. Returned exactly once; only hashes are stored. Generating new codes invalidates the old set. */
+export const RecoveryCodes = z.object({ codes: z.array(z.string()), generatedAt: Instant });
+export type RecoveryCodes = z.infer<typeof RecoveryCodes>;
+
+export const RecoverySignIn = z.object({
+  code: z.string().min(8).max(256),
+  deviceName: z.string().min(1).max(64),
+});
+
+/**
+ * How this server may be reached. Loopback is always allowed. Every other
+ * origin must be listed explicitly: requests whose Host or Origin is not on
+ * the list are rejected, and passkeys are bound to `relyingPartyId`.
+ */
+export const HostConfig = z.object({
+  /** Exact HTTPS origins the owner has approved, e.g. `https://mail.example.com`. */
+  origins: z.array(z.string().url()).max(8),
+  /** WebAuthn relying-party ID. Changing it invalidates existing passkeys. Null until a remote origin is configured. */
+  relyingPartyId: z.string().max(253).nullable(),
+  /** Where the server is listening, for display only. */
+  listen: z.object({
+    loopbackOnly: z.boolean(),
+    port: z.number().int(),
+    tls: z.enum(['none', 'builtin']),
+  }),
+});
+export type HostConfig = z.infer<typeof HostConfig>;
+
+export const UpdateHostConfig = z.object({
+  origins: z.array(z.string().url()).max(8),
+  relyingPartyId: z.string().max(253).nullable(),
+});
+
 /* ------------------------------------------------------------------- health */
 
 /** Unauthenticated liveness. Deliberately reveals nothing about accounts or configuration. */
@@ -397,11 +507,12 @@ export interface RouteDef<
   /** Path below API_PREFIX, with `:name` placeholders. */
   path: string;
   /**
-   * `bootstrap`: desktop exchange only. `oauth_callback`: sessionless browser
-   * redirect authenticated by its single-use `state`. `session`: valid
-   * session; non-GET also needs CSRF.
+   * `session`: valid session; non-GET also needs CSRF.
+   * `public`: no session; strictly rate limited, Host and Origin still checked.
+   * `bootstrap`: desktop sidecar exchange only.
+   * `oauth_callback`: sessionless browser redirect authenticated by its single-use `state`.
    */
-  auth: 'bootstrap' | 'oauth_callback' | 'session';
+  auth: 'public' | 'bootstrap' | 'oauth_callback' | 'session';
   params?: Params;
   query?: Query;
   body?: Body;
@@ -442,6 +553,85 @@ export const routes = {
     path: '/auth/session',
     auth: 'session',
     response: SessionInfo,
+  }),
+  getMeta: route({ method: 'GET', path: '/meta', auth: 'public', response: ServerMeta }),
+  enroll: route({
+    method: 'POST',
+    path: '/auth/enroll',
+    auth: 'public',
+    body: EnrollRequest,
+    response: SessionInfo,
+  }),
+  createPairingCode: route({
+    method: 'POST',
+    path: '/auth/pairing-codes',
+    auth: 'session',
+    response: PairingCode,
+  }),
+  passkeyRegisterOptions: route({
+    method: 'POST',
+    path: '/auth/passkeys/register/options',
+    auth: 'session',
+    response: PasskeyChallenge,
+  }),
+  passkeyRegisterVerify: route({
+    method: 'POST',
+    path: '/auth/passkeys/register/verify',
+    auth: 'session',
+    body: PasskeyRegisterVerify,
+    response: Passkey,
+  }),
+  passkeyLoginOptions: route({
+    method: 'POST',
+    path: '/auth/passkeys/login/options',
+    auth: 'public',
+    response: PasskeyChallenge,
+  }),
+  passkeyLoginVerify: route({
+    method: 'POST',
+    path: '/auth/passkeys/login/verify',
+    auth: 'public',
+    body: PasskeyLoginVerify,
+    response: SessionInfo,
+  }),
+  listPasskeys: route({
+    method: 'GET',
+    path: '/auth/passkeys',
+    auth: 'session',
+    response: z.object({ items: z.array(Passkey) }),
+  }),
+  deletePasskey: route({
+    method: 'DELETE',
+    path: '/auth/passkeys/:passkeyId',
+    auth: 'session',
+    params: z.object({ passkeyId: z.string().min(1).max(128) }),
+  }),
+  getRecoveryStatus: route({
+    method: 'GET',
+    path: '/auth/recovery-codes',
+    auth: 'session',
+    response: RecoveryStatus,
+  }),
+  regenerateRecoveryCodes: route({
+    method: 'POST',
+    path: '/auth/recovery-codes',
+    auth: 'session',
+    response: RecoveryCodes,
+  }),
+  recoverySignIn: route({
+    method: 'POST',
+    path: '/auth/recovery',
+    auth: 'public',
+    body: RecoverySignIn,
+    response: SessionInfo,
+  }),
+  getHostConfig: route({ method: 'GET', path: '/host', auth: 'session', response: HostConfig }),
+  updateHostConfig: route({
+    method: 'PUT',
+    path: '/host',
+    auth: 'session',
+    body: UpdateHostConfig,
+    response: HostConfig,
   }),
   logout: route({ method: 'POST', path: '/auth/logout', auth: 'session' }),
   listDevices: route({

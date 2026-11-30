@@ -30,11 +30,19 @@ describe('contracts', () => {
     }
   });
 
-  it('only the desktop exchange and the OAuth redirect are reachable without a session', () => {
+  it('exactly the documented routes are reachable without a session', () => {
     const open = Object.entries(routes)
       .filter(([, def]) => def.auth !== 'session')
       .map(([name]) => name);
-    expect(open.sort()).toEqual(['desktopExchange', 'oauthCallback']);
+    expect(open.sort()).toEqual([
+      'desktopExchange',
+      'enroll',
+      'getMeta',
+      'oauthCallback',
+      'passkeyLoginOptions',
+      'passkeyLoginVerify',
+      'recoverySignIn',
+    ]);
   });
 
   it('rejects an action without targets', () => {

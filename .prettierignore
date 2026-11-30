@@ -10,3 +10,8 @@ LICENSE
 **/*.xcodeproj/
 .private/
 CHANGELOG.md
+target/
+legacy/
+fixtures/
+**/src-tauri/target/
+**/src-tauri/gen/

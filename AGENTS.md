@@ -6,36 +6,53 @@ first. Its security invariants are binding.
 ## Commands
 
 ```sh
-corepack enable                 # once; pnpm is pinned in package.json
+# Rust (server and libraries)
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo test -p offtray-<crate>      # one crate
+
+# TypeScript (web UI, contracts, fixture tooling)
+corepack enable                    # once; pnpm is pinned in package.json
 pnpm install
-pnpm typecheck                  # all packages
-pnpm lint
-pnpm format:check
-pnpm test                       # all packages
-pnpm --filter @offtray/<pkg> test   # one package
+pnpm typecheck && pnpm lint && pnpm format:check
+pnpm test
+pnpm --filter @offtray/<pkg> test  # one package
 ```
 
-Use `scripts/pnpm-locked.sh <pnpm args>` for anything that changes
-`node_modules` or the lockfile when several people or agents share a checkout.
+When several people or agents share one checkout: use
+`scripts/pnpm-locked.sh <pnpm args>` for anything that changes `node_modules`
+or the lockfile, and give each Rust build its own `CARGO_TARGET_DIR`.
 
-## Conventions
+## Rust conventions
 
-- TypeScript strict, ESM, extensionless relative imports. No `any`, no
-  `// @ts-ignore`, no `eslint-disable` without a written reason.
-- Packages export source from `src/index.ts`. Respect the dependency
-  directions in the architecture document; never import across them.
-- Validate every external input (HTTP, IPC, provider responses, files) with a
-  schema. API shapes live in `@offtray/contracts`; do not duplicate them.
-- Database access uses parameterized statements only. Never build SQL from
-  user input.
-- Explicit error types. Provider failures are `ProviderError` with an accurate
-  category.
-- Tests sit in `test/` beside `src/`, run with Vitest, are deterministic and
-  need no network and no credentials. Do not mock away the code under test:
-  exercise real logic against the mock provider or the in-process protocol
-  fakes.
-- Keep files focused and public interfaces small. Each package has a README
-  describing its purpose and public API.
+- Stable Rust pinned in `rust-toolchain.toml`, edition 2024. Every crate
+  inherits `[workspace.lints]`; `unsafe` is forbidden unless a crate has a
+  written, reviewed reason to opt out for one small FFI module.
+- No `unwrap`, `expect` on fallible runtime paths, `panic!`, `todo!`,
+  `dbg!` or printing in library code. Errors are typed (`thiserror`);
+  provider failures carry an accurate `ErrorCategory`.
+- Async is Tokio. Never block the runtime: database work goes through the
+  storage crate's blocking boundary. Every network operation has a timeout and
+  honours cancellation.
+- Validate every external input (HTTP, IPC, provider responses, files) into
+  typed values at the boundary. API shapes mirror `packages/contracts` and are
+  checked by contract tests; do not invent fields.
+- Database access uses bound parameters only. Never build SQL from input.
+- TLS is Rustls with the AWS-LC provider. Do not add OpenSSL, `native-tls` or
+  `ring`-only stacks to the server's dependency tree without an ADR.
+- Prefer few, mature, permissively licensed dependencies. Check maintenance
+  and license (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode) before adding one.
+- Tests are deterministic and need no network and no credentials. Do not mock
+  away the code under test: exercise real logic against the mock provider or
+  the protocol fakes. Time and randomness are injected.
+- Each crate has a README describing its purpose and public API.
+
+## TypeScript conventions
+
+- Strict, ESM, extensionless relative imports. No `any`, no `@ts-ignore`.
+- Packages export source from `src/index.ts`.
+- `packages/contracts` is the source of truth for the HTTP contract.
 
 ## Hard rules
 
@@ -50,17 +67,17 @@ Use `scripts/pnpm-locked.sh <pnpm args>` for anything that changes
 - Never render mail HTML outside the sandboxed reader frame.
 - Never replace a missing provider capability with a destructive operation.
 - No telemetry, analytics, remote fonts or runtime requests to third parties.
-- No new cryptographic constructions. Use the helpers in `@offtray/security`,
-  prefer post-quantum or hybrid algorithms as described in the architecture
-  document.
+- No new cryptographic primitives. Use the helpers in `offtray-security`,
+  and prefer post-quantum or hybrid algorithms as the architecture describes.
 - No secrets in argv, environment variables or files beside the data they
   protect.
-- The product name is provisional. Identity strings come from
-  `project.config.json`; do not hardcode a brand.
+- The server must stay cheap to run: no busy loops, no unbounded buffers, no
+  polling faster than necessary.
+- Identity strings come from `project.config.json`.
 
 ## Provider adapters
 
-Implement `ProviderAdapter` from `@offtray/contracts`, declare honest capabilities
-and pass the adapter conformance suite in `@offtray/testing`. A provider is listed
-as supported only at the status it has actually reached: `implemented`,
-`fixture-tested` or `live-tested`.
+Implement the adapter trait from `offtray-contracts`, declare honest
+capabilities and pass the adapter conformance suite. A provider is listed at
+the status it has actually reached: `implemented`, `fixture-tested` or
+`live-tested`.
