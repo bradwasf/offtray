@@ -1,0 +1,380 @@
+# offtray-mail
+
+The pure, storage-free, I/O-free core of Offtray's mail handling: MIME
+parsing, hostile-HTML sanitization, conversation threading, search-query
+parsing, snooze and schedule time rules, MIME construction and retry policy.
+
+Every message, header, link, image and attachment handled here is hostile
+input ("Mail content is hostile" in
+[`docs/architecture/ARCHITECTURE.md`](../../docs/architecture/ARCHITECTURE.md)).
+Nothing here touches the network, the disk, the clock or a random source:
+time and randomness are injected. Among workspace crates it depends only on
+`offtray-contracts` and uses its types (`EmailAddress`, `AttachmentPreview`,
+`SearchFilter`, `ErrorCategory`, `ProviderMessage(Headers)`,
+`SnoozePreferences`, `Instant`, the id newtypes).
+
+Errors are typed (`MailParseError`, `ComposeError`, `InvalidTimeZone`,
+`LocalTimeError`, `CustomTimeError`); their messages never contain mail
+content, addresses, subjects or filenames. `Debug` of types that carry
+attachment bytes prints sizes only, but headers and bodies are not redacted:
+never log `Debug` output of mail-bearing values.
+
+The behaviour, limits and tests are ported from the retired TypeScript
+`legacy/ts-backend/mail-core` (see "Differences from the legacy
+implementation" below).
+
+## Public API
+
+### `mime`
+
+| Item | Purpose |
+| --- | --- |
+| `parse_message(raw: &'a [u8], limits: &MimeLimits) -> Result<ParsedMessage<'a>, MailParseError>` | Parses raw RFC 5322 bytes with `mail-parser`. |
+| `parse_message_with_clock(raw, limits, elapsed: &mut dyn FnMut() -> Duration)` | Same, with an injected clock for the time budget. |
+| `ParsedMessage<'a> { headers, raw_headers, text, text_from_html, html, attachments, size_bytes, truncated }` | `html` is the ORIGINAL unsanitized HTML. `text` is the text parts (CRLF normalized to LF, NUL replaced) or text derived from the HTML. `raw_headers` is the top-level header block as lossy UTF-8. `truncated: Truncation { text, html, attachments, raw_headers, addresses }`. |
+| `ParsedHeaders { from, sender, to, cc, bcc, reply_to, subject, date, message_id, message_id_conflict, in_reply_to, references, delivered_to, x_original_to, envelope_to }` | Addresses as contract `EmailAddress` (groups flattened, names cleaned of controls and bidi overrides, entries without an address dropped; every `From` field kept). Message-IDs in `<left@right>` form. `date` only when plausible (years 1900-3000). |
+| `ParsedAttachment<'a> { part_ref, filename, original_filename, mime_type, size_bytes, content_id, inline, preview, content: Cow<'a, [u8]> }` | `content` borrows the raw buffer when the part needed no transfer decoding. `part_ref` is `p<part id>`: stable for the same bytes and library version. |
+| `MailParseError::{TooLarge, NestingTooDeep, TooManyParts, HeadersTooLarge, TimeBudgetExceeded, Malformed}` (`code()`) | Structural limit errors. |
+| `sanitize_filename(name: Option<&str>) -> String`, `sanitize_filename_with(name, fallback, max_bytes)`, `fallback_filename(mime_type)` | NFC; controls, bidi and invisible characters removed; path separators and Windows-invalid characters become `_`; no leading dots, no trailing dots or spaces; Windows device names prefixed with `_`; byte cap keeping the extension; never empty. |
+| `classify_attachment(mime_type: &str, content: &[u8]) -> AttachmentPreview` | `Image` (PNG/JPEG/GIF/WebP), `Pdf`, `Text` (UTF-8, no NUL, not markup or a known binary) only when declared type AND magic bytes agree; else `None`. Also `sniff_inert_image_type`, `declared_inert_image_type`, `normalize_mime_type`, `InertImageType`. |
+| `html_to_text(html: &str, options: HtmlToTextOptions) -> String` | Readable text through the WHATWG parser; `skip_quotes` leaves out quoted history. |
+| `make_snippet(text: Option<&str>, html: Option<&str>, max_graphemes: usize) -> String` | One line; quoted history and preheader padding removed; capped by grapheme clusters. |
+| `extract_provider_headers(raw, limits) -> Result<ProviderMessageHeaders, _>` | Header block only (no MIME walk): the header part of `ProviderMessage`, Message-IDs keeping their angle brackets. |
+| `provider_headers_from_parsed(&ParsedMessage)`, `extract_provider_message(raw, ProviderMessageEnvelope, limits)` | The contract `ProviderMessage` (snippet, `has_attachments` = any non-inline attachment). |
+| `normalize_message_id(&str) -> Option<String>`, `parse_message_id_list(&str)`, `parse_message_id_list_bounded(&str, max_scan)`, `bound_references(&[String], max)` | msg-id helpers: `<left@right>`, case kept, junk (`<>`, `<null@x>`, spaces, over 250 characters) rejected; lists de-duplicated, huge values scanned head and tail; root plus most recent ancestors kept. |
+
+### `sanitize`
+
+| Item | Purpose |
+| --- | --- |
+| `sanitize_email_html(html: &str, options: &SanitizeEmailOptions) -> SanitizedHtml` | `SanitizeEmailOptions { allow_remote_images, inline_images: InlineImages, limits: SanitizeLimits }`. Returns `SanitizedHtml { html, blocked_remote_images, has_quoted_history, truncated, degraded_to_text }`: a body fragment for the sandboxed reader frame. Idempotent. |
+| `InlineImages::from_attachments(&[ParsedAttachment])`, `InlineImages::insert(cid, InlineImage { mime_type, content })` | Parts that `cid:` sources may resolve to. |
+| `sanitize_compose_html(html: &str) -> String`, `sanitize_compose_html_with(html, SanitizeLimits)` | Owner-authored rich text: `a b strong i em u s strike del sub sup p br div span ul ol li blockquote pre code hr h1-h3`, `href` on links, `dir`, `start` on `ol`, text styles only. No images, tables, classes or private attributes. |
+| `quote_for_reply(source: &QuoteSource, kind: QuoteKind, timezone: &str, max_quoted_chars) -> QuotedContent { text, html }` | `> ` quoting with an "On ..., ... wrote:" attribution (English, owner's timezone), or a forward header block. The source HTML goes through the reader sanitizer (no remote or inline images) and then the compose allowlist. |
+| `filter_style(style, StyleProfile)`, `sanitize_link_href(&str)`, `decide_image_src(&str, &ImageSrcContext)`, `validate_attribute(tag, name, value, profile)`, `content_id_key`, `inert_image_data_uri`, `EMAIL_POLICY`, `COMPOSE_POLICY`, `DROP_SUBTREE`, `LINK_REL`, `QUOTE_ATTR`, `BLOCKED_ATTR` | Building blocks, exported for tests and for the UI's link preview. |
+
+### `threading`
+
+| Item | Purpose |
+| --- | --- |
+| `trait ThreadLookup { type Error; fn find_conversations_by_message_ids(&self, account: &AccountId, ids: &[String]) -> Result<Vec<ConversationId>, Self::Error>; }` | Injected storage lookup; must only return conversations of that account. |
+| `assign_conversation(input: &ThreadingInput, lookup: &L, options: ThreadingOptions) -> Result<ThreadingResult, L::Error>` | `ThreadingInput { account_id, message_id, in_reply_to, references, message_id_collision }`. Decision `Create`, `Join` or `Merge` (surviving id = smallest, deterministic) with the `thread_keys` the caller must index, plus content-free `ThreadingWarning`s. |
+| `native_thread_key(&AccountId, provider_key) -> Option<String>`, `thread_key_belongs_to(&AccountId, key)` | Account-scoped keys for providers with native threads (`<account>:native:<percent-encoded key>`). |
+
+Rules: never by subject; never across accounts (every lookup carries the
+account); own Message-ID, In-Reply-To and bounded References are looked up
+together, so out-of-order arrival merges. A Message-ID the caller knows is
+reused by a different message (`message_id_collision`) is neither looked up
+nor indexed. Self references are removed; References are bounded to the root
+plus the most recent ancestors (default 50) and hostile lists are windowed
+before parsing. A message that would merge more than `max_merge` (8)
+conversations is treated as touching a hub id: it joins only its direct
+parent's conversation or starts a new one.
+
+### `search`
+
+`parse_search_query(q: &str, timezone: &str) -> ParsedSearchQuery { filter: SearchFilter, interpreted: InterpretedQuery { text, filters }, warnings }`
+and `parse_search_query_with(q, timezone, SearchLimits)`. Grammar: free text,
+`"phrases"`, `from:`, `to:`, `subject:` (values may be quoted),
+`has:attachment`, `is:unread|read|starred`,
+`in:inbox|archive|done|sent|drafts|trash|junk|spam`, `after:YYYY-MM-DD`
+(inclusive, local midnight) and `before:YYYY-MM-DD` (exclusive) in the owner's
+IANA timezone (UTC plus a warning when unknown). Unknown `key:value` terms are
+searched as text with a warning; malformed values of known filters and `-term`
+negation are ignored with a warning; conflicting `is:read`/`is:unread` or
+several `in:` use the last one. Defaults: 512 characters, 32 terms, 128
+characters per term. Never panics; builds no SQL or FTS syntax.
+
+### `time`
+
+| Item | Purpose |
+| --- | --- |
+| `snooze_presets(now: Instant, timezone: &str, prefs: &SnoozePreferences) -> Result<Vec<SnoozePreset>, InvalidTimeZone>` (`snooze_presets_with` for options) | `LaterToday` (now + 3 h rounded up to the next full local hour; omitted past midnight), `Tonight` (`evening_hour`; omitted when under 30 min away), `Tomorrow` (`morning_hour`), `ThisWeekend` (next `weekend_day` morning still ahead), `NextWeek` (next `week_start_day` strictly after today). Exact UTC instants, sorted. |
+| `resolve_local(LocalDateTime, timezone, Disambiguation) -> Result<(Instant, Adjustment), LocalTimeError>` (`resolve_local_in` with a `jiff::tz::TimeZone`) | Temporal semantics: `Compatible` moves a gap time forward by the gap and takes the first of a repeated time; `Earlier`, `Later`, `Reject`. |
+| `validate_custom_time(at, now, CustomTimeLimits)`, `parse_custom_time(iso_with_offset, now, limits)`, `resolve_custom_local_time("YYYY-MM-DDTHH:mm", timezone, Disambiguation)` | `InPast`, `TooSoon` (< 60 s), `TooFar` (> 5 x 365 days), `Invalid`; DST adjustments reported for the UI. |
+| `plan_missed_wakes(&[DueSnooze<Id>], now) -> MissedWakePlan { wake_now, pending }` | After a restart every overdue snooze wakes now, in the order it would have woken (wake time, creation time, input order); none is dropped or moved. |
+| `decide_scheduled_send(send_at, now, grace) -> ScheduledSendDecision::{Wait, Send, HoldForConfirmation}` | `DEFAULT_SCHEDULED_SEND_GRACE` is 15 min. An `unknown` send is never retried; that is the outbox's rule. |
+| `time_zone(name) -> Result<jiff::tz::TimeZone, InvalidTimeZone>`, `is_valid_time_zone`, `zoned_parts`, `parse_iso_date` | Helpers. |
+
+The IANA database is compiled into the binary (`jiff` with
+`tzdb-bundle-always`; the host's zoneinfo is never read, so the standalone
+server behaves the same on every machine). Cost: the `jiff-tzdb` crate embeds
+207,040 bytes of TZif data (IANA release 2026f) plus a name table of about
+600 entries. Updating the zone rules means updating `jiff-tzdb`.
+
+### `compose`
+
+| Item | Purpose |
+| --- | --- |
+| `build_mime_message(&BuildMimeInput) -> Result<BuiltMessage { raw, message_id, envelope }, ComposeError>` | `mail-builder`. `BuildPurpose::Transmit` never writes a Bcc header while `envelope.to` lists the Bcc recipients; `BuildPurpose::Archive` keeps Bcc for the Drafts/Sent copy. CRLF; RFC 2047 headers and RFC 2231 filenames for non-ASCII values; `multipart/alternative` when HTML is present (HTML passes `sanitize_compose_html`, text is derived when absent), `multipart/related` for inline parts with a Content-ID, `multipart/mixed` for attachments; In-Reply-To/References validated; `MessageIdChoice::Explicit` or `Generate { unique }` (the caller's random token on the identity's punycoded domain); no `X-Mailer`, `User-Agent` or library name anywhere; deterministic for an explicit Message-ID and date (boundaries hash from them). |
+| `validate_recipients(to, cc, bcc, RecipientLimits) -> RecipientValidation`, `check_address`, `normalize_domain`, `clean_outgoing_name`, `parse_address_input(text) -> (Vec<EmailAddress>, usize)` | CR/LF/NUL anywhere is `HeaderInjection`; other controls, invalid or overlong addresses, non-ASCII local parts (no SMTPUTF8), dotless domains and address literals rejected; 300 recipients in total, 500 per field; case-insensitive de-duplication (To over Cc over Bcc); a warning when a display name contains a different address. Free-form input is parsed with `mail-parser`'s address-list grammar (`;` accepted as a separator). |
+| `build_reply_draft(&ReplySource, ReplyKind, &[ReplyIdentity], &ReplyOptions) -> ReplyDraft` (`ReplySource::from_parsed`, `reply_attachment_refs`, `choose_reply_identity`) | Reply-To honoured; replying to own sent mail targets its recipients; reply-all never includes an owner identity; `Re:`/`Fwd:` without stacking localized prefixes; identity from Delivered-To/X-Original-To/Envelope-To/To/Cc, else the default; forwards carry no thread headers and list non-inline attachments to carry over. |
+| `compose_warnings(&ComposeWarningInput, ComposeWarningOptions) -> Vec<ComposeWarning>` | Non-blocking: `MissingAttachment` (multilingual keywords in the owner's own text, quotes ignored), `BlankSubject`, `ManyRecipients` (>= 25), `Oversize` (>= 20 MiB). |
+| `reply_subject`, `forward_subject`, `base_subject` | Subject prefix helpers. |
+| `ComposeError` (`code()`, `field()`) | `field` names the rejected input (`subject`, `to[3]`, `references[1]` ...), never its value. |
+
+### `retry`
+
+`next_retry_delay(attempt: u32, category: ErrorCategory, retry_after: Option<Duration>, rng: &mut dyn FnMut() -> f64) -> RetryDecision`
+(`next_retry_delay_with` takes a `RetryPolicy`). `Retry { delay }`,
+`Reconcile { delay }` (`invalid_cursor`, `conflict`, `not_found`; immediate on
+the first failure without Retry-After) or `Stop { reason }` (`auth` ->
+`NeedsReauth`, `permanent`, `unsupported`, `ambiguous`, `tls`, or
+`AttemptsExhausted`). Equal-jitter exponential backoff `min(cap, base * 2^attempt)`;
+a Retry-After is a lower bound clamped to `max_retry_after`. Defaults: base
+1 s, cap 5 min, Retry-After clamp 1 h, 12 attempts. A broken RNG sample (NaN,
+infinite, out of range) is clamped.
+
+### Crate root
+
+`QUOTE_ATTR`, `is_attribution_line`, `strip_quoted_text`, and `text`
+(control/bidi/invisible character classes, truncation by characters, bytes
+and grapheme clusters, HTML escaping).
+
+## Limits and defaults
+
+| Limit | Default | On exceed |
+| --- | --- | --- |
+| `MimeLimits::max_raw_bytes` | 64 MiB | `MailParseError::TooLarge` |
+| `max_nesting_depth` (containers below the root) | 32 | `NestingTooDeep` |
+| `max_parts` (all parts, nested messages included) | 1,000 | `TooManyParts` |
+| `max_header_bytes` (all parts) | 1 MiB | `HeadersTooLarge`; also caps `raw_headers` |
+| `max_encoded_nesting` (base64/QP-encoded `message/rfc822` parsed) | 3 | deeper ones stay opaque attachments |
+| `max_attachments` | 250 | dropped, `truncated.attachments` |
+| `max_text_chars` / `max_html_chars` | 2,000,000 / 4,000,000 | cut, `truncated.text` / `.html` |
+| `max_addresses_per_field` | 1,000 | dropped, `truncated.addresses` |
+| `max_references` | 100 (parse), 50 (threading) | root + most recent kept |
+| `time_budget` | 15 s, checked between phases | `TimeBudgetExceeded` |
+| Subject | 2,000 characters | cut |
+| `SanitizeLimits::max_input_chars` | 4,000,000 | input cut, `truncated` |
+| `max_output_bytes` | 8 MiB | rebuilt without embedded images, then escaped text; `truncated` |
+| `max_depth` (clamped 4-512) | 128 | deeper content flattened to text, `truncated` |
+| `max_elements` | 50,000 | the rest dropped, `truncated` |
+| HTML parser nesting cap | `max_depth + 8` (sanitizer), 256 (text extraction) | deeper start tags dropped before tree building (text kept) |
+| Inline image / all inline images | 2 MiB / 6 MiB | image source dropped |
+| Inline style | 4,096 characters, 64 declarations, 16 tokens per value | attribute or declaration dropped |
+| Link / remote image URL | 4,096 bytes | dropped / blocked |
+| Search query | 512 characters, 32 terms, 128 per term | ignored with a warning |
+| Outgoing message | 25 MiB, subject 998 characters, 100 attachments | `ComposeError::TooLarge` |
+
+### Measured performance
+
+Release build, Apple silicon development machine, `cargo test --release -p
+offtray-mail --test perf -- --nocapture`:
+
+| Input | Time |
+| --- | --- |
+| Sanitize 800,000 nested `<div>` (4 MB) | 151 ms |
+| Sanitize misnested formatting (4 MB) | 148 ms |
+| Sanitize 90,000 styled siblings (5.5 MB, cut to 4 M characters) | 251 ms (worst case) |
+| Sanitize entity flood (5.3 MB) | 215 ms |
+| Sanitize 800,000 unclosed `<p>` (3.2 MB) | 214 ms |
+| Sanitize 200,000 nested tables (3 MB) | 118 ms |
+| Sanitize 400,000 nested anchors (12 MB, cut to 4 M characters) | 110 ms |
+| Sanitize SVG/MathML namespace churn (3.8 MB) | 131 ms |
+| Slowest of the 167 corpus samples (`many anchors`) | 5 ms |
+| Parse a 34 MB message with a 24 MiB base64 attachment | 2.4 ms |
+| Parse a message whose 4 MB HTML body is 800,000 nested `<div>` (text derived from it) | 236 ms (worst parse) |
+| Parse a 3.6 MB HTML body / 990 parts / 20,000 header fields / 3.6 MB QP flood | 106 ms / 0.3 ms / 0.6 ms / 1.7 ms |
+
+Without the parser nesting cap, html5ever's scope checks make deep nesting
+quadratic: 40,000 nested `<div>` took 1.5 s and 80,000 took 6.3 s.
+
+## Crate choices
+
+All verified on crates.io (license, release cadence, downloads, RustSec) and
+read at the installed versions. `cargo deny check` passes with the workspace `deny.toml` (no exceptions
+needed for this crate).
+
+| Crate | Version | License | Use and reason |
+| --- | --- | --- | --- |
+| `mail-parser` (Stalwart) | 1.0 (`full_encoding`) | Apache-2.0 OR MIT | MIME parsing: iterative builder with depth and part limits, lazy decoding, RFC 2047/2231, 41 charsets (multi-byte through `encoding_rs`), fuzzed and Miri-tested; also the address-list grammar for free-form input. |
+| `mail-builder` (Stalwart) | 2.0 (no default features: no `gethostname`) | Apache-2.0 OR MIT | MIME construction: RFC 2047 headers, RFC 2231 parameters, explicit boundaries, no client header. Chosen over `lettre`'s builder because it is pure (no transport stack) and lets every boundary be set. |
+| `html5ever` + `markup5ever_rcdom` (Servo) | 0.40 | MIT OR Apache-2.0 | WHATWG HTML tokenizer, tree builder and serializer (current: supports customizable `<select>`); the reference DOM for the sanitizer passes and the test oracle. |
+| `raffia` | 0.13 | MIT | CSS parser with a typed value AST (tested against WPT); inline style values are checked on it and re-serialized from it. |
+| `jiff` + `jiff-tzdb` | 1.0 (`std`, `tzdb-bundle-always`) | Unlicense OR MIT | IANA time zones, DST disambiguation, bundled database. |
+| `url` / `idna` | 2.5 / 1.1 | MIT OR Apache-2.0 | WHATWG URL parsing and normalization of links; IDNA/punycode for identity and recipient domains. |
+| `unicode-normalization`, `unicode-segmentation` | 0.1 / 1.13 | (MIT OR Apache-2.0) AND Unicode-3.0 / MIT OR Apache-2.0 | NFC for filenames and search values; grapheme-cluster snippet caps. |
+| `regex` | 1.13 | MIT OR Apache-2.0 | Attribution lines, subject prefixes, attachment hints, attribute grammars; linear time, compiled once (`LazyLock`). |
+| `base64`, `percent-encoding`, `thiserror` | 0.22 / 2.3 / 2.0 | MIT OR Apache-2.0 | `data:` URIs, native thread keys, errors. |
+
+Dev-only: `serde_json` (fixtures), `proptest`.
+
+**Not used, and why.** `ammonia` (the allowlist sanitizer the brief names)
+cannot pass the workspace's `cargo deny` policy at any maintained version:
+4.1 and later depend on `cssparser`, `cssparser-macros` and `dtoa-short`
+(MPL-2.0, not allowed without a per-crate exception); 4.0.x is unpatched for
+RUSTSEC-2026-0533; 3.3.5 is reported by the advisory database for
+RUSTSEC-2021-0157, -2021-0158 and -2026-0373 (CSS and SVG features this crate
+would never enable, but the check fails). `lightningcss` and `cssparser`
+(MPL-2.0) are excluded for the same license reason. See "Requested changes".
+
+## Sanitizer design and rationale
+
+Defence in depth inside the sanitizer (the reader frame's sandbox and CSP are
+separate, independent layers):
+
+1. **Parse like the browser.** html5ever parses the input as the content of
+   `<body>` in a document with an empty head, with scripting disabled (the
+   reader frame runs no scripts), exactly as the frame will. Start tags that
+   would nest deeper than `max_depth + 8` are dropped before tree building
+   (their text stays): html5ever, like every spec parser, scans the stack of
+   open elements for scope checks, so without a cap hostile nesting is
+   quadratic. Comments, doctypes, processing instructions, foreign content
+   (SVG, MathML) and dangerous elements (`script`, `style`, `template`,
+   frames, `object`/`embed`/`applet`, media, form controls, `meta`/`link`/
+   `base`, `noscript`/`noembed`/`noframes`/`xmp`/`plaintext`/`listing`/
+   `title`, `select`, `dialog`, `portal`, `selectedcontent` ...) are removed
+   **with their contents**, so namespace-confusion and raw-text-breakout
+   payloads never reach the allowlist. Nesting beyond `max_depth` is flattened
+   to its visible text, the element count is capped, quoted history is
+   marked.
+2. **Allowlist** on that tree: other unknown elements are unwrapped (text
+   kept); every attribute is checked against the profile and its value
+   validated (enumerations, numeric lengths, colours, fonts, `lang`, styles,
+   links, image sources). `id`, `class`, `name`, `data-*`, `srcset`,
+   `background`, `ping`, `target`, event handlers and everything else are
+   dropped. The tree is serialized with html5ever's serializer.
+3. **Canonicalize.** The result is re-parsed exactly as the reader frame
+   will and re-serialized until it is a fixed point, so the string that was
+   checked is the tree the browser builds (closes parser-differential / mXSS
+   gaps). This re-parse uses a nesting cap (2,048) far above anything stage 2
+   can emit, so it is the specification's parse.
+4. **Verify.** An independent walk of the final tree re-checks elements,
+   attributes, URLs and styles; every attribute value must be a fixed point
+   of its validator. Any violation replaces the output with escaped plain
+   text (`degraded_to_text`). The fixture corpus, the extra vectors and the
+   fuzz runs never trigger it.
+
+**Links** keep only `http:`, `https:` and `mailto:` after WHATWG URL parsing
+and normalization; values with control characters or line/paragraph
+separators are rejected (entity, tab and newline obfuscations are decoded by
+the HTML parser first and then fail the scheme check). Relative and
+protocol-relative URLs are rejected: in an `srcdoc` frame they would resolve
+against the application's origin. Credentials stay visible in the normalized
+href. `target` is dropped and `rel="noopener noreferrer nofollow"` is set.
+
+**Images.** `cid:` becomes a `data:` URI only for a supplied inline part whose
+declared type is PNG/JPEG/GIF/WebP **and** whose magic bytes match, within
+the size caps. A sender-supplied `data:` image is kept under the same
+validation and re-encoded canonically (what keeps the output idempotent; it
+carries no network request). Unknown CIDs are dropped, never fetched. Remote
+sources (`http:`, `https:`, `//`) are removed, counted in
+`blocked_remote_images` and marked `data-offtray-blocked="remote"`; with
+`allow_remote_images` only credential-free `https:` survives (`http:` is
+still blocked and counted). `width`, `height`, `alt` are kept so layout
+holds. The frame's CSP therefore needs `img-src data:` (plus `https:` only
+for a message whose remote images the owner chose to load).
+
+**CSS.** `<style>` blocks and stylesheets are dropped entirely; only inline
+`style` attributes survive, through a property allowlist with values checked
+on the `raffia` AST and regenerated from it (comments, escapes and unparsed
+tokens never reach the output; a declaration the parser rejects is dropped
+without taking the others with it). The whole attribute is rejected if it
+contains a backslash, `<`, `>`, `{`, `}`, `@`, a comment, `url(`
+(whitespace and case insensitive), `expression(`, `javascript:`, `image-set`
+or `-moz-binding`, or nests parentheses deeper than 2. Allowed values are
+identifiers, numbers, lengths in known units, percentages, hex colours,
+`rgb/rgba/hsl/hsla()`, and quoted strings only in `font-family`/`font`.
+Positioning is removed completely (`position`, `top/left/right/bottom`,
+`inset`, `z-index`, `transform`, `filter`, `clip*`, `mask`, `content`,
+`opacity`, `visibility`, `cursor`, `pointer-events`, animations, transitions
+and custom properties are not on the allowlist), **negative values are
+rejected everywhere**, and keyword properties (`display`, `overflow`,
+`float`, ...) accept only listed keywords. `calc()`, `var()`, `attr()` and
+every other function except the colour functions are rejected.
+
+**Hidden content** (`display:none`, `max-height:0;overflow:hidden`,
+`font-size:0`) is kept: newsletters rely on it for preheaders, and deceptive
+hiding cannot be told from legitimate hiding. It cannot overlay or escape the
+frame.
+
+**Quoted history** (`blockquote`, `gmail_quote`, `yahoo_quoted`,
+`protonmail_quote`, `moz-cite-prefix`, Outlook `divRplyFwdMsg`/`appendonsend`
+and every following sibling, an "On ... wrote:" attribution line in several
+languages followed by a quote) is marked `data-offtray-quote="1"`. A sender
+can set this attribute too; it only makes content collapsible.
+
+### Tests
+
+- `tests/sanitize_corpus.rs`: all 167 `sanitizerCorpus` samples and the 18
+  hostile messages (HTML and full MIME): the output is re-parsed with
+  html5ever by an independent oracle (`tests/common`) that asserts the
+  `sanitizerInvariants` checklist loaded from the fixture (with this crate's
+  marker names), parse stability, idempotence, `keepsText`/`dropsText`,
+  `blockedRemote`, and that no `urls`/`sentinels` entry sits in a loadable
+  position; in blocked mode, remote-allowed mode and the compose profile.
+- `tests/sanitize.rs`: links, images, CSS, quotes, limits, compose profile,
+  quoting, and 47 extra vectors the corpus lacks (current mXSS shapes
+  including the 2025-2026 ammonia advisories, `<selectedcontent>`, CSS
+  `URL(`, `ping`, `<base>`, duplicate attributes, sender-supplied markers,
+  entity/tab/NUL scheme obfuscation, frameset ...).
+- `tests/sanitize_fuzz.rs`: 3,000 seeded mutations of the corpus and hostile
+  messages (oracle, parse stability, idempotence, compose profile, 5 s bound
+  per input) and generated 400 kB tag soup.
+- `tests/perf.rs`: the timings above.
+
+## Differences from the legacy implementation
+
+- **No separate allowlist library.** Stage 2 is this crate's own walk over
+  html5ever's DOM (legacy: `sanitize-html` on a re-serialized string), because
+  `ammonia` cannot pass the license/advisory policy (above). Parsing and
+  serialization are html5ever's; stages 1, 3 and 4 match the legacy design.
+- **Parser nesting cap** before tree building (new): legacy relied on parse5
+  and accepted the quadratic cost.
+- Marker attributes are `data-offtray-quote` and `data-offtray-blocked`
+  (legacy `data-shm-*`).
+- CSS is checked on `raffia`'s AST (legacy `css-tree`); a declaration the
+  parser rejects no longer drops the whole attribute; `{`, `}`, `<`, `>` and
+  comments reject the attribute; hex colours are lower-cased.
+- MIME uses `mail-parser` (legacy `postal-mime`): limits map to typed errors
+  as before, but the part and depth counts follow `mail-parser`'s definitions;
+  `max_forwarded_addresses` and the `maxRfc822Depth` knob are replaced by
+  `max_encoded_nesting` (non-encoded nested messages count towards the depth
+  limit). `part_ref` is `p<part id>` (legacy: position in the attachment
+  list). Text bodies are returned with LF line endings. Parsing is
+  synchronous.
+- Attachments are every non-container part of the root message that is not
+  its text/HTML body (inline images included, nested messages as opaque
+  `message/rfc822` attachments with their raw bytes).
+- `build_mime_message` takes the random part of a generated Message-ID from
+  the caller (`MessageIdChoice::Generate`) instead of drawing it; dates are
+  written in UTC; boundaries are `=_<hash>` (no library or product name).
+- Threading's lookup is a synchronous trait with an associated error type
+  (storage work happens behind the engine's blocking boundary).
+- Retry takes `Duration`s and a `u32` attempt (no negative/fractional
+  attempts to clamp); time APIs take contract `Instant`s, so "invalid wake
+  time" cannot occur.
+- `quote_for_reply` formats the attribution date in English only
+  (`Jan 6, 2026, 10:30 AM`); legacy accepted an ICU locale.
+- The search parser takes the timezone as a required argument (an unknown
+  name still falls back to UTC with a warning).
+
+## Known limitations
+
+- `mail-parser` has no cancellation hook: the time budget is checked between
+  phases; the parser's work is bounded by the size, depth and part limits.
+  A hard wall-clock limit needs the caller to run parsing on a worker it can
+  abandon.
+- `format=flowed` text is not unwrapped (`mail-parser` does not implement RFC
+  3676 and this crate does not hand-roll it).
+- A `multipart/*` part without a boundary is reported as an opaque
+  attachment of that type.
+- Sender-controlled `data-offtray-quote` can make content collapsible;
+  deceptive CSS hiding is not detected.
+- Bidi controls inside body text are left as text (filenames, display names
+  and subjects are cleaned).
+- Non-ASCII local parts (SMTPUTF8) are rejected when composing.
+- The public `time` helpers expose `jiff` types (`TimeZone`, `civil::Date`).
+
+## Requested changes
+
+- **`deny.toml`**: if the project wants `ammonia` as an additional,
+  independently maintained allowlist layer (and `cssparser` as the CSS
+  tokenizer the brief suggested), add crate-scoped MPL-2.0 exceptions for
+  `cssparser`, `cssparser-macros` and `dtoa-short` (file-level copyleft,
+  unmodified use). Stage 2 is isolated in `src/sanitize/pipeline.rs`
+  (`allowlist`), so swapping in `ammonia::Builder` is a local change.
+- **Contracts**: none required. `SanitizedHtml` maps onto `MessageBody`
+  (`html`, `blocked_remote_images`, `truncated`); `degraded_to_text` and
+  `has_quoted_history` have no contract field yet, should the UI want them.

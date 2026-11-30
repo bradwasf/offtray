@@ -1,0 +1,39 @@
+[package]
+name = "offtray-mail"
+description = "Pure, storage-free mail semantics: MIME parsing, hostile-HTML sanitization, threading, search-query parsing, snooze time rules, MIME construction and retry policy."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+offtray-contracts = { path = "../offtray-contracts" }
+# MIME parsing (Stalwart). `full_encoding` adds the legacy multi-byte charsets
+# (Shift_JIS, ISO-2022-JP, GB2312/GBK, Big5, EUC-*) through encoding_rs.
+mail-parser = { version = "1.0.2", features = ["full_encoding"] }
+# MIME construction (Stalwart). No `gethostname`: the Message-ID is always ours.
+mail-builder = { version = "2.0.1", default-features = false }
+# WHATWG HTML parsing and serialization (Servo) plus its reference DOM.
+html5ever = "0.40.1"
+markup5ever_rcdom = "0.40.1"
+# CSS parsing for inline style attributes.
+raffia = { version = "0.13.0", default-features = false }
+# IANA time zones with the database compiled into the binary.
+jiff = { version = "1.0.3", default-features = false, features = ["std", "tzdb-bundle-always"] }
+url = "2.5.9"
+percent-encoding = "2.3.2"
+idna = "1.1.0"
+unicode-normalization = "0.1.26"
+unicode-segmentation = "1.13.3"
+base64 = "0.22.1"
+regex = "1.13.2"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+serde_json = "1.0.154"
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
