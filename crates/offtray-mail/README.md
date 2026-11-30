@@ -164,18 +164,22 @@ offtray-mail --test perf -- --nocapture`:
 
 | Input | Time |
 | --- | --- |
-| Sanitize 800,000 nested `<div>` (4 MB) | 151 ms |
-| Sanitize misnested formatting (4 MB) | 148 ms |
-| Sanitize 90,000 styled siblings (5.5 MB, cut to 4 M characters) | 251 ms (worst case) |
-| Sanitize entity flood (5.3 MB) | 215 ms |
-| Sanitize 800,000 unclosed `<p>` (3.2 MB) | 214 ms |
-| Sanitize 200,000 nested tables (3 MB) | 118 ms |
-| Sanitize 400,000 nested anchors (12 MB, cut to 4 M characters) | 110 ms |
-| Sanitize SVG/MathML namespace churn (3.8 MB) | 131 ms |
-| Slowest of the 167 corpus samples (`many anchors`) | 5 ms |
+| Sanitize 800,000 nested `<div>` (4 MB) | 154 ms |
+| Sanitize misnested formatting (4 MB) | 159 ms |
+| Sanitize 90,000 styled siblings (5.5 MB, cut to 4 M characters) | 348 ms (worst case) |
+| Sanitize entity flood (5.3 MB) | 310 ms |
+| Sanitize 800,000 unclosed `<p>` (3.2 MB) | 201 ms |
+| Sanitize 200,000 nested tables (3 MB) | 120 ms |
+| Sanitize 400,000 nested anchors (12 MB, cut to 4 M characters) | 140 ms |
+| Sanitize SVG/MathML namespace churn (3.8 MB) | 125 ms |
+| Slowest of the 167 corpus samples (`many anchors`) | 8 ms |
 | Parse a 34 MB message with a 24 MiB base64 attachment | 2.4 ms |
-| Parse a message whose 4 MB HTML body is 800,000 nested `<div>` (text derived from it) | 236 ms (worst parse) |
-| Parse a 3.6 MB HTML body / 990 parts / 20,000 header fields / 3.6 MB QP flood | 106 ms / 0.3 ms / 0.6 ms / 1.7 ms |
+| Parse a message whose 4 MB HTML body is 800,000 nested `<div>` (text derived from it) | 238 ms (worst parse) |
+| Parse a 3.6 MB HTML body / 990 parts / 20,000 header fields / 3.6 MB QP flood | 100 ms / 0.3 ms / 0.6 ms / 1.8 ms |
+
+These include the `ammonia` stage (one more parse and serialization of the
+stage-2a output); it added up to about 100 ms to the worst cases (90k
+styled siblings 251 -> 348 ms, entity flood 215 -> 310 ms).
 
 Without the parser nesting cap, html5ever's scope checks make deep nesting
 quadratic: 40,000 nested `<div>` took 1.5 s and 80,000 took 6.3 s.
@@ -183,13 +187,16 @@ quadratic: 40,000 nested `<div>` took 1.5 s and 80,000 took 6.3 s.
 ## Crate choices
 
 All verified on crates.io (license, release cadence, downloads, RustSec) and
-read at the installed versions. `cargo deny check` passes with the workspace `deny.toml` (no exceptions
-needed for this crate).
+read at the installed versions. `cargo deny check` passes with the workspace
+`deny.toml`, which has crate-scoped MPL-2.0 exceptions for the two crates
+`ammonia` pulls in: `cssparser` 0.38 and `dtoa-short` 0.3 (lead decision;
+`cssparser-macros` is not in the graph).
 
 | Crate | Version | License | Use and reason |
 | --- | --- | --- | --- |
 | `mail-parser` (Stalwart) | 1.0 (`full_encoding`) | Apache-2.0 OR MIT | MIME parsing: iterative builder with depth and part limits, lazy decoding, RFC 2047/2231, 41 charsets (multi-byte through `encoding_rs`), fuzzed and Miri-tested; also the address-list grammar for free-form input. |
 | `mail-builder` (Stalwart) | 2.0 (no default features: no `gethostname`) | Apache-2.0 OR MIT | MIME construction: RFC 2047 headers, RFC 2231 parameters, explicit boundaries, no client header. Chosen over `lettre`'s builder because it is pure (no transport stack) and lets every boundary be set. |
+| `ammonia` | 4.2.5 | MIT OR Apache-2.0 (deps: `cssparser`, `dtoa-short` MPL-2.0) | The widely reviewed allowlist sanitizer, run as stage 2b (below). 4.2.5 carries the RUSTSEC-2026-0533 fix; no advisory flags it. Uses the same html5ever 0.40. |
 | `html5ever` + `markup5ever_rcdom` (Servo) | 0.40 | MIT OR Apache-2.0 | WHATWG HTML tokenizer, tree builder and serializer (current: supports customizable `<select>`); the reference DOM for the sanitizer passes and the test oracle. |
 | `raffia` | 0.13 | MIT | CSS parser with a typed value AST (tested against WPT); inline style values are checked on it and re-serialized from it. |
 | `jiff` + `jiff-tzdb` | 1.0 (`std`, `tzdb-bundle-always`) | Unlicense OR MIT | IANA time zones, DST disambiguation, bundled database. |
@@ -200,14 +207,12 @@ needed for this crate).
 
 Dev-only: `serde_json` (fixtures), `proptest`.
 
-**Not used, and why.** `ammonia` (the allowlist sanitizer the brief names)
-cannot pass the workspace's `cargo deny` policy at any maintained version:
-4.1 and later depend on `cssparser`, `cssparser-macros` and `dtoa-short`
-(MPL-2.0, not allowed without a per-crate exception); 4.0.x is unpatched for
-RUSTSEC-2026-0533; 3.3.5 is reported by the advisory database for
-RUSTSEC-2021-0157, -2021-0158 and -2026-0373 (CSS and SVG features this crate
-would never enable, but the check fails). `lightningcss` and `cssparser`
-(MPL-2.0) are excluded for the same license reason. See "Requested changes".
+**Not used, and why.** `lightningcss` (MPL-2.0, large) for inline styles:
+`raffia` gives a typed value AST without it. `ammonia`'s own
+`filter_style_properties` is not enabled: it keeps `url()` for allowed schemes
+and cannot express the negative-value, keyword and function rules, so styles
+go through this crate's filter (inside ammonia's `attribute_filter`).
+`lettre`: see `mail-builder`.
 
 ## Sanitizer design and rationale
 
@@ -229,12 +234,26 @@ separate, independent layers):
    payloads never reach the allowlist. Nesting beyond `max_depth` is flattened
    to its visible text, the element count is capped, quoted history is
    marked.
-2. **Allowlist** on that tree: other unknown elements are unwrapped (text
-   kept); every attribute is checked against the profile and its value
+2. **Allowlist, twice, by independent implementations.**
+   (a) This crate's walk over the tree: other unknown elements are unwrapped
+   (text kept); every attribute is checked against the profile and its value
    validated (enumerations, numeric lengths, colours, fonts, `lang`, styles,
-   links, image sources). `id`, `class`, `name`, `data-*`, `srcset`,
+   links, image sources: `cid:` resolution, `data:` validation, remote-image
+   counting and marking). `id`, `class`, `name`, `data-*`, `srcset`,
    `background`, `ping`, `target`, event handlers and everything else are
    dropped. The tree is serialized with html5ever's serializer.
+   (b) `ammonia` 4.2.5 cleans that string with the same allowlist
+   (`src/sanitize/allowlist.rs`): the same tags (others unwrapped),
+   `DROP_SUBTREE` as `clean_content_tags`, the same generic and per-tag
+   attributes, no attribute prefixes or classes, no `id` prefixing, comments
+   stripped, URL schemes `http`/`https`/`mailto` (plus `data`, see below),
+   relative URLs denied, `link_rel` = `noopener noreferrer nofollow`. Its
+   `attribute_filter` re-runs this crate's validators on every attribute it
+   keeps (the same fixed-point checks as stage 4), so either layer alone is
+   enough to drop a value the policy refuses. The three builders (reader
+   with remote images blocked, reader with remote images allowed, compose)
+   are built once. `sanitize_compose_html` runs through the same stages with
+   the compose builder.
 3. **Canonicalize.** The result is re-parsed exactly as the reader frame
    will and re-serialized until it is a fixed point, so the string that was
    checked is the tree the browser builds (closes parser-differential / mXSS
@@ -295,6 +314,40 @@ and every following sibling, an "On ... wrote:" attribution line in several
 languages followed by a quote) is marked `data-offtray-quote="1"`. A sender
 can set this attribute too; it only makes content collapsible.
 
+### Where `ammonia` needed help
+
+Each requirement ammonia cannot express is handled around it:
+
+- **Per-tag URL schemes.** ammonia's `url_schemes` apply to every URL
+  attribute, so allowing `data:` images means allowing the `data` scheme
+  everywhere. The `attribute_filter` refuses `data:` except a canonical
+  PNG/JPEG/GIF/WebP `data:` URI on `img src` (and only in the reader profile),
+  and refuses every `href` that `sanitize_link_href` does not accept as is.
+- **`cid:` images, remote-image counting and `data-offtray-blocked`.** Not
+  expressible in ammonia (it cannot resolve parts, count, or add an attribute
+  conditionally); done in stage 2a before ammonia runs.
+- **`https:` images only when the owner allows remote images.** ammonia has
+  one scheme set; the filter decides per call, which is why there are
+  separate builders for the two modes.
+- **Inline CSS.** ammonia's style filter is not used (see "Crate choices");
+  `style` is an allowed attribute whose value goes through this crate's CSS
+  filter in `attribute_filter`.
+- **Parse context.** ammonia parses as a fragment in a `div` context with
+  scripting enabled; the reader frame parses as `<body>` content with
+  scripting disabled. Stage 3 re-parses the way the frame does until the
+  string is a fixed point, and stage 4 verifies that tree, so a context
+  difference cannot reach the output unchecked. No such difference showed
+  up in the corpus, the extra vectors or the fuzz runs.
+- **No nesting cap in ammonia's parser.** It only ever sees stage-2a output,
+  whose depth is already bounded by `max_depth`, so its parse stays linear.
+- **Configuration asserts.** ammonia `assert!`s that `rel` is not an allowed
+  attribute when `link_rel` is set and that no `clean_content_tags` entry is
+  an allowed tag; the builders satisfy both (`rel` is never in the attribute
+  tables; `clean_content_tags` is `DROP_SUBTREE` minus the allowed tags), and
+  they are built in `LazyLock`s exercised by every test.
+- **Idempotence.** No ammonia rewrite broke it (it writes `rel` after `href`,
+  as stage 2a does); stage 3's fixed point would absorb one anyway.
+
 ### Tests
 
 - `tests/sanitize_corpus.rs`: all 167 `sanitizerCorpus` samples and the 18
@@ -313,13 +366,16 @@ can set this attribute too; it only makes content collapsible.
   messages (oracle, parse stability, idempotence, compose profile, 5 s bound
   per input) and generated 400 kB tag soup.
 - `tests/perf.rs`: the timings above.
+- `src/sanitize/allowlist.rs` (unit test): the ammonia stage on its own
+  (tags, `id`/`class`, comments, `rel`, relative and `data:` hrefs, remote
+  images per mode, styles, SVG, the compose profile).
 
 ## Differences from the legacy implementation
 
-- **No separate allowlist library.** Stage 2 is this crate's own walk over
-  html5ever's DOM (legacy: `sanitize-html` on a re-serialized string), because
-  `ammonia` cannot pass the license/advisory policy (above). Parsing and
-  serialization are html5ever's; stages 1, 3 and 4 match the legacy design.
+- **Two allowlist layers.** Stage 2 is this crate's own walk over html5ever's
+  DOM followed by `ammonia` with the same allowlist (legacy: `sanitize-html`
+  on a re-serialized string, with value validation in its transform).
+  Stages 1, 3 and 4 match the legacy design.
 - **Parser nesting cap** before tree building (new): legacy relied on parse5
   and accepted the quadratic cost.
 - Marker attributes are `data-offtray-quote` and `data-offtray-blocked`
@@ -369,12 +425,6 @@ can set this attribute too; it only makes content collapsible.
 
 ## Requested changes
 
-- **`deny.toml`**: if the project wants `ammonia` as an additional,
-  independently maintained allowlist layer (and `cssparser` as the CSS
-  tokenizer the brief suggested), add crate-scoped MPL-2.0 exceptions for
-  `cssparser`, `cssparser-macros` and `dtoa-short` (file-level copyleft,
-  unmodified use). Stage 2 is isolated in `src/sanitize/pipeline.rs`
-  (`allowlist`), so swapping in `ammonia::Builder` is a local change.
 - **Contracts**: none required. `SanitizedHtml` maps onto `MessageBody`
   (`html`, `blocked_remote_images`, `truncated`); `degraded_to_text` and
   `has_quoted_history` have no contract field yet, should the UI want them.

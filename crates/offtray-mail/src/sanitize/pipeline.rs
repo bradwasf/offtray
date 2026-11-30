@@ -5,10 +5,14 @@
 //!     (SVG/MathML) content and dangerous subtrees with their contents,
 //!     flatten nesting beyond the depth limit, cap the element count and mark
 //!     quoted history.
-//!  2. Allowlist on that tree: disallowed elements are unwrapped (text kept),
+//!  2. Allowlist, twice, by independent implementations. (a) This crate's
+//!     walk over the tree: disallowed elements are unwrapped (text kept),
 //!     every attribute is checked against the profile and its value
-//!     validated; links, image sources and inline styles get their own
-//!     validators. The tree is serialized.
+//!     validated; links, image sources (`cid:` resolution, remote-image
+//!     counting and marking) and inline styles get their own validators.
+//!     The tree is serialized. (b) `ammonia`, configured with the same
+//!     allowlist, cleans that string; its `attribute_filter` re-runs the
+//!     value validators (see `allowlist.rs`).
 //!  3. Re-parse the result exactly as the reader frame will and re-serialize
 //!     until the string is a fixed point, so what was checked is what the
 //!     browser builds (closes parser-differential / mXSS gaps).
@@ -21,6 +25,7 @@ use std::rc::Rc;
 use html5ever::{LocalName, ns};
 use markup5ever_rcdom::{Handle, NodeData};
 
+use super::allowlist;
 use super::policy::{BLOCKED_ATTR, DROP_SUBTREE, LINK_REL, Policy, validate_attribute};
 use super::url::{
     ImageSrcContext, ImageSrcDecision, InlineImages, decide_image_src, is_canonical_data_image,
@@ -404,8 +409,10 @@ fn run_once(input: &str, policy: &Policy, ctx: &Context<'_, '_>) -> Run {
     allowlist(&body, policy, ctx, &mut counters);
     let allowlisted = serialize_children(&body);
     drop(body);
+    // Stage 2b: the same allowlist again, enforced by ammonia.
+    let cleaned = allowlist::clean(&allowlisted, policy, ctx.allow_remote_images);
 
-    let verified = canonicalize(&allowlisted).and_then(|(html, body)| {
+    let verified = canonicalize(&cleaned).and_then(|(html, body)| {
         verify_tree(&body, policy, ctx.allow_remote_images).map(|quoted| (html, quoted))
     });
     match verified {

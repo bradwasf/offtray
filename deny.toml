@@ -78,6 +78,20 @@ allow = ["MPL-2.0"]
 crate = "sqlcipher-src"
 allow = ["blessing", "WTFPL"]
 
+# offtray-mail: MPL-2.0 (file-level weak copyleft) CSS tokenizer of `ammonia`
+# (Servo's cssparser and its float formatter). Lead decision: HTML
+# sanitization goes through a maintained, widely reviewed library, so ammonia
+# 4.2 (the release line with the RUSTSEC-2026-0533 fix) runs as the allowlist
+# stage of the mail sanitizer. Unmodified upstream sources. Exactly the MPL
+# crates ammonia pulls in (per `cargo deny check licenses`):
+[[licenses.exceptions]]
+crate = "cssparser"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "dtoa-short"
+allow = ["MPL-2.0"]
+
 [licenses.private]
 # Workspace crates are `publish = false` and Apache-2.0 themselves.
 ignore = true

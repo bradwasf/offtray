@@ -2,6 +2,7 @@
 //! [`sanitize_compose_html`] for the owner's outgoing rich text and
 //! [`quote_for_reply`]. See the crate README for the rule set and rationale.
 
+mod allowlist;
 mod css;
 mod pipeline;
 mod policy;

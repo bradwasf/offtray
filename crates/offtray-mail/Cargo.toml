@@ -18,6 +18,9 @@ offtray-contracts = { path = "../offtray-contracts" }
 mail-parser = { version = "1.0.2", features = ["full_encoding"] }
 # MIME construction (Stalwart). No `gethostname`: the Message-ID is always ours.
 mail-builder = { version = "2.0.1", default-features = false }
+# Allowlist HTML sanitizer (stage 2 of the sanitizer pipeline). 4.2.5 is the
+# first 4.2 release with the fix for RUSTSEC-2026-0533.
+ammonia = "4.2.5"
 # WHATWG HTML parsing and serialization (Servo) plus its reference DOM.
 html5ever = "0.40.1"
 markup5ever_rcdom = "0.40.1"

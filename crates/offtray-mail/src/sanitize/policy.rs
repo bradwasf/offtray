@@ -201,64 +201,94 @@ pub const COMPOSE_POLICY: Policy = Policy {
 
 const TABLE_SECTION: &[&str] = &["align", "valign", "bgcolor", "height"];
 
+const EMAIL_GENERIC_ATTRIBUTES: &[&str] = &["dir", "lang", "title", "style", "align", QUOTE_ATTR];
+const COMPOSE_GENERIC_ATTRIBUTES: &[&str] = &["dir", "style"];
+
+/// Per-tag attributes of the reader profile (besides the generic ones).
+/// `rel` is not listed: the sanitizer sets it on every link.
+const EMAIL_TAG_ATTRIBUTES: &[(&str, &[&str])] = &[
+    ("a", &["href"]),
+    (
+        "img",
+        &[
+            "src",
+            "alt",
+            "width",
+            "height",
+            "border",
+            "hspace",
+            "vspace",
+            BLOCKED_ATTR,
+        ],
+    ),
+    (
+        "table",
+        &[
+            "width",
+            "height",
+            "border",
+            "cellpadding",
+            "cellspacing",
+            "bgcolor",
+        ],
+    ),
+    (
+        "td",
+        &[
+            "width", "height", "colspan", "rowspan", "valign", "bgcolor", "nowrap",
+        ],
+    ),
+    (
+        "th",
+        &[
+            "width", "height", "colspan", "rowspan", "valign", "bgcolor", "nowrap", "scope",
+        ],
+    ),
+    ("tr", TABLE_SECTION),
+    ("tbody", TABLE_SECTION),
+    ("thead", TABLE_SECTION),
+    ("tfoot", TABLE_SECTION),
+    ("col", &["span", "width", "valign"]),
+    ("colgroup", &["span", "width", "valign"]),
+    ("font", &["color", "face", "size"]),
+    ("ol", &["start", "type"]),
+    ("ul", &["type"]),
+    ("li", &["value"]),
+    ("hr", &["width", "size", "noshade", "color"]),
+];
+
+const COMPOSE_TAG_ATTRIBUTES: &[(&str, &[&str])] = &[("a", &["href"]), ("ol", &["start"])];
+
 impl Policy {
     pub fn allows_tag(&self, tag: &str) -> bool {
         self.tags.contains(&tag)
     }
 
+    /// Attributes allowed on every tag of the profile.
+    pub fn generic_attributes(&self) -> &'static [&'static str] {
+        match self.profile {
+            StyleProfile::Email => EMAIL_GENERIC_ATTRIBUTES,
+            StyleProfile::Compose => COMPOSE_GENERIC_ATTRIBUTES,
+        }
+    }
+
+    /// Attributes allowed on particular tags, besides the generic ones.
+    /// `rel` is never listed: the sanitizer sets it on links itself.
+    pub fn tag_attributes(&self) -> &'static [(&'static str, &'static [&'static str])] {
+        match self.profile {
+            StyleProfile::Email => EMAIL_TAG_ATTRIBUTES,
+            StyleProfile::Compose => COMPOSE_TAG_ATTRIBUTES,
+        }
+    }
+
     /// Whether `name` may appear on `tag` (values are checked separately).
     pub fn allows_attribute(&self, tag: &str, name: &str) -> bool {
-        match self.profile {
-            StyleProfile::Compose => {
-                matches!(name, "dir" | "style")
-                    || (tag == "a" && matches!(name, "href" | "rel"))
-                    || (tag == "ol" && name == "start")
-            }
-            StyleProfile::Email => {
-                if matches!(name, "dir" | "lang" | "title" | "style" | "align")
-                    || name == QUOTE_ATTR
-                {
-                    return true;
-                }
-                let per_tag: &[&str] = match tag {
-                    "a" => &["href", "rel"],
-                    "img" => &[
-                        "src",
-                        "alt",
-                        "width",
-                        "height",
-                        "border",
-                        "hspace",
-                        "vspace",
-                        BLOCKED_ATTR,
-                    ],
-                    "table" => &[
-                        "width",
-                        "height",
-                        "border",
-                        "cellpadding",
-                        "cellspacing",
-                        "bgcolor",
-                    ],
-                    "td" => &[
-                        "width", "height", "colspan", "rowspan", "valign", "bgcolor", "nowrap",
-                    ],
-                    "th" => &[
-                        "width", "height", "colspan", "rowspan", "valign", "bgcolor", "nowrap",
-                        "scope",
-                    ],
-                    "tr" | "tbody" | "thead" | "tfoot" => TABLE_SECTION,
-                    "col" | "colgroup" => &["span", "width", "valign"],
-                    "font" => &["color", "face", "size"],
-                    "ol" => &["start", "type"],
-                    "ul" => &["type"],
-                    "li" => &["value"],
-                    "hr" => &["width", "size", "noshade", "color"],
-                    _ => &[],
-                };
-                per_tag.contains(&name)
-            }
-        }
+        (tag == "a" && name == "rel")
+            || self.generic_attributes().contains(&name)
+            || self
+                .tag_attributes()
+                .iter()
+                .any(|(t, names)| *t == tag && names.contains(&name))
     }
 }
 
