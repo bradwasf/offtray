@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+  - packages/providers/*
+  - tests/*
+
+# Only these dependencies may run install scripts (native builds).
+allowBuilds:
+  esbuild: true
+  better-sqlite3-multiple-ciphers: true

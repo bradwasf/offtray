@@ -1,0 +1,14 @@
+{
+  "$comment": "Single source of truth for provisional identity. The permanent product name is undecided: change it here, never inline.",
+  "slug": "self-hosted-mail",
+  "displayName": "Mail",
+  "provisional": true,
+  "bundleId": "org.self-hosted-mail.Mail",
+  "serviceLabel": "org.self-hosted-mail.server",
+  "version": "0.1.0",
+  "apiVersion": "v1",
+  "minimumMacOS": "14.0",
+  "copyrightHolder": "The self-hosted-mail contributors",
+  "repositoryUrl": "",
+  "websiteUrl": ""
+}

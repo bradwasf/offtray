@@ -1,0 +1,65 @@
+# Dependencies and build output
+node_modules/
+dist/
+build/
+.build/
+coverage/
+*.tsbuildinfo
+.vite/
+playwright-report/
+test-results/
+
+# Xcode / Swift
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+*.dSYM/
+.swiftpm/
+
+# Local, private and runtime data: never commit
+.private/
+.env
+.env.*
+!.env.example
+*.local
+*.local.*
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.log
+logs/
+data/
+backups/
+*.backup
+*.pem
+*.key
+*.p8
+*.p12
+*.mobileprovision
+*.keychain
+*.keychain-db
+credentials*.json
+client_secret*.json
+token*.json
+
+# Release artifacts
+*.dmg
+*.zip
+*.tar.gz
+artifacts/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Agent transcripts and tool state
+.claude/
+.t3/
+.install.lock/

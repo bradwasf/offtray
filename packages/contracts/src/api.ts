@@ -1,0 +1,630 @@
+import { z } from 'zod';
+import { ProviderCapabilities, ProviderPreset, ServerEndpoint, TlsInfo } from './capabilities';
+import {
+  Account,
+  ConversationDetail,
+  ConversationSummary,
+  Draft,
+  DraftContent,
+  DraftKind,
+  Mailbox,
+  MessageBody,
+  OutboxItem,
+  Preferences,
+  Priority,
+} from './domain';
+import { ErrorCategory } from './errors';
+import {
+  AccountId,
+  AttachmentId,
+  ConversationId,
+  Cursor,
+  DraftId,
+  Instant,
+  MailboxId,
+  MessageId,
+  OperationId,
+  OutboxId,
+  SessionId,
+} from './ids';
+
+export const API_PREFIX = '/api/v1';
+
+/* --------------------------------------------------------------------- auth */
+
+export const ServerMode = z.enum(['desktop-host', 'headless']);
+export type ServerMode = z.infer<typeof ServerMode>;
+
+export const SessionInfo = z.object({
+  sessionId: SessionId,
+  deviceName: z.string(),
+  kind: z.enum(['desktop', 'browser']),
+  /** Must be echoed in the `X-CSRF-Token` header of every non-GET request. */
+  csrfToken: z.string(),
+  expiresAt: Instant,
+  serverVersion: z.string(),
+  apiVersion: z.string(),
+  mode: ServerMode,
+  /** True when the server runs on synthetic demo data. */
+  demo: z.boolean(),
+});
+export type SessionInfo = z.infer<typeof SessionInfo>;
+
+/** Exchange of the per-launch desktop bootstrap secret for a session cookie. Shell-only. */
+export const DesktopExchangeRequest = z.object({
+  bootstrapSecret: z.string().min(32).max(256),
+  deviceName: z.string().min(1).max(64),
+});
+export type DesktopExchangeRequest = z.infer<typeof DesktopExchangeRequest>;
+
+export const DeviceSession = z.object({
+  id: SessionId,
+  deviceName: z.string(),
+  kind: z.enum(['desktop', 'browser']),
+  createdAt: Instant,
+  lastSeenAt: Instant,
+  expiresAt: Instant,
+  current: z.boolean(),
+});
+export type DeviceSession = z.infer<typeof DeviceSession>;
+
+/* ------------------------------------------------------------------- health */
+
+/** Unauthenticated liveness. Deliberately reveals nothing about accounts or configuration. */
+export const Health = z.object({ status: z.literal('ok') });
+export type Health = z.infer<typeof Health>;
+
+export const ServerStatus = z.object({
+  serverVersion: z.string(),
+  apiVersion: z.string(),
+  mode: ServerMode,
+  demo: z.boolean(),
+  startedAt: Instant,
+  /** Storage encryption actually in effect, verified at startup. */
+  storage: z.object({
+    encrypted: z.boolean(),
+    cipher: z.string(),
+    schemaVersion: z.number().int(),
+  }),
+  accounts: z.array(
+    z.object({ accountId: AccountId, phase: z.string(), pendingMutations: z.number().int() }),
+  ),
+  outboxPending: z.number().int().nonnegative(),
+});
+export type ServerStatus = z.infer<typeof ServerStatus>;
+
+/* ----------------------------------------------------------------- accounts */
+
+export const PasswordAuth = z.object({
+  type: z.literal('password'),
+  username: z.string().min(1).max(320),
+  /** App-specific password where the provider offers one. Stored in the secret store, never in the database or logs. */
+  password: z.string().min(1).max(1024),
+});
+
+export const ImapSmtpSettings = z.object({
+  imap: ServerEndpoint,
+  smtp: ServerEndpoint,
+  auth: PasswordAuth,
+  /**
+   * Explicit owner approval to connect to loopback, private or link-local
+   * addresses (a self-run mail server). Always false for public presets.
+   */
+  allowPrivateNetwork: z.boolean().default(false),
+});
+export type ImapSmtpSettings = z.infer<typeof ImapSmtpSettings>;
+
+export const CreateAccountRequest = z.discriminatedUnion('provider', [
+  z.object({
+    provider: z.literal('mock'),
+    displayName: z.string().min(1).max(128).optional(),
+    /** Which synthetic dataset to load. */
+    dataset: z.enum(['demo', 'empty', 'large']).default('demo'),
+  }),
+  z.object({
+    provider: z.literal('imap-smtp'),
+    presetId: z.string().nullable(),
+    displayName: z.string().min(1).max(128),
+    emailAddress: z.string().min(3).max(320),
+    settings: ImapSmtpSettings,
+  }),
+  z.object({
+    provider: z.literal('gmail'),
+    /** Reference to a completed loopback OAuth authorization held by the server. */
+    authorizationId: z.string().min(1).max(128),
+    displayName: z.string().min(1).max(128).optional(),
+  }),
+]);
+export type CreateAccountRequest = z.infer<typeof CreateAccountRequest>;
+
+/** Result of a connection test. Never sends mail. */
+export const AccountTestResult = z.object({
+  ok: z.boolean(),
+  steps: z.array(
+    z.object({
+      name: z.enum([
+        'resolve',
+        'imap_connect',
+        'imap_auth',
+        'imap_capabilities',
+        'smtp_connect',
+        'smtp_auth',
+      ]),
+      ok: z.boolean(),
+      errorCategory: ErrorCategory.nullable(),
+      message: z.string().nullable(),
+      tls: TlsInfo.nullable(),
+    }),
+  ),
+  capabilities: ProviderCapabilities.nullable(),
+});
+export type AccountTestResult = z.infer<typeof AccountTestResult>;
+
+export const ProviderCatalog = z.object({ presets: z.array(ProviderPreset) });
+export type ProviderCatalog = z.infer<typeof ProviderCatalog>;
+
+/* ------------------------------------------------------------ conversations */
+
+export const ViewId = z.enum([
+  'inbox',
+  'unread',
+  'priority',
+  'pinned',
+  'snoozed',
+  /** Archived mail. "Done" is the app's name for the provider archive operation. */
+  'done',
+  'drafts',
+  'scheduled',
+  'sent',
+  'junk',
+  'trash',
+  'all',
+]);
+export type ViewId = z.infer<typeof ViewId>;
+
+const queryBool = z.enum(['true', 'false']).transform((v) => v === 'true');
+
+/** Exactly one of `view` or `mailboxId` selects the list. `accountId` narrows a unified view to one account. */
+export const ConversationListQuery = z.object({
+  view: ViewId.optional(),
+  mailboxId: MailboxId.optional(),
+  accountId: AccountId.optional(),
+  unread: queryBool.optional(),
+  starred: queryBool.optional(),
+  hasAttachment: queryBool.optional(),
+  priority: Priority.optional(),
+  after: Instant.optional(),
+  before: Instant.optional(),
+  cursor: Cursor.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+export type ConversationListQuery = z.infer<typeof ConversationListQuery>;
+
+export const ConversationPage = z.object({
+  items: z.array(ConversationSummary),
+  nextCursor: Cursor.nullable(),
+});
+export type ConversationPage = z.infer<typeof ConversationPage>;
+
+export const ViewCounts = z.object({
+  /** Unread conversation counts per unified view. */
+  unified: z.partialRecord(ViewId, z.number().int().nonnegative()),
+  /** Unread inbox conversations per account. */
+  accounts: z.record(z.string(), z.number().int().nonnegative()),
+});
+export type ViewCounts = z.infer<typeof ViewCounts>;
+
+export const MessageBodyQuery = z.object({
+  /** Explicit, per-request owner choice to fetch remote images for this one message. */
+  remoteImages: queryBool.optional(),
+});
+
+export const RawHeaders = z.object({
+  messageId: MessageId,
+  /** Raw header block as text. Render as text only, never as markup. */
+  headers: z.string(),
+});
+export type RawHeaders = z.infer<typeof RawHeaders>;
+
+/* ------------------------------------------------------------------ actions */
+
+export const ActionType = z.enum([
+  /** Archive: leave the inbox, keep the mail. Never deletes. */
+  'done',
+  /** Return to the inbox from Done, trash or junk. */
+  'restore',
+  'mark_read',
+  'mark_unread',
+  'star',
+  'unstar',
+  'pin',
+  'unpin',
+  'trash',
+  'spam',
+  'not_spam',
+  'move',
+  'add_label',
+  'remove_label',
+  'snooze',
+  'unsnooze',
+  'set_priority',
+]);
+export type ActionType = z.infer<typeof ActionType>;
+
+export const ActionRequest = z
+  .object({
+    /** Idempotency key: replaying the same request returns the original result. */
+    operationId: OperationId,
+    type: ActionType,
+    conversationIds: z.array(ConversationId).max(500).default([]),
+    /** Message-level targeting, for read/star within a conversation. */
+    messageIds: z.array(MessageId).max(500).default([]),
+    mailboxId: MailboxId.optional(),
+    snoozeUntil: Instant.optional(),
+    priority: Priority.optional(),
+  })
+  .refine((r) => r.conversationIds.length + r.messageIds.length > 0, {
+    message: 'at least one conversation or message is required',
+  });
+export type ActionRequest = z.infer<typeof ActionRequest>;
+
+export const ActionResult = z.object({
+  operationId: OperationId,
+  /** `queued`: accepted and applied locally, provider confirmation pending. */
+  status: z.enum(['queued', 'applied', 'partially_failed', 'failed']),
+  affectedConversationIds: z.array(ConversationId),
+  undoable: z.boolean(),
+  failures: z.array(z.object({ id: z.string(), category: ErrorCategory, message: z.string() })),
+});
+export type ActionResult = z.infer<typeof ActionResult>;
+
+/* ------------------------------------------------------------------- drafts */
+
+export const CreateDraftRequest = z.object({
+  accountId: AccountId,
+  kind: DraftKind,
+  /** Source message for replies and forwards. Must belong to `accountId`. */
+  inReplyToMessageId: MessageId.optional(),
+  /** Omit to let the server prefill recipients, subject and quoted text from the source message. */
+  content: DraftContent.partial().optional(),
+});
+export type CreateDraftRequest = z.infer<typeof CreateDraftRequest>;
+
+export const UpdateDraftRequest = z.object({
+  /** The revision the client last saw. A mismatch yields 409 with the current draft. */
+  expectedRevision: z.number().int().positive(),
+  content: DraftContent,
+});
+export type UpdateDraftRequest = z.infer<typeof UpdateDraftRequest>;
+
+export const DraftList = z.object({ items: z.array(Draft) });
+export type DraftList = z.infer<typeof DraftList>;
+
+export const SendDraftRequest = z.object({
+  idempotencyKey: OperationId,
+  expectedRevision: z.number().int().positive(),
+  /** Scheduled send time. Null sends after the Undo Send window. */
+  sendAt: Instant.nullable().default(null),
+});
+export type SendDraftRequest = z.infer<typeof SendDraftRequest>;
+
+export const OutboxList = z.object({ items: z.array(OutboxItem) });
+export type OutboxList = z.infer<typeof OutboxList>;
+
+/* ------------------------------------------------------------------- search */
+
+export const SearchQuery = z.object({
+  /** Free text plus structured filters: from:, to:, subject:, has:attachment, is:unread, is:starred, in:, after:, before:. */
+  q: z.string().min(1).max(512),
+  accountId: AccountId.optional(),
+  cursor: Cursor.optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+export type SearchQuery = z.infer<typeof SearchQuery>;
+
+export const SearchPage = z.object({
+  items: z.array(ConversationSummary),
+  nextCursor: Cursor.nullable(),
+  /** Filters the server understood, and parts of the query it ignored. */
+  interpreted: z.object({
+    text: z.string(),
+    filters: z.array(z.object({ key: z.string(), value: z.string() })),
+    warnings: z.array(z.string()),
+  }),
+  /** Search only covers mail held locally. */
+  coverage: z.object({ complete: z.boolean(), oldestIndexedAt: Instant.nullable() }),
+});
+export type SearchPage = z.infer<typeof SearchPage>;
+
+/* ------------------------------------------------------------------ routing */
+
+export interface RouteDef<
+  Params extends z.ZodType | undefined = z.ZodType | undefined,
+  Query extends z.ZodType | undefined = z.ZodType | undefined,
+  Body extends z.ZodType | undefined = z.ZodType | undefined,
+  Res extends z.ZodType | undefined = z.ZodType | undefined,
+> {
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** Path below API_PREFIX, with `:name` placeholders. */
+  path: string;
+  /** `public`: no session. `bootstrap`: desktop exchange only. `session`: valid session; non-GET also needs CSRF. */
+  auth: 'public' | 'bootstrap' | 'session';
+  params?: Params;
+  query?: Query;
+  body?: Body;
+  /** JSON response schema. Undefined for 204 and for binary/stream responses. */
+  response?: Res;
+}
+
+const route = <
+  P extends z.ZodType | undefined = undefined,
+  Q extends z.ZodType | undefined = undefined,
+  B extends z.ZodType | undefined = undefined,
+  R extends z.ZodType | undefined = undefined,
+>(
+  def: RouteDef<P, Q, B, R>,
+): RouteDef<P, Q, B, R> => def;
+
+const accountParams = z.object({ accountId: AccountId });
+const conversationParams = z.object({ conversationId: ConversationId });
+const messageParams = z.object({ messageId: MessageId });
+const draftParams = z.object({ draftId: DraftId });
+
+/**
+ * The complete v1 HTTP surface. The server registers exactly these routes and
+ * the web client calls them through this table, so the two cannot drift.
+ * `GET /healthz` (outside the prefix) is the only other endpoint.
+ */
+export const routes = {
+  // auth
+  desktopExchange: route({
+    method: 'POST',
+    path: '/auth/desktop/exchange',
+    auth: 'bootstrap',
+    body: DesktopExchangeRequest,
+    response: SessionInfo,
+  }),
+  getSession: route({
+    method: 'GET',
+    path: '/auth/session',
+    auth: 'session',
+    response: SessionInfo,
+  }),
+  logout: route({ method: 'POST', path: '/auth/logout', auth: 'session' }),
+  listDevices: route({
+    method: 'GET',
+    path: '/auth/devices',
+    auth: 'session',
+    response: z.object({ items: z.array(DeviceSession) }),
+  }),
+  revokeDevice: route({
+    method: 'DELETE',
+    path: '/auth/devices/:sessionId',
+    auth: 'session',
+    params: z.object({ sessionId: SessionId }),
+  }),
+
+  // status and settings
+  getStatus: route({ method: 'GET', path: '/status', auth: 'session', response: ServerStatus }),
+  getPreferences: route({
+    method: 'GET',
+    path: '/preferences',
+    auth: 'session',
+    response: Preferences,
+  }),
+  updatePreferences: route({
+    method: 'PATCH',
+    path: '/preferences',
+    auth: 'session',
+    body: Preferences.partial(),
+    response: Preferences,
+  }),
+
+  // providers and accounts
+  getProviderCatalog: route({
+    method: 'GET',
+    path: '/providers',
+    auth: 'session',
+    response: ProviderCatalog,
+  }),
+  listAccounts: route({
+    method: 'GET',
+    path: '/accounts',
+    auth: 'session',
+    response: z.object({ items: z.array(Account) }),
+  }),
+  testAccount: route({
+    method: 'POST',
+    path: '/accounts/test',
+    auth: 'session',
+    body: ImapSmtpSettings,
+    response: AccountTestResult,
+  }),
+  createAccount: route({
+    method: 'POST',
+    path: '/accounts',
+    auth: 'session',
+    body: CreateAccountRequest,
+    response: Account,
+  }),
+  updateAccount: route({
+    method: 'PATCH',
+    path: '/accounts/:accountId',
+    auth: 'session',
+    params: accountParams,
+    body: z.object({
+      displayName: z.string().min(1).max(128).optional(),
+      colorIndex: z.number().int().min(0).max(7).optional(),
+      paused: z.boolean().optional(),
+    }),
+    response: Account,
+  }),
+  /** Removes the account and its local cache from this server. Never deletes mail at the provider. */
+  deleteAccount: route({
+    method: 'DELETE',
+    path: '/accounts/:accountId',
+    auth: 'session',
+    params: accountParams,
+  }),
+  syncAccount: route({
+    method: 'POST',
+    path: '/accounts/:accountId/sync',
+    auth: 'session',
+    params: accountParams,
+  }),
+  listMailboxes: route({
+    method: 'GET',
+    path: '/mailboxes',
+    auth: 'session',
+    query: z.object({ accountId: AccountId.optional() }),
+    response: z.object({ items: z.array(Mailbox) }),
+  }),
+
+  // reading
+  listConversations: route({
+    method: 'GET',
+    path: '/conversations',
+    auth: 'session',
+    query: ConversationListQuery,
+    response: ConversationPage,
+  }),
+  getViewCounts: route({
+    method: 'GET',
+    path: '/conversations/counts',
+    auth: 'session',
+    response: ViewCounts,
+  }),
+  getConversation: route({
+    method: 'GET',
+    path: '/conversations/:conversationId',
+    auth: 'session',
+    params: conversationParams,
+    response: ConversationDetail,
+  }),
+  getMessageBody: route({
+    method: 'GET',
+    path: '/messages/:messageId/body',
+    auth: 'session',
+    params: messageParams,
+    query: MessageBodyQuery,
+    response: MessageBody,
+  }),
+  getMessageHeaders: route({
+    method: 'GET',
+    path: '/messages/:messageId/headers',
+    auth: 'session',
+    params: messageParams,
+    response: RawHeaders,
+  }),
+  /** Binary download. Always `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff` unless `inline=true` and the type is inert. */
+  getAttachment: route({
+    method: 'GET',
+    path: '/messages/:messageId/attachments/:attachmentId',
+    auth: 'session',
+    params: z.object({ messageId: MessageId, attachmentId: AttachmentId }),
+    query: z.object({ inline: queryBool.optional() }),
+  }),
+  search: route({
+    method: 'GET',
+    path: '/search',
+    auth: 'session',
+    query: SearchQuery,
+    response: SearchPage,
+  }),
+
+  // triage
+  performAction: route({
+    method: 'POST',
+    path: '/actions',
+    auth: 'session',
+    body: ActionRequest,
+    response: ActionResult,
+  }),
+  undoAction: route({
+    method: 'POST',
+    path: '/actions/:operationId/undo',
+    auth: 'session',
+    params: z.object({ operationId: OperationId }),
+    response: ActionResult,
+  }),
+
+  // composing
+  listDrafts: route({
+    method: 'GET',
+    path: '/drafts',
+    auth: 'session',
+    query: z.object({ accountId: AccountId.optional() }),
+    response: DraftList,
+  }),
+  createDraft: route({
+    method: 'POST',
+    path: '/drafts',
+    auth: 'session',
+    body: CreateDraftRequest,
+    response: Draft,
+  }),
+  getDraft: route({
+    method: 'GET',
+    path: '/drafts/:draftId',
+    auth: 'session',
+    params: draftParams,
+    response: Draft,
+  }),
+  updateDraft: route({
+    method: 'PUT',
+    path: '/drafts/:draftId',
+    auth: 'session',
+    params: draftParams,
+    body: UpdateDraftRequest,
+    response: Draft,
+  }),
+  deleteDraft: route({
+    method: 'DELETE',
+    path: '/drafts/:draftId',
+    auth: 'session',
+    params: draftParams,
+  }),
+  /** Raw upload. Body is the file bytes; filename and type come from the `X-Filename` (URI-encoded) and `Content-Type` headers. */
+  addDraftAttachment: route({
+    method: 'POST',
+    path: '/drafts/:draftId/attachments',
+    auth: 'session',
+    params: draftParams,
+    response: Draft,
+  }),
+  removeDraftAttachment: route({
+    method: 'DELETE',
+    path: '/drafts/:draftId/attachments/:attachmentId',
+    auth: 'session',
+    params: z.object({ draftId: DraftId, attachmentId: AttachmentId }),
+    response: Draft,
+  }),
+  sendDraft: route({
+    method: 'POST',
+    path: '/drafts/:draftId/send',
+    auth: 'session',
+    params: draftParams,
+    body: SendDraftRequest,
+    response: OutboxItem,
+  }),
+  listOutbox: route({ method: 'GET', path: '/outbox', auth: 'session', response: OutboxList }),
+  /** Cancels a message still in its Undo Send window or scheduled; the draft is restored. */
+  cancelOutboxItem: route({
+    method: 'POST',
+    path: '/outbox/:outboxId/cancel',
+    auth: 'session',
+    params: z.object({ outboxId: OutboxId }),
+    response: OutboxItem,
+  }),
+
+  /** Server-sent events stream of `ServerEvent`. */
+  events: route({ method: 'GET', path: '/events', auth: 'session' }),
+} as const;
+
+export type RouteName = keyof typeof routes;
+
+/** Request header carrying the CSRF token on every non-GET session route. */
+export const CSRF_HEADER = 'x-csrf-token';
+/** Session cookie name on loopback HTTP. HTTPS deployments use the `__Host-` prefixed name. */
+export const SESSION_COOKIE = 'shm_session';
+export const SESSION_COOKIE_SECURE = '__Host-shm_session';
