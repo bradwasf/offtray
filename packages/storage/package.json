@@ -1,0 +1,20 @@
+{
+  "name": "@shm/storage",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "bench": "tsx scripts/bench.ts"
+  },
+  "dependencies": {
+    "@shm/contracts": "workspace:*",
+    "better-sqlite3-multiple-ciphers": "^13.2.0",
+    "ulid": "^3.0.2"
+  }
+}
