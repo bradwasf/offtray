@@ -90,13 +90,15 @@ allow-wildcard-paths = true
 highlight = "all"
 deny = [
   { crate = "openssl", reason = "TLS is Rustls with the AWS-LC provider (ARCHITECTURE.md)." },
-  { crate = "openssl-sys", reason = "TLS is Rustls with the AWS-LC provider (ARCHITECTURE.md)." },
+  # openssl-sys is allowed ONLY as the direct dependency of libsqlite3-sys,
+  # and only appears with offtray-storage's opt-in feature `vendored-openssl`
+  # (Linux static builds: SQLCipher's page cipher against a vendored,
+  # statically linked libcrypto; refused at compile time on Apple targets,
+  # which use CommonCrypto). The default build of every target has no
+  # openssl-sys at all. Any TLS crate pulling it in is still rejected.
+  # An ADR for this exception is pending (see offtray-storage README).
+  { crate = "openssl-sys", wrappers = ["libsqlite3-sys"], reason = "TLS is Rustls with the AWS-LC provider (ARCHITECTURE.md)." },
   { crate = "native-tls", reason = "TLS is Rustls with the AWS-LC provider (ARCHITECTURE.md)." },
-  # NOTE: building SQLCipher (offtray-storage, rusqlite with
-  # `bundled-sqlcipher`) may need a crypto backend. If that pulls in
-  # openssl-sys, the storage engineer adds a documented, crate-scoped
-  # exception here (with `wrappers = [...]`) and an ADR; it must never reach
-  # the TLS path.
 ]
 
 [sources]

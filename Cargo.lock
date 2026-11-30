@@ -2022,6 +2022,7 @@ dependencies = [
  "log",
  "mail-parser",
  "offtray-contracts",
+ "offtray-testkit",
  "offtray-testkit-protocols",
  "offtray-tls",
  "serde",
