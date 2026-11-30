@@ -1,0 +1,50 @@
+[package]
+name = "offtray-provider-imap"
+description = "Generic IMAP + SMTP provider adapter for Offtray, with endpoint policy and verified provider presets."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+offtray-contracts = { path = "../offtray-contracts" }
+offtray-tls = { path = "../offtray-tls" }
+# IMAP client (Delta Chat's). Bring-your-own stream; raw commands for
+# COPYUID/APPENDUID; IDLE; UID commands. No TLS of its own.
+async-imap = { version = "0.12.0", default-features = false, features = ["runtime-tokio"] }
+# Only to receive untagged responses from `run_command_and_check_ok`.
+async-channel = "2.5.0"
+# SMTP client (Delta Chat's). Bring-your-own stream; STARTTLS hands the
+# stream back for our own TLS upgrade; typed commands and reply parsing.
+async-smtp = { version = "0.10.2", default-features = false, features = ["runtime-tokio"] }
+async-trait = "0.1.92"
+base64 = "0.22.1"
+bytes = "1.12.2"
+# Decoding of RFC 2047 encoded words and RFC 5322 dates in ENVELOPE fields.
+mail-parser = { version = "1.0.3", features = ["full_encoding"] }
+imap-proto = "0.17.0"
+# Both protocol crates log raw protocol lines (including AUTH/LOGIN
+# arguments, addresses and message data) at `log` debug/trace level. These
+# features compile every `log` debug/trace call out of the binary. See README.
+log = { version = "0.4.29", features = ["max_level_info", "release_max_level_info"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tracing = { version = "0.1.41", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+offtray-testkit = { path = "../offtray-testkit" }
+offtray-testkit-protocols = { path = "../offtray-testkit-protocols" }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "time"] }
+tracing-log = "0.2.0"
+tracing-subscriber = { version = "0.3.20", default-features = false, features = ["fmt", "std", "tracing-log"] }
+
+[[test]]
+name = "conformance"
+path = "tests/conformance.rs"
+harness = false

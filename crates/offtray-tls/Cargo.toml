@@ -1,0 +1,27 @@
+[package]
+name = "offtray-tls"
+description = "Offtray's TLS policy: Rustls with AWS-LC, hybrid post-quantum key exchange preferred, verification always on."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+offtray-contracts = { path = "../offtray-contracts" }
+# `aws_lc_rs` only: no `ring`. `prefer-post-quantum` is not needed because the
+# group list is set explicitly by this crate.
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-native-certs = "0.8.5"
+rustls-pki-types = { version = "1.16.0", features = ["std"] }
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", default-features = false, features = ["net"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
+
+[dev-dependencies]
+rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
+tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "time"] }
