@@ -1,0 +1,44 @@
+[package]
+name = "offtray-provider-mock"
+description = "Deterministic in-memory mail provider for demo mode and tests (labels and folders models)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+offtray-contracts = { path = "../offtray-contracts" }
+async-trait = "0.1.92"
+base64 = "0.22.1"
+bytes = "1.12.2"
+# Pure Rust inflate for the embedded demo packs (MIT/Zlib/Apache-2.0).
+miniz_oxide = "0.8.9"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", default-features = false, features = ["sync", "time", "rt", "macros"] }
+tokio-util = { version = "0.7.20", default-features = false }
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
+
+[build-dependencies]
+base64 = "0.22.1"
+miniz_oxide = "0.8.9"
+serde_json = "1.0.154"
+
+[dev-dependencies]
+offtray-testkit = { path = "../offtray-testkit" }
+tokio = { version = "1.54.1", default-features = false, features = ["sync", "time", "rt", "rt-multi-thread", "macros", "test-util"] }
+
+[[test]]
+name = "conformance"
+path = "tests/conformance.rs"
+harness = false
+
+[[example]]
+name = "footprint"
+path = "examples/footprint.rs"
