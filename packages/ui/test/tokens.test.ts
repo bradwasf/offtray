@@ -5,7 +5,7 @@ import { formattedTokenCss } from '../scripts/format';
 import { ACCENTS, buildTokenCss, resolveColors, THEMES } from '../src/tokens';
 
 describe('token stylesheet', () => {
-  it('is up to date with tokens.ts (run `pnpm --filter @shm/ui generate:css`)', async () => {
+  it('is up to date with tokens.ts (run `pnpm --filter @offtray/ui generate:css`)', async () => {
     const onDisk = readFileSync(
       fileURLToPath(new URL('../src/tokens.css', import.meta.url)),
       'utf8',

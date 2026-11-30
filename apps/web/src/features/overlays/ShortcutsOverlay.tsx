@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { IconButton, Kbd } from '@shm/ui';
+import { IconButton, Kbd } from '@offtray/ui';
 import { X } from 'lucide-react';
 import { keyLabel } from '../../lib/keyboard';
 import { setUi, useUi } from '../../state/app';

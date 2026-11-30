@@ -3,7 +3,7 @@
  * Message-ID / In-Reply-To / References chains, realistic quoting, flags and
  * placement. Every timestamp is relative to the injected `now`.
  */
-import type { ProviderMessageFlags } from '@shm/contracts';
+import type { ProviderMessageFlags } from '@offtray/contracts';
 import {
   type AttachmentSpec,
   composeMessage,

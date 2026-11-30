@@ -3,7 +3,7 @@
  * last name pools; any resemblance to a real person is coincidental. Every
  * address uses a reserved domain (see `reserved.ts`).
  */
-import type { EmailAddress } from '@shm/contracts';
+import type { EmailAddress } from '@offtray/contracts';
 import type { Random } from './random';
 
 export interface Person extends EmailAddress {

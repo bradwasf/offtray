@@ -39,15 +39,15 @@ describe('mail frame document', () => {
       'javascript:alert(1)',
       'mailto:x@example.com',
     ]);
-    expect(mail.body).toContain('href="about:srcdoc#shm-abc-0"');
+    expect(mail.body).toContain('href="about:srcdoc#offtray-abc-0"');
     expect(mail.body).not.toContain('target=');
     expect(mail.body).not.toContain('ping=');
     expect(mail.body).not.toContain('javascript:');
-    expect(mail.body).toContain('id="shm-abc-0"');
+    expect(mail.body).toContain('id="offtray-abc-0"');
     expect(mail.body).toContain('title="https://example.com/a"');
-    expect(linkIndexFromHash('#shm-abc-2', 'abc')).toBe(2);
-    expect(linkIndexFromHash('#shm-xyz-2', 'abc')).toBeNull();
-    expect(linkIndexFromHash('#shm-abc-idle', 'abc')).toBeNull();
+    expect(linkIndexFromHash('#offtray-abc-2', 'abc')).toBe(2);
+    expect(linkIndexFromHash('#offtray-xyz-2', 'abc')).toBeNull();
+    expect(linkIndexFromHash('#offtray-abc-idle', 'abc')).toBeNull();
   });
 
   it('keeps the message head (styles) after our own head', () => {
@@ -70,7 +70,7 @@ describe('mail frame document', () => {
   });
 
   it('detects server-marked quotes', () => {
-    expect(containsQuotes('<blockquote data-shm-quote="1">old</blockquote>')).toBe(true);
+    expect(containsQuotes('<blockquote data-offtray-quote="1">old</blockquote>')).toBe(true);
     expect(containsQuotes('<blockquote>old</blockquote>')).toBe(false);
   });
 });

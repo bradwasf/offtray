@@ -9,7 +9,7 @@ import type {
   MailboxRole,
   Priority,
   ViewId,
-} from '@shm/contracts';
+} from '@offtray/contracts';
 import type { QueryClient } from '@tanstack/react-query';
 import { call, errorMessage } from '../../api/client';
 import { forEachListCache, type ListData, type ListSpec, qk } from '../../api/queries';

@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { Button } from '@shm/ui';
+import { Button } from '@offtray/ui';
 import { createStore, useStore } from '../../lib/store';
 
 interface ConfirmRequest {

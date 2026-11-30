@@ -12,7 +12,7 @@ pnpm typecheck                  # all packages
 pnpm lint
 pnpm format:check
 pnpm test                       # all packages
-pnpm --filter @shm/<pkg> test   # one package
+pnpm --filter @offtray/<pkg> test   # one package
 ```
 
 Use `scripts/pnpm-locked.sh <pnpm args>` for anything that changes
@@ -25,7 +25,7 @@ Use `scripts/pnpm-locked.sh <pnpm args>` for anything that changes
 - Packages export source from `src/index.ts`. Respect the dependency
   directions in the architecture document; never import across them.
 - Validate every external input (HTTP, IPC, provider responses, files) with a
-  schema. API shapes live in `@shm/contracts`; do not duplicate them.
+  schema. API shapes live in `@offtray/contracts`; do not duplicate them.
 - Database access uses parameterized statements only. Never build SQL from
   user input.
 - Explicit error types. Provider failures are `ProviderError` with an accurate
@@ -50,7 +50,7 @@ Use `scripts/pnpm-locked.sh <pnpm args>` for anything that changes
 - Never render mail HTML outside the sandboxed reader frame.
 - Never replace a missing provider capability with a destructive operation.
 - No telemetry, analytics, remote fonts or runtime requests to third parties.
-- No new cryptographic constructions. Use the helpers in `@shm/security`,
+- No new cryptographic constructions. Use the helpers in `@offtray/security`,
   prefer post-quantum or hybrid algorithms as described in the architecture
   document.
 - No secrets in argv, environment variables or files beside the data they
@@ -60,7 +60,7 @@ Use `scripts/pnpm-locked.sh <pnpm args>` for anything that changes
 
 ## Provider adapters
 
-Implement `ProviderAdapter` from `@shm/contracts`, declare honest capabilities
-and pass the adapter conformance suite in `@shm/testing`. A provider is listed
+Implement `ProviderAdapter` from `@offtray/contracts`, declare honest capabilities
+and pass the adapter conformance suite in `@offtray/testing`. A provider is listed
 as supported only at the status it has actually reached: `implemented`,
 `fixture-tested` or `live-tested`.

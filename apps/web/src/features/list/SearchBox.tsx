@@ -1,4 +1,4 @@
-import { IconButton, Kbd } from '@shm/ui';
+import { IconButton, Kbd } from '@offtray/ui';
 import { Search, X } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { navigate, navStore, useNav, useUi } from '../../state/app';

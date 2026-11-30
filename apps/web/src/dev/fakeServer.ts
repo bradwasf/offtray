@@ -16,7 +16,7 @@ import {
   routes,
   type ServerEvent,
   type SessionInfo,
-} from '@shm/contracts';
+} from '@offtray/contracts';
 import type { EventStreamLike, Transport } from '../api/transport';
 import { seedAccounts } from './dataset';
 import { FakeDb, HttpError, type Scenario } from './fakeDb';

@@ -57,7 +57,7 @@ export function MailFrame({
     () => buildFrameDocument({ mail, remoteImages, theme }),
     [mail, remoteImages, theme],
   );
-  const idle = `about:srcdoc#shm-${mail.nonce}-idle`;
+  const idle = `about:srcdoc#offtray-${mail.nonce}-idle`;
 
   const measure = useCallback(() => {
     const doc = ref.current?.contentDocument;
@@ -84,7 +84,7 @@ export function MailFrame({
     if (i === null) return;
     // Reset to an idle fragment that matches no element, so the same link can be activated again.
     win.location.replace(idle);
-    const anchor = win.document.getElementById(`shm-${mail.nonce}-${i}`)?.previousElementSibling;
+    const anchor = win.document.getElementById(`offtray-${mail.nonce}-${i}`)?.previousElementSibling;
     cb.current.onLink({
       href: mail.links[i] ?? '',
       text: (anchor?.textContent ?? '').trim().slice(0, 300),
@@ -95,7 +95,7 @@ export function MailFrame({
     const frame = ref.current;
     const doc = frame?.contentDocument;
     if (!frame || !doc) return;
-    doc.documentElement.classList.toggle('shm-show-quotes', showQuotesRef.current);
+    doc.documentElement.classList.toggle('offtray-show-quotes', showQuotesRef.current);
 
     // Engines that do deliver events (Chromium) get extra safety and key forwarding.
     const block = (e: Event) => {
@@ -115,7 +115,7 @@ export function MailFrame({
       });
       ro.observe(doc.documentElement);
       if (doc.body) ro.observe(doc.body);
-      doc.querySelectorAll(`.shm-t-${mail.nonce}`).forEach((s) => ro.observe(s));
+      doc.querySelectorAll(`.offtray-t-${mail.nonce}`).forEach((s) => ro.observe(s));
       ro.observe(frame);
       roRef.current = ro;
     }
@@ -124,7 +124,7 @@ export function MailFrame({
   useEffect(() => {
     const doc = ref.current?.contentDocument;
     if (!doc?.documentElement) return;
-    doc.documentElement.classList.toggle('shm-show-quotes', showQuotes);
+    doc.documentElement.classList.toggle('offtray-show-quotes', showQuotes);
     measure();
   }, [showQuotes, measure]);
 

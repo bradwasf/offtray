@@ -1,4 +1,4 @@
-import { Kbd } from '@shm/ui';
+import { Kbd } from '@offtray/ui';
 import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { cx } from '../../lib/cx';

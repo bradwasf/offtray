@@ -1,4 +1,4 @@
-import type { ConversationPage, ConversationSummary } from '@shm/contracts';
+import type { ConversationPage, ConversationSummary } from '@offtray/contracts';
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type ListData, qk } from '../src/api/queries';

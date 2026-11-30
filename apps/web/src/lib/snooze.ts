@@ -1,4 +1,4 @@
-import type { Preferences } from '@shm/contracts';
+import type { Preferences } from '@offtray/contracts';
 import { addDays, formatUpcoming, zonedParts, zonedTimeToDate } from './time';
 
 export type SnoozePresetId = 'later_today' | 'tonight' | 'tomorrow' | 'weekend' | 'next_week';

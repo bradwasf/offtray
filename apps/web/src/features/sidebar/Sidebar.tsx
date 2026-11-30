@@ -1,5 +1,5 @@
-import type { Account, Mailbox, ViewId } from '@shm/contracts';
-import { AccountDot, IconButton } from '@shm/ui';
+import type { Account, Mailbox, ViewId } from '@offtray/contracts';
+import { AccountDot, IconButton } from '@offtray/ui';
 import {
   AlarmClock,
   Archive,

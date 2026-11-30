@@ -5,7 +5,7 @@ import type {
   ConversationSummary,
   ShellCommand,
   ViewId,
-} from '@shm/contracts';
+} from '@offtray/contracts';
 import type { QueryClient } from '@tanstack/react-query';
 import { call } from '../../api/client';
 import { forEachListCache, qk } from '../../api/queries';

@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import type { ConversationId, Mailbox } from '@shm/contracts';
-import { Button, Kbd } from '@shm/ui';
+import type { ConversationId, Mailbox } from '@offtray/contracts';
+import { Button, Kbd } from '@offtray/ui';
 import { Folder, Tag } from 'lucide-react';
 import { type KeyboardEvent, useMemo, useState } from 'react';
 import { useMailboxes, usePrefs } from '../../api/queries';

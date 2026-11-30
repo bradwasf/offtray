@@ -1,7 +1,7 @@
-import type { ConversationId, Preferences } from '@shm/contracts';
+import type { ConversationId, Preferences } from '@offtray/contracts';
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Kbd } from '@shm/ui';
+import { Kbd } from '@offtray/ui';
 import { ChevronRight } from 'lucide-react';
 import { keyLabel } from '../../lib/keyboard';
 import { snoozePresets } from '../../lib/snooze';

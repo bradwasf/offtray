@@ -1,8 +1,8 @@
-import { WebToShell } from '@shm/contracts';
+import { WebToShell } from '@offtray/contracts';
 
-/** True inside the native macOS shell (WKWebView), which sets `window.__SHELL__` before load. */
+/** True inside the native macOS shell (WKWebView), which sets `window.__OFFTRAY_SHELL__` before load. */
 export function isMacShell(): boolean {
-  return typeof window !== 'undefined' && window.__SHELL__?.platform === 'macos';
+  return typeof window !== 'undefined' && window.__OFFTRAY_SHELL__?.platform === 'macos';
 }
 
 /** Posts a validated message to the native shell. Returns false when there is no shell. */

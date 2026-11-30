@@ -5,7 +5,7 @@ decisions with their trade-offs live in [`adr/`](./adr). Security invariants in
 this file are requirements, not aspirations: a change that violates one needs a
 new ADR and a security review, not just a passing build.
 
-The product name is undecided. `self-hosted-mail` and the display label "Mail"
+The product name is undecided. `offtray` and the display label "Mail"
 are provisional placeholders that live only in `project.config.json`.
 
 ## What this is
@@ -63,7 +63,7 @@ rework.
 
 Dependencies point downward only. Provider adapters never import storage, the
 HTTP layer or the UI. The UI never imports server packages: it talks to the
-route table in `@shm/contracts`.
+route table in `@offtray/contracts`.
 
 Workspace packages export TypeScript source (`"exports": "./src/index.ts"`),
 use extensionless relative imports and are consumed directly by `tsx`,
@@ -83,7 +83,7 @@ use extensionless relative imports and are consumed directly by `tsx`,
 
 1. The shell reads (or creates on first run) a 256-bit database key in the
    macOS Keychain and spawns the bundled server with a private stdio pipe.
-2. The shell sends one `init` message over the pipe (`@shm/contracts`
+2. The shell sends one `init` message over the pipe (`@offtray/contracts`
    `desktop-ipc.ts`): data directory, database key, a fresh per-launch
    bootstrap secret, preferred port. **Secrets never appear in argv or the
    environment.**

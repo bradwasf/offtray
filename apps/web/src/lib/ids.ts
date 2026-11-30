@@ -1,4 +1,4 @@
-import { OperationId } from '@shm/contracts';
+import { OperationId } from '@offtray/contracts';
 
 function randomId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')

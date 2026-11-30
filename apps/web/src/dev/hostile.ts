@@ -9,7 +9,7 @@
 export const SENTINEL_HOST = 'sentinel.test';
 const S = (sub: string, path = '') => `https://${sub}.${SENTINEL_HOST}/${path}`;
 const PWN =
-  "try{parent.document.title='PWNED'}catch(e){};try{top.__shmPwned=1}catch(e){};try{alert(1)}catch(e){}";
+  "try{parent.document.title='PWNED'}catch(e){};try{top.__offtrayPwned=1}catch(e){};try{alert(1)}catch(e){}";
 
 export interface HostileVector {
   key: string;

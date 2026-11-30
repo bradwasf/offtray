@@ -6,7 +6,7 @@
  * exceptions.
  */
 import PostalMime, { type Address } from 'postal-mime';
-import type { EmailAddress } from '@shm/contracts';
+import type { EmailAddress } from '@offtray/contracts';
 import { makeSnippet } from './compose';
 import type { HeaderMetadata } from './types';
 

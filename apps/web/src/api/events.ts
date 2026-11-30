@@ -1,4 +1,4 @@
-import { ServerEvent } from '@shm/contracts';
+import { ServerEvent } from '@offtray/contracts';
 import { createStore } from '../lib/store';
 import { routeUrl } from './client';
 import { type EventStreamLike, transport } from './transport';

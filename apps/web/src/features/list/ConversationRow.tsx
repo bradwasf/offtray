@@ -1,5 +1,5 @@
-import type { ConversationSummary, EmailAddress } from '@shm/contracts';
-import { AccountDot } from '@shm/ui';
+import type { ConversationSummary, EmailAddress } from '@offtray/contracts';
+import { AccountDot } from '@offtray/ui';
 import {
   AlarmClock,
   Check,

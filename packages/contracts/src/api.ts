@@ -713,5 +713,5 @@ export type RouteName = keyof typeof routes;
 /** Request header carrying the CSRF token on every non-GET session route. */
 export const CSRF_HEADER = 'x-csrf-token';
 /** Session cookie name on loopback HTTP. HTTPS deployments use the `__Host-` prefixed name. */
-export const SESSION_COOKIE = 'shm_session';
-export const SESSION_COOKIE_SECURE = '__Host-shm_session';
+export const SESSION_COOKIE = 'offtray_session';
+export const SESSION_COOKIE_SECURE = '__Host-offtray_session';

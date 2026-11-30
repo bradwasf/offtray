@@ -27,7 +27,7 @@ import {
   type ServerEvent,
   type ViewCounts,
   type ViewId,
-} from '@shm/contracts';
+} from '@offtray/contracts';
 import {
   type Location,
   messageIdOf,
@@ -424,7 +424,7 @@ export class FakeDb {
           ...base,
           html: `<p>Hi Alex,</p><p>${esc(msg.text)}</p><p>Details are in the <a href="https://docs.example.com/shared/notes">shared notes</a>.</p><p>Best,<br>${esc(first)}</p>${
             quoteText
-              ? `<blockquote data-shm-quote="1"><p>${esc(quoteText).replace(/\n/g, '<br>')}</p></blockquote>`
+              ? `<blockquote data-offtray-quote="1"><p>${esc(quoteText).replace(/\n/g, '<br>')}</p></blockquote>`
               : ''
           }`,
           text: msg.text,

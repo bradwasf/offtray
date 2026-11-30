@@ -1,7 +1,7 @@
 import './settings.css';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
-import type { Account, Preferences } from '@shm/contracts';
+import type { Account, Preferences } from '@offtray/contracts';
 import {
   ACCOUNT_COLOR_NAMES,
   AccountDot,
@@ -11,7 +11,7 @@ import {
   SegmentedControl,
   Spinner,
   Switch,
-} from '@shm/ui';
+} from '@offtray/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Info, Monitor, Moon, Plus, Smartphone, Sun, X } from 'lucide-react';
 import { type ReactNode, useState } from 'react';

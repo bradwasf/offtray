@@ -25,7 +25,7 @@ Microsoft Graph, local AI, push notifications.
 
 ## Decisions made without owner input
 
-- Provisional identifiers: slug `self-hosted-mail`, display label "Mail".
+- Provisional identifiers: slug `offtray`, display label "Mail".
 - License: Apache-2.0.
 - Stack as recorded in `docs/architecture/ARCHITECTURE.md`.
 

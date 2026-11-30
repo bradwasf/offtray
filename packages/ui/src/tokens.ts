@@ -2,7 +2,7 @@ import { type Hex, mix } from './color';
 
 /**
  * Design tokens. This file is the single source of truth: `tokens.css` is
- * generated from it (`pnpm --filter @shm/ui generate:css`) and a test fails
+ * generated from it (`pnpm --filter @offtray/ui generate:css`) and a test fails
  * when the two drift. Components only ever reference the semantic CSS custom
  * properties, never raw colours.
  */

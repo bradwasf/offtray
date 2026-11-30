@@ -3,7 +3,7 @@
  * Message-ID / In-Reply-To / References chain. Use it in tests that need a
  * specific shape of conversation without the demo copy.
  */
-import type { EmailAddress, ProviderMessageFlags } from '@shm/contracts';
+import type { EmailAddress, ProviderMessageFlags } from '@offtray/contracts';
 import {
   type AttachmentSpec,
   composeMessage,

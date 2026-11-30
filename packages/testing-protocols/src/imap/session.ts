@@ -424,7 +424,7 @@ export class ImapSession {
       case 'AUTHENTICATE':
         return this.authenticate(args);
       case 'ID':
-        this.untagged('ID ("name" "shm-fake-imap" "version" "1")');
+        this.untagged('ID ("name" "offtray-fake-imap" "version" "1")');
         return undefined;
       case 'ENABLE':
         return this.enable(args);

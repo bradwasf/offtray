@@ -1,5 +1,5 @@
 /** Mapping from provider-neutral synthetic placement to the two mailbox models. */
-import type { ProviderMessage } from '@shm/contracts';
+import type { ProviderMessage } from '@offtray/contracts';
 import type { Placement, SyntheticMessage } from './types';
 
 /**

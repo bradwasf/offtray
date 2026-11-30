@@ -1,4 +1,4 @@
-import type { Draft, DraftContent } from '@shm/contracts';
+import type { Draft, DraftContent } from '@offtray/contracts';
 import { call, isApiError } from '../../api/client';
 
 export type SaveState =

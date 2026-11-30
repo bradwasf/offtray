@@ -6,7 +6,7 @@ import type {
   MailboxId,
   MessageId,
   ViewId,
-} from '@shm/contracts';
+} from '@offtray/contracts';
 import { loadLayout, type LayoutPrefs, saveLayout } from '../lib/layoutPrefs';
 import { createStore, useStore } from '../lib/store';
 

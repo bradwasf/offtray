@@ -19,6 +19,6 @@ interface ShellInfo {
 
 interface Window {
   /** Set by the native macOS shell before the page loads. */
-  __SHELL__?: ShellInfo;
+  __OFFTRAY_SHELL__?: ShellInfo;
   webkit?: { messageHandlers?: { shell?: { postMessage: (message: unknown) => void } } };
 }

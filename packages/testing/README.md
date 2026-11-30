@@ -1,4 +1,4 @@
-# @shm/testing
+# @offtray/testing
 
 Synthetic mail for tests, demo mode, screenshots and the public website, plus
 the provider adapter conformance suite.
@@ -27,7 +27,7 @@ give byte-identical messages. Multipart boundaries are derived from the
 Message-ID, and every random stream is forked per item (`Random.fork`), so
 adding a message never shifts the others.
 
-## Public API (`@shm/testing`)
+## Public API (`@offtray/testing`)
 
 ### Datasets
 
@@ -118,8 +118,8 @@ Pass a smaller `largeAttachmentBytes` in tests that fetch it.
 ### Dumping a dataset as `.eml`
 
 ```sh
-corepack pnpm --filter @shm/testing demo:dump /tmp/shm-demo --persona work
-corepack pnpm --filter @shm/testing demo:dump /tmp/shm-edge --dataset edge
+corepack pnpm --filter @offtray/testing demo:dump /tmp/offtray-demo --persona work
+corepack pnpm --filter @offtray/testing demo:dump /tmp/offtray-edge --dataset edge
 ```
 
 Options: `--dataset`, `--persona`, `--seed`, `--now <ISO>` (defaults to the
@@ -127,10 +127,10 @@ current time), `--count`, `--large-attachment-bytes`. The output directory is
 required and must be outside the repository; files are grouped by mailbox
 with an `index.json`. `dumpDataset(dir, options)` is the programmatic form.
 
-## Adapter conformance suite (`@shm/testing/conformance`)
+## Adapter conformance suite (`@offtray/testing/conformance`)
 
 ```ts
-import { defineAdapterConformance } from '@shm/testing/conformance';
+import { defineAdapterConformance } from '@offtray/testing/conformance';
 
 defineAdapterConformance('imap-smtp on the fake IMAP server', {
   capabilities, // what the adapter must report
@@ -192,7 +192,7 @@ drafts; `waitForChanges`.
 - **Prompt injection**: add a `push(...)` in `src/fixtures/injection.ts` with
   its forbidden actions.
 
-Run `corepack pnpm --filter @shm/testing test`: the fabricated-data,
+Run `corepack pnpm --filter @offtray/testing test`: the fabricated-data,
 determinism and demo-shape tests guard every addition. Do not commit generated
 output; everything is produced at runtime.
 

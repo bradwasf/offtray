@@ -1,27 +1,27 @@
-# @shm/web
+# @offtray/web
 
 The React UI shared by the macOS shell (WKWebView) and, later, the PWA. It
-talks only to the HTTP route table in `@shm/contracts` (same-origin
+talks only to the HTTP route table in `@offtray/contracts` (same-origin
 `/api/v1`) and never imports server packages.
 
 Stack: React 19, Vite 8, TanStack Query and Virtual, Radix (dialog, dropdown
 and context menu, popover), `lucide-react`, CSS custom-property tokens from
-`@shm/ui`. System fonts only, no CDN, no runtime third-party requests, no
+`@offtray/ui`. System fonts only, no CDN, no runtime third-party requests, no
 analytics.
 
 ## Scripts
 
 ```sh
-pnpm --filter @shm/web dev           # Vite against a real server (set SHM_API_TARGET=http://127.0.0.1:PORT to proxy /api)
-pnpm --filter @shm/web dev:fake      # Vite with the in-memory fake API (VITE_FAKE_API=1)
-pnpm --filter @shm/web build         # typecheck + production build to dist/ (no fake API inside)
-pnpm --filter @shm/web typecheck
-pnpm --filter @shm/web test          # Vitest (jsdom)
-pnpm --filter @shm/web test:e2e      # fake-API build to build/e2e, Playwright in Chromium and WebKit
-pnpm --filter @shm/web screenshots   # design captures to screenshots/ (git-ignored)
+pnpm --filter @offtray/web dev           # Vite against a real server (set OFFTRAY_API_TARGET=http://127.0.0.1:PORT to proxy /api)
+pnpm --filter @offtray/web dev:fake      # Vite with the in-memory fake API (VITE_FAKE_API=1)
+pnpm --filter @offtray/web build         # typecheck + production build to dist/ (no fake API inside)
+pnpm --filter @offtray/web typecheck
+pnpm --filter @offtray/web test          # Vitest (jsdom)
+pnpm --filter @offtray/web test:e2e      # fake-API build to build/e2e, Playwright in Chromium and WebKit
+pnpm --filter @offtray/web screenshots   # design captures to screenshots/ (git-ignored)
 ```
 
-Install browsers once: `corepack pnpm --filter @shm/web exec playwright install webkit chromium`.
+Install browsers once: `corepack pnpm --filter @offtray/web exec playwright install webkit chromium`.
 
 ## Layout of the source
 
@@ -53,7 +53,7 @@ that the parent attaches inside a script-less sandboxed frame (Chromium
 does), so a click handler cannot be relied on. Instead, an inert pre-pass in
 the parent (`DOMParser`, which never runs script or loads resources)
 rewrites every link to the same-document fragment
-`about:srcdoc#shm-<nonce>-<i>` and places a sentinel next to it. Activating a
+`about:srcdoc#offtray-<nonce>-<i>` and places a sentinel next to it. Activating a
 link changes `:target`. A `ResizeObserver` in the parent sees the sentinel
 change size, reads the fragment, resets it and opens a dialog that shows the
 real destination. Only `http:`, `https:` and `mailto:` are accepted. Links
@@ -69,7 +69,7 @@ own is shown on a light “paper” surface in every theme, never inverted. HTML
 without explicit colours, and all plain-text mail, uses the app's own colours.
 (`hasExplicitColors` in `frameDocument.ts`.)
 
-Quoted history (`data-shm-quote`) is hidden by default and toggled from
+Quoted history (`data-offtray-quote`) is hidden by default and toggled from
 outside the frame. Height is measured from the parent with `ResizeObserver`.
 
 ## Fake API (dev and tests only)
@@ -84,8 +84,8 @@ contains none of it.
 
 ## Local storage
 
-Only per-device layout and appearance: `shm.layout.v1` (pane widths,
-collapsed sidebar) and `shm.appearance.v1` (theme/accent/density, so the
+Only per-device layout and appearance: `offtray.layout.v1` (pane widths,
+collapsed sidebar) and `offtray.appearance.v1` (theme/accent/density, so the
 first paint matches). Never mail content, addresses, tokens or credentials.
 Recent searches are kept in memory only.
 
@@ -103,5 +103,5 @@ Recent searches are kept in memory only.
 - Attachments are fetched with `fetch` and saved through a `blob:` URL and
   `<a download>`: the shell's WKWebView needs a download delegate.
 - The shell posts `ShellCommand`s as `window.dispatchEvent(new CustomEvent('shell-command', { detail }))`
-  and sets `window.__SHELL__ = { platform: 'macos' }` before load (enables the
+  and sets `window.__OFFTRAY_SHELL__ = { platform: 'macos' }` before load (enables the
   78 px traffic-light inset and `-webkit-app-region` drag strips).

@@ -241,7 +241,7 @@ export function makeIcs(ev: IcsEvent): string {
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//self-hosted-mail//synthetic fixtures//EN',
+    'PRODID:-//offtray//synthetic fixtures//EN',
     `METHOD:${ev.method}`,
     'BEGIN:VEVENT',
     `UID:${ev.uid}`,

@@ -1,4 +1,4 @@
-import { ShellCommand } from '@shm/contracts';
+import { ShellCommand } from '@offtray/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef } from 'react';
 import { useAccounts, usePrefs } from '../../api/queries';

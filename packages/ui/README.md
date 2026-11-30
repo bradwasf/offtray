@@ -1,4 +1,4 @@
-# @shm/ui
+# @offtray/ui
 
 Design tokens and a small set of reusable, dependency-free React primitives
 for the web UI. It depends on nothing but React (peer dependency).
@@ -23,7 +23,7 @@ Components reference only semantic custom properties (`--bg`, `--text`,
 `--text-muted`, `--accent`, `--focus-ring`, `--bg-selected`, …), never raw
 colours.
 
-`src/tokens.css` is **generated**: run `pnpm --filter @shm/ui generate:css`
+`src/tokens.css` is **generated**: run `pnpm --filter @offtray/ui generate:css`
 after changing `tokens.ts`. A test fails when the two drift.
 
 ## Contrast (WCAG 2.2 AA)
@@ -44,15 +44,15 @@ graphic. Disabled labels are exempt under 1.4.3 but are held to 3:1.
 `Count`, `VisuallyHidden`. Styles live in `src/primitives.css`.
 
 ```ts
-import '@shm/ui/tokens.css';
-import '@shm/ui/primitives.css';
-import { Button, IconButton, resolveColors } from '@shm/ui';
+import '@offtray/ui/tokens.css';
+import '@offtray/ui/primitives.css';
+import { Button, IconButton, resolveColors } from '@offtray/ui';
 ```
 
 ## Scripts
 
 ```sh
-pnpm --filter @shm/ui typecheck
-pnpm --filter @shm/ui test
-pnpm --filter @shm/ui generate:css
+pnpm --filter @offtray/ui typecheck
+pnpm --filter @offtray/ui test
+pnpm --filter @offtray/ui generate:css
 ```

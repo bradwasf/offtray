@@ -11,7 +11,7 @@ import {
   type ProviderAdapter,
   type ProviderMutation,
   type SyncBatch,
-} from '@shm/contracts';
+} from '@offtray/contracts';
 import { composeMessage } from '../compose';
 import { buildConformanceFixture, conformanceMessage } from './fixture';
 import type { AdapterConformanceHarness, ConformanceFixture, ConformanceSubject } from './harness';

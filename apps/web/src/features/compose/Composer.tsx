@@ -1,7 +1,7 @@
 import './compose.css';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import type { Account, Draft, DraftContent, Identity } from '@shm/contracts';
-import { AccountDot, Banner, Button, IconButton, Kbd, Spinner } from '@shm/ui';
+import type { Account, Draft, DraftContent, Identity } from '@offtray/contracts';
+import { AccountDot, Banner, Button, IconButton, Kbd, Spinner } from '@offtray/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   CalendarClock,

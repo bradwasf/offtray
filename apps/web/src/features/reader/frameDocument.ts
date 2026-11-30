@@ -83,8 +83,8 @@ pre{white-space:pre-wrap}
 a{color:${cssValue(t.link)}}
 hr{border:0;border-top:1px solid ${cssValue(t.border)}}
 blockquote{margin:8px 0;padding:0 0 0 12px;border-left:2px solid ${cssValue(t.quoteBar)};color:${cssValue(t.muted)}}
-[data-shm-quote]{display:none}
-html.shm-show-quotes [data-shm-quote]{display:block}
+[data-offtray-quote]{display:none}
+html.offtray-show-quotes [data-offtray-quote]{display:block}
 `;
 }
 
@@ -102,7 +102,7 @@ const LINK_SELECTOR = 'a[href], area[href], a[*|href]';
 /**
  * Inert pre-pass in the parent document (DOMParser documents never run script
  * or load resources). It rewrites every link to a same-document fragment
- * `about:srcdoc#shm-<nonce>-<i>` so that activating it cannot navigate
+ * `about:srcdoc#offtray-<nonce>-<i>` so that activating it cannot navigate
  * anything, and places a sentinel next to it whose `:target` state the parent
  * observes. This is how link clicks are intercepted in engines (WebKit) that do
  * not run parent listeners inside a script-less sandbox. The real destination
@@ -120,7 +120,7 @@ export function prepareMailHtml(html: string, nonce: string): PreparedMail {
     const href = el.getAttribute('href') ?? el.getAttributeNS(XLINK, 'href') ?? '';
     const i = links.length;
     links.push(href);
-    const fragment = `about:srcdoc#shm-${nonce}-${i}`;
+    const fragment = `about:srcdoc#offtray-${nonce}-${i}`;
     if (el.hasAttribute('href')) el.setAttribute('href', fragment);
     if (el.hasAttributeNS(XLINK, 'href')) el.setAttributeNS(XLINK, 'xlink:href', fragment);
     for (const a of ['target', 'ping', 'download', 'rel', 'referrerpolicy']) el.removeAttribute(a);
@@ -130,8 +130,8 @@ export function prepareMailHtml(html: string, nonce: string): PreparedMail {
       safeExternalUrl(href) ? href.slice(0, 2048) : 'Blocked: not a web or email address',
     );
     const sentinel = doc.createElement('span');
-    sentinel.id = `shm-${nonce}-${i}`;
-    sentinel.className = `shm-t-${nonce}`;
+    sentinel.id = `offtray-${nonce}-${i}`;
+    sentinel.className = `offtray-t-${nonce}`;
     el.after(sentinel);
   });
   const bodyAttributes = [...doc.body.attributes]
@@ -159,9 +159,9 @@ export function buildFrameDocument({
   showQuotes,
 }: BuildFrameOptions): string {
   const n = mail.nonce;
-  const sentinelCss = `.shm-t-${n}{display:none!important}.shm-t-${n}:target{display:inline-block!important;width:1px!important;height:1px!important;margin:0 -1px 0 0!important;padding:0!important;border:0!important;vertical-align:top!important;visibility:hidden!important}`;
+  const sentinelCss = `.offtray-t-${n}{display:none!important}.offtray-t-${n}:target{display:inline-block!important;width:1px!important;height:1px!important;margin:0 -1px 0 0!important;padding:0!important;border:0!important;vertical-align:top!important;visibility:hidden!important}`;
   return (
-    `<!doctype html><html${showQuotes ? ' class="shm-show-quotes"' : ''}><head>` +
+    `<!doctype html><html${showQuotes ? ' class="offtray-show-quotes"' : ''}><head>` +
     `<meta http-equiv="Content-Security-Policy" content="${frameCsp(remoteImages)}">` +
     '<meta http-equiv="x-dns-prefetch-control" content="off">' +
     '<meta name="referrer" content="no-referrer">' +
@@ -172,10 +172,10 @@ export function buildFrameDocument({
 
 /** Index of the link whose fragment is active, or null. */
 export function linkIndexFromHash(hash: string, nonce: string): number | null {
-  const m = new RegExp(`^#shm-${nonce}-(\\d+)$`).exec(hash);
+  const m = new RegExp(`^#offtray-${nonce}-(\\d+)$`).exec(hash);
   return m?.[1] ? Number(m[1]) : null;
 }
 
 export function containsQuotes(html: string): boolean {
-  return /\sdata-shm-quote\b/i.test(html);
+  return /\sdata-offtray-quote\b/i.test(html);
 }

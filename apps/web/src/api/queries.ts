@@ -9,7 +9,7 @@ import {
   type Preferences,
   type ServerEvent,
   type ViewId,
-} from '@shm/contracts';
+} from '@offtray/contracts';
 import {
   type InfiniteData,
   QueryClient,

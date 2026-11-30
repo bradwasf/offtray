@@ -1,5 +1,5 @@
 {
-  "name": "self-hosted-mail",
+  "name": "offtray",
   "version": "0.1.0",
   "private": true,
   "description": "Open-source, self-hosted email client: own the client, own the data, keep the mail providers.",
@@ -10,8 +10,8 @@
     "node": ">=24.11 <25"
   },
   "scripts": {
-    "dev": "pnpm --filter @shm/server dev",
-    "dev:web": "pnpm --filter @shm/web dev",
+    "dev": "pnpm --filter @offtray/server dev",
+    "dev:web": "pnpm --filter @offtray/web dev",
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present --parallel typecheck",
     "test": "pnpm -r --if-present test",

@@ -1,0 +1,14 @@
+# gitleaks configuration for this repository.
+# Used by scripts/secret-audit.sh and .github/workflows/security.yml.
+# It extends the default rule set; allowlist entries must stay narrow and
+# carry a reason.
+
+title = "offtray gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "TLS key-exchange group names (for example X25519MLKEM768) are public protocol identifiers, not secrets; the generic-api-key rule matches them as keyExchangeGroup values."
+regexTarget = "match"
+regexes = ['''(?i)keyExchangeGroup['"]?\s*[:=]\s*['"](X25519MLKEM768|SecP256r1MLKEM768|SecP384r1MLKEM1024|X25519|P-256|P-384|prime256v1|secp384r1)['"]''']

@@ -1,9 +1,9 @@
 /**
- * @shm/testing: synthetic mail for tests, demo mode and screenshots.
+ * @offtray/testing: synthetic mail for tests, demo mode and screenshots.
  *
  * Everything is fabricated and deterministic: the same seed and `now` give
  * byte-identical output. Every address and host uses a reserved domain.
- * The adapter conformance suite lives in `@shm/testing/conformance`.
+ * The adapter conformance suite lives in `@offtray/testing/conformance`.
  */
 export type {
   DatasetName,

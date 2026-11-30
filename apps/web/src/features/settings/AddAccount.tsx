@@ -4,8 +4,8 @@ import type {
   ProviderPreset,
   TlsInfo,
   TransportSecurity,
-} from '@shm/contracts';
-import { Banner, Button, Spinner, TextField } from '@shm/ui';
+} from '@offtray/contracts';
+import { Banner, Button, Spinner, TextField } from '@offtray/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,

@@ -1,14 +1,14 @@
 {
-  "$comment": "Single source of truth for provisional identity. The permanent product name is undecided: change it here, never inline.",
-  "slug": "self-hosted-mail",
-  "displayName": "Mail",
-  "provisional": true,
-  "bundleId": "org.self-hosted-mail.Mail",
-  "serviceLabel": "org.self-hosted-mail.server",
+  "$comment": "Single source of truth for product identity. Change names here, never inline. 'Offtray' was chosen by the project owner; no trademark clearance is implied.",
+  "slug": "offtray",
+  "displayName": "Offtray",
+  "provisional": false,
+  "bundleId": "app.offtray.Offtray",
+  "serviceLabel": "app.offtray.server",
   "version": "0.1.0",
   "apiVersion": "v1",
   "minimumMacOS": "14.0",
-  "copyrightHolder": "The self-hosted-mail contributors",
+  "copyrightHolder": "The Offtray contributors",
   "repositoryUrl": "",
   "websiteUrl": ""
 }

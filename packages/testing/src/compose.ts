@@ -10,7 +10,7 @@
  *   whose exact size is computed without materialising the bytes.
  */
 import MailComposer from 'nodemailer/lib/mail-composer';
-import type { EmailAddress } from '@shm/contracts';
+import type { EmailAddress } from '@offtray/contracts';
 import { stableHash } from './random';
 import { formatRfc5322Date } from './time';
 import type { HeaderMetadata } from './types';

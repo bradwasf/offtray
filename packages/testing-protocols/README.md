@@ -1,4 +1,4 @@
-# @shm/testing-protocols
+# @offtray/testing-protocols
 
 Test-only, in-process protocol fakes: a fake IMAP server, an SMTP sink and a
 throwaway test PKI. Everything listens on `127.0.0.1` with an ephemeral port
@@ -20,7 +20,7 @@ import {
   syntheticMessage, // tiny RFC 5322 builder using reserved domains
   encodeMailboxName,
   decodeMailboxName, // modified UTF-7
-} from '@shm/testing-protocols';
+} from '@offtray/testing-protocols';
 ```
 
 ### Test PKI

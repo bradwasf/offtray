@@ -1,4 +1,4 @@
-import type { EmailAddress } from '@shm/contracts';
+import type { EmailAddress } from '@offtray/contracts';
 
 /**
  * Pragmatic address check for the composer: one @, no whitespace or

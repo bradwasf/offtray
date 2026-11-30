@@ -9,7 +9,7 @@ import type {
   ProviderMessage,
   SyncBatch,
   SyncChange,
-} from '@shm/contracts';
+} from '@offtray/contracts';
 
 export class Mirror {
   readonly messages = new Map<string, ProviderMessage>();

@@ -1,4 +1,4 @@
-import type { Preferences } from '@shm/contracts';
+import type { Preferences } from '@offtray/contracts';
 import { isMacShell } from '../lib/shell';
 
 const root = () => document.documentElement;
@@ -9,7 +9,7 @@ function resolveTheme(theme: Preferences['theme']): 'dark' | 'oled' | 'light' {
 }
 
 type Appearance = Pick<Preferences, 'theme' | 'accent' | 'density'>;
-const CACHE_KEY = 'shm.appearance.v1';
+const CACHE_KEY = 'offtray.appearance.v1';
 
 /** Last applied appearance, cached per device so the first paint matches (layout data only, never mail). */
 function cachedAppearance(): Appearance | null {

@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { Button } from '@shm/ui';
+import { Button } from '@offtray/ui';
 import { Copy, ExternalLink, TriangleExclamationPoint } from 'lucide-react';
 import { parseRecipients } from '../../lib/address';
 import { safeExternalUrl, openExternal } from '../../lib/shell';

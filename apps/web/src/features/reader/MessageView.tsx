@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import type { Account, AttachmentMeta, EmailAddress, MessageSummary } from '@shm/contracts';
-import { Avatar, Banner, Button, IconButton } from '@shm/ui';
+import type { Account, AttachmentMeta, EmailAddress, MessageSummary } from '@offtray/contracts';
+import { Avatar, Banner, Button, IconButton } from '@offtray/ui';
 import {
   Download,
   Ellipsis,

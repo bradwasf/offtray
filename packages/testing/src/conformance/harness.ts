@@ -1,4 +1,4 @@
-import type { EmailAddress, ProviderAdapter, ProviderCapabilities } from '@shm/contracts';
+import type { EmailAddress, ProviderAdapter, ProviderCapabilities } from '@offtray/contracts';
 
 /** One message the harness must place in the fresh provider account before the adapter connects. */
 export interface ConformanceFixtureMessage {

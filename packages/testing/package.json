@@ -1,5 +1,5 @@
 {
-  "name": "@shm/testing",
+  "name": "@offtray/testing",
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
@@ -14,7 +14,7 @@
     "demo:dump": "tsx scripts/dump.ts"
   },
   "dependencies": {
-    "@shm/contracts": "workspace:*",
+    "@offtray/contracts": "workspace:*",
     "nodemailer": "^10.6.1",
     "postal-mime": "^4.2.1"
   },

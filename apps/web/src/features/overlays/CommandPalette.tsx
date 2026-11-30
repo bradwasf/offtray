@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { Kbd } from '@shm/ui';
+import { Kbd } from '@offtray/ui';
 import { Search } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useAccounts, useMailboxes } from '../../api/queries';

@@ -98,7 +98,7 @@ test('hostile mail cannot run script, reach the network, navigate or open dialog
   expect(page.url()).toBe(startUrl);
   expect(await page.title()).toBe(title);
   expect(
-    await page.evaluate(() => (window as unknown as { __shmPwned?: number }).__shmPwned),
+    await page.evaluate(() => (window as unknown as { __offtrayPwned?: number }).__offtrayPwned),
   ).toBeUndefined();
   expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toEqual(
     [],

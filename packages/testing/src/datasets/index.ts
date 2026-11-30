@@ -6,7 +6,7 @@
  * - `large`: up to 100 000 cheap messages, generated on demand.
  * - `edge`:  edge-case, hostile-HTML and prompt-injection fixtures as mail.
  */
-import type { ProviderMessageFlags } from '@shm/contracts';
+import type { ProviderMessageFlags } from '@offtray/contracts';
 import { buildConversations } from '../demo/builder';
 import { personalPersona } from '../demo/personal';
 import type { PersonaDefinition } from '../demo/persona';
@@ -30,7 +30,7 @@ import type {
 } from '../types';
 import { LARGE_MAX, largeMessage } from './large';
 
-export const DEFAULT_SEED = 'shm-demo-v1';
+export const DEFAULT_SEED = 'offtray-demo-v1';
 export const DEFAULT_LARGE_COUNT = 10_000;
 export const DEFAULT_LARGE_ATTACHMENT_BYTES = 24 * 1024 * 1024;
 

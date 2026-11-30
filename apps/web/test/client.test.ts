@@ -1,4 +1,4 @@
-import { CSRF_HEADER, DEFAULT_PREFERENCES } from '@shm/contracts';
+import { CSRF_HEADER, DEFAULT_PREFERENCES } from '@offtray/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiRequestError,

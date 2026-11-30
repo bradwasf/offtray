@@ -1,4 +1,4 @@
-import type { EmailAddress } from '@shm/contracts';
+import type { EmailAddress } from '@offtray/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { TriangleExclamationPoint, X } from 'lucide-react';
 import { type ClipboardEvent, type KeyboardEvent, useId, useMemo, useRef, useState } from 'react';

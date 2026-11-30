@@ -1,5 +1,5 @@
 import './settings.css';
-import { Banner, Spinner } from '@shm/ui';
+import { Banner, Spinner } from '@offtray/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { FlaskConical, Mail } from 'lucide-react';
 import { useState } from 'react';

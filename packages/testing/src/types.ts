@@ -3,7 +3,7 @@ import type {
   MailboxRole,
   ProviderMessage,
   ProviderMessageFlags,
-} from '@shm/contracts';
+} from '@offtray/contracts';
 
 export type Persona = 'personal' | 'work';
 export type DatasetName = 'demo' | 'empty' | 'large' | 'edge';

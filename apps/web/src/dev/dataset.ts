@@ -15,7 +15,7 @@ import type {
   Priority,
   ProviderCapabilities,
   SyncState,
-} from '@shm/contracts';
+} from '@offtray/contracts';
 
 export type Location = 'inbox' | 'archive' | 'sent' | 'drafts' | 'junk' | 'trash';
 export type BodyKind = 'conversation' | 'newsletter' | 'plain' | 'notification';

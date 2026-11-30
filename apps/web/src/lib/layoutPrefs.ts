@@ -9,7 +9,7 @@ export interface LayoutPrefs {
   sidebarCollapsed: boolean;
 }
 
-const KEY = 'shm.layout.v1';
+const KEY = 'offtray.layout.v1';
 export const LAYOUT_DEFAULTS: LayoutPrefs = {
   sidebarWidth: 232,
   listWidth: 400,

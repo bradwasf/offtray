@@ -1,6 +1,6 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import type { ConversationDetail, ConversationId } from '@shm/contracts';
-import { AccountDot, Button, IconButton, Kbd } from '@shm/ui';
+import type { ConversationDetail, ConversationId } from '@offtray/contracts';
+import { AccountDot, Button, IconButton, Kbd } from '@offtray/ui';
 import {
   AlarmClock,
   ArrowLeft,

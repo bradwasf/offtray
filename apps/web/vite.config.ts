@@ -9,7 +9,7 @@ const identity = JSON.parse(
 ) as { displayName: string };
 
 const identityPlugin = (): Plugin => ({
-  name: 'shm-identity',
+  name: 'offtray-identity',
   transformIndexHtml: (html) =>
     html.replace(
       '<title>Mail</title>',
@@ -20,7 +20,7 @@ const identityPlugin = (): Plugin => ({
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   // Optional: proxy /api to a locally running server during `vite dev` (no fake API).
-  const apiTarget = env.SHM_API_TARGET;
+  const apiTarget = env.OFFTRAY_API_TARGET;
   return {
     plugins: [react(), identityPlugin()],
     define: { __APP_NAME__: JSON.stringify(identity.displayName) },

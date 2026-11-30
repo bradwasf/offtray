@@ -6,7 +6,7 @@ import {
   type RouteDef,
   type RouteName,
   routes,
-} from '@shm/contracts';
+} from '@offtray/contracts';
 import type { z } from 'zod';
 import { transport } from './transport';
 

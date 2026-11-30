@@ -1,6 +1,6 @@
 /**
  * Usage:
- *   pnpm --filter @shm/testing demo:dump <output-dir> [--dataset demo|empty|large|edge]
+ *   pnpm --filter @offtray/testing demo:dump <output-dir> [--dataset demo|empty|large|edge]
  *        [--persona personal|work] [--seed <seed>] [--now <ISO instant>] [--count <n>]
  *        [--large-attachment-bytes <n>]
  *

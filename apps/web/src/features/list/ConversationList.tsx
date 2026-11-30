@@ -1,6 +1,6 @@
 import * as ContextMenu from '@radix-ui/react-context-menu';
-import type { ConversationId, ConversationSummary } from '@shm/contracts';
-import { Button } from '@shm/ui';
+import type { ConversationId, ConversationSummary } from '@offtray/contracts';
+import { Button } from '@offtray/ui';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { CircleCheck, CloudOff, Inbox, Search, TriangleExclamationPoint } from 'lucide-react';
 import {

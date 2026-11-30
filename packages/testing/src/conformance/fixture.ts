@@ -1,4 +1,4 @@
-import type { EmailAddress } from '@shm/contracts';
+import type { EmailAddress } from '@offtray/contracts';
 import { composeMessage } from '../compose';
 import { stableHash } from '../random';
 import { DAY, HOUR, MINUTE } from '../time';

@@ -1,7 +1,7 @@
 /**
- * @shm/testing/conformance: the ProviderAdapter conformance suite.
+ * @offtray/testing/conformance: the ProviderAdapter conformance suite.
  *
- *   import { defineAdapterConformance } from '@shm/testing/conformance';
+ *   import { defineAdapterConformance } from '@offtray/testing/conformance';
  *   defineAdapterConformance('imap-smtp on the fake IMAP server', harness);
  *
  * Importing this entry point imports Vitest; use it from test files only.

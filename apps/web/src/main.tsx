@@ -1,5 +1,5 @@
-import '@shm/ui/tokens.css';
-import '@shm/ui/primitives.css';
+import '@offtray/ui/tokens.css';
+import '@offtray/ui/primitives.css';
 import './styles/base.css';
 import './styles/layout.css';
 import './styles/sidebar.css';

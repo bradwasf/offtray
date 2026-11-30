@@ -53,7 +53,7 @@ test('pane dividers resize with the keyboard and remember the width', async ({ p
     'aria-valuenow',
     String(before + 32),
   );
-  const stored = await page.evaluate(() => localStorage.getItem('shm.layout.v1') ?? '');
+  const stored = await page.evaluate(() => localStorage.getItem('offtray.layout.v1') ?? '');
   // Only layout numbers are stored locally: no mail content.
   expect(Object.keys(JSON.parse(stored) as object).sort()).toEqual([
     'listWidth',
@@ -62,14 +62,14 @@ test('pane dividers resize with the keyboard and remember the width', async ({ p
   ]);
   // Everything this app keeps in localStorage: layout and appearance only.
   expect((await page.evaluate(() => Object.keys(localStorage))).sort()).toEqual([
-    'shm.appearance.v1',
-    'shm.layout.v1',
+    'offtray.appearance.v1',
+    'offtray.layout.v1',
   ]);
 });
 
 test('Mac shell: traffic-light inset and drag regions only inside the shell', async ({ page }) => {
   await page.addInitScript(() => {
-    (window as unknown as { __SHELL__: unknown }).__SHELL__ = { platform: 'macos' };
+    (window as unknown as { __OFFTRAY_SHELL__: unknown }).__OFFTRAY_SHELL__ = { platform: 'macos' };
   });
   await openApp(page);
   const header = page.locator('.sidebar__header');

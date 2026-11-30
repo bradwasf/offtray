@@ -242,7 +242,7 @@ describe('thread factory and large dataset', () => {
 
 describe('dump', () => {
   it('writes .eml files and an index to the given directory', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'shm-dump-'));
+    const dir = await mkdtemp(join(tmpdir(), 'offtray-dump-'));
     try {
       const result = await dumpDataset(dir, {
         dataset: 'demo',
