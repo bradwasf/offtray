@@ -12,16 +12,16 @@ Microsoft Graph, local AI, push notifications.
 
 ## Phases
 
-| # | Phase | Status | Evidence |
-| --- | --- | --- | --- |
-| 1 | Discovery, architecture, contracts | In progress | `docs/architecture/`, `packages/contracts` |
-| 2 | First vertical slice on synthetic data | Not started | |
-| 3 | Gmail and iCloud adapters | Not started | |
-| 4 | Microsoft Graph, generic IMAP presets | Not started | |
-| 5 | Workflow completion and polish | Not started | |
-| 6 | Desktop bundle and host lifecycle | Not started | |
-| 7 | Security and reliability review | Not started | |
-| 8 | Open-source publication | Not started | |
+| #   | Phase                                  | Status      | Evidence                                   |
+| --- | -------------------------------------- | ----------- | ------------------------------------------ |
+| 1   | Discovery, architecture, contracts     | In progress | `docs/architecture/`, `packages/contracts` |
+| 2   | First vertical slice on synthetic data | Not started |                                            |
+| 3   | Gmail and iCloud adapters              | Not started |                                            |
+| 4   | Microsoft Graph, generic IMAP presets  | Not started |                                            |
+| 5   | Workflow completion and polish         | Not started |                                            |
+| 6   | Desktop bundle and host lifecycle      | Not started |                                            |
+| 7   | Security and reliability review        | Not started |                                            |
+| 8   | Open-source publication                | Not started |                                            |
 
 ## Decisions made without owner input
 

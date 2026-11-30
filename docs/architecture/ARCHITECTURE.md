@@ -45,21 +45,21 @@ rework.
 
 ## Repository layout
 
-| Path | Owns | May depend on |
-| --- | --- | --- |
-| `packages/contracts` | Zod API schemas, route table, provider adapter interface, desktop IPC protocol | nothing |
-| `packages/security` | Sessions, CSRF, origin/Host validation, secret-store interface, crypto helpers | contracts |
-| `packages/storage` | SQLCipher database, migrations, repositories, encrypted blob store, FTS index | contracts |
-| `packages/mail-core` | MIME parsing, HTML sanitization, threading, search-query parsing, snooze time rules, sync and mutation engine, outbox | contracts, storage, security |
-| `packages/providers/mock` | Deterministic in-memory provider used by demo mode and tests | contracts, testing |
-| `packages/providers/imap-smtp` | Generic IMAP + SMTP adapter and provider presets | contracts |
-| `packages/providers/gmail` | Gmail API adapter and loopback OAuth | contracts |
-| `packages/testing` | Synthetic mail generator, demo dataset, adapter conformance suite | contracts |
-| `packages/testing-protocols` | In-process fake IMAP server and SMTP sink for tests | (test-only) |
-| `packages/ui` | Design tokens and reusable UI primitives | nothing |
-| `apps/server` | Executable entry point, HTTP API, composition root | all packages |
-| `apps/web` | React UI shared by the Mac shell and (later) the PWA | contracts, ui |
-| `apps/macos` | Native shell, Keychain broker, packaging | the desktop IPC protocol only |
+| Path                           | Owns                                                                                                                  | May depend on                 |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `packages/contracts`           | Zod API schemas, route table, provider adapter interface, desktop IPC protocol                                        | nothing                       |
+| `packages/security`            | Sessions, CSRF, origin/Host validation, secret-store interface, crypto helpers                                        | contracts                     |
+| `packages/storage`             | SQLCipher database, migrations, repositories, encrypted blob store, FTS index                                         | contracts                     |
+| `packages/mail-core`           | MIME parsing, HTML sanitization, threading, search-query parsing, snooze time rules, sync and mutation engine, outbox | contracts, storage, security  |
+| `packages/providers/mock`      | Deterministic in-memory provider used by demo mode and tests                                                          | contracts, testing            |
+| `packages/providers/imap-smtp` | Generic IMAP + SMTP adapter and provider presets                                                                      | contracts                     |
+| `packages/providers/gmail`     | Gmail API adapter and loopback OAuth                                                                                  | contracts                     |
+| `packages/testing`             | Synthetic mail generator, demo dataset, adapter conformance suite                                                     | contracts                     |
+| `packages/testing-protocols`   | In-process fake IMAP server and SMTP sink for tests                                                                   | (test-only)                   |
+| `packages/ui`                  | Design tokens and reusable UI primitives                                                                              | nothing                       |
+| `apps/server`                  | Executable entry point, HTTP API, composition root                                                                    | all packages                  |
+| `apps/web`                     | React UI shared by the Mac shell and (later) the PWA                                                                  | contracts, ui                 |
+| `apps/macos`                   | Native shell, Keychain broker, packaging                                                                              | the desktop IPC protocol only |
 
 Dependencies point downward only. Provider adapters never import storage, the
 HTTP layer or the UI. The UI never imports server packages: it talks to the
@@ -121,18 +121,18 @@ Policy: use post-quantum or hybrid cryptography wherever the platform and the
 peer make it possible, and say plainly where they do not. No homegrown
 primitives: only the Node/OpenSSL implementations and SQLCipher.
 
-| Use | Choice | Post-quantum status |
-| --- | --- | --- |
-| Database, FTS index, WAL, blobs | SQLCipher scheme, AES-256, 256-bit random key | Symmetric 256-bit: quantum-resistant (Grover leaves about 128-bit strength) |
-| Secret wrapping, backup payloads | AES-256-GCM, 256-bit keys, random 96-bit nonces | Quantum-resistant |
-| Hashing of tokens and integrity | SHA-384 / SHA-512, HMAC-SHA-512 | Quantum-resistant at these sizes |
-| Passphrase key derivation | Argon2id | Symmetric; quantum-resistant with a strong passphrase |
-| Outbound TLS to providers | TLS 1.3 only by default, key-exchange preference `X25519MLKEM768`, then `X25519`, `P-256` | **Hybrid PQ when the provider supports it**; classical fallback otherwise. The negotiated group is recorded per account and shown in diagnostics |
-| Public-key encryption (backup recipients) | Hybrid: ML-KEM-768 + X25519, combined with HKDF-SHA-512 | Hybrid PQ |
-| Signatures made by the project (update manifests, backup manifests) | Dual: Ed25519 **and** ML-DSA-65, both must verify | Hybrid PQ |
-| Loopback HTTP between shell and server | Not encrypted: never leaves the machine | Not applicable |
-| Apple code signing and notarization | Apple's scheme | Not PQ: outside the project's control |
-| WebAuthn passkeys, Web Push (later phases) | Platform algorithms | Not PQ today: outside the project's control |
+| Use                                                                 | Choice                                                                                    | Post-quantum status                                                                                                                              |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Database, FTS index, WAL, blobs                                     | SQLCipher scheme, AES-256, 256-bit random key                                             | Symmetric 256-bit: quantum-resistant (Grover leaves about 128-bit strength)                                                                      |
+| Secret wrapping, backup payloads                                    | AES-256-GCM, 256-bit keys, random 96-bit nonces                                           | Quantum-resistant                                                                                                                                |
+| Hashing of tokens and integrity                                     | SHA-384 / SHA-512, HMAC-SHA-512                                                           | Quantum-resistant at these sizes                                                                                                                 |
+| Passphrase key derivation                                           | Argon2id                                                                                  | Symmetric; quantum-resistant with a strong passphrase                                                                                            |
+| Outbound TLS to providers                                           | TLS 1.3 only by default, key-exchange preference `X25519MLKEM768`, then `X25519`, `P-256` | **Hybrid PQ when the provider supports it**; classical fallback otherwise. The negotiated group is recorded per account and shown in diagnostics |
+| Public-key encryption (backup recipients)                           | Hybrid: ML-KEM-768 + X25519, combined with HKDF-SHA-512                                   | Hybrid PQ                                                                                                                                        |
+| Signatures made by the project (update manifests, backup manifests) | Dual: Ed25519 **and** ML-DSA-65, both must verify                                         | Hybrid PQ                                                                                                                                        |
+| Loopback HTTP between shell and server                              | Not encrypted: never leaves the machine                                                   | Not applicable                                                                                                                                   |
+| Apple code signing and notarization                                 | Apple's scheme                                                                            | Not PQ: outside the project's control                                                                                                            |
+| WebAuthn passkeys, Web Push (later phases)                          | Platform algorithms                                                                       | Not PQ today: outside the project's control                                                                                                      |
 
 Classical fallback for provider TLS is a compatibility necessity, not a
 silent downgrade: the UI reports whether each account's connection is hybrid
