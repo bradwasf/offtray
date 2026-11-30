@@ -239,6 +239,9 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       }
       case 'createPairingCode':
         return json(200, auth.createPairingCode());
+      case 'cancelPairingCodes':
+        auth.cancelPairingCodes();
+        return new Response(null, { status: 204 });
       case 'passkeyRegisterOptions':
         return json(200, auth.registerOptions());
       case 'passkeyRegisterVerify': {
@@ -280,6 +283,8 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
         const b = body as { origins: string[]; relyingPartyId: string | null };
         return json(200, auth.updateHost(b.origins, b.relyingPartyId));
       }
+      case 'getOAuthRedirect':
+        return json(200, { redirectUri: auth.oauthRedirectUri() });
       case 'startOAuth': {
         const b = body as { clientId: string };
         return json(200, auth.startOAuth(b.clientId));

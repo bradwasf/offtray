@@ -10,7 +10,7 @@ const meta = (over: Partial<ServerMeta> = {}): ServerMeta => ({
   serverVersion: '0.1.0',
   mode: 'headless',
   setup: 'ready',
-  auth: { passkeys: true, enrollmentCode: true, recoveryCode: true },
+  auth: { passkeys: true, passkeysAvailable: true, enrollmentCode: true, recoveryCode: true },
   ...over,
 });
 

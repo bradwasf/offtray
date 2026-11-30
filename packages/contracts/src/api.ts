@@ -84,8 +84,10 @@ export const ServerMeta = z.object({
   /** `needs_owner`: nobody has enrolled yet; the first-run setup must be completed with the console code. */
   setup: z.enum(['needs_owner', 'ready']),
   auth: z.object({
-    /** Passkeys work on this origin (secure context with a relying party configured) and at least one is registered. */
+    /** At least one passkey is registered and usable on this origin: offer passkey sign-in. */
     passkeys: z.boolean(),
+    /** This origin can register and use passkeys (HTTPS with a relying party configured), whether or not one exists yet. */
+    passkeysAvailable: z.boolean(),
     /** A one-time code from the server console or from an already signed-in device can enrol this device. */
     enrollmentCode: z.boolean(),
     recoveryCode: z.boolean(),
@@ -482,6 +484,10 @@ export const StartOAuthRequest = z.object({
 });
 export type StartOAuthRequest = z.infer<typeof StartOAuthRequest>;
 
+/** The redirect URI the owner must register with the provider before creating an OAuth client. */
+export const OAuthRedirect = z.object({ redirectUri: z.string().url() });
+export type OAuthRedirect = z.infer<typeof OAuthRedirect>;
+
 export const OAuthAuthorization = z.object({
   authorizationId: z.string(),
   /** Provider consent URL to open in the system browser on an explicit click. Present while pending. */
@@ -568,6 +574,8 @@ export const routes = {
     auth: 'session',
     response: PairingCode,
   }),
+  /** Invalidates every unused pairing code. */
+  cancelPairingCodes: route({ method: 'DELETE', path: '/auth/pairing-codes', auth: 'session' }),
   passkeyRegisterOptions: route({
     method: 'POST',
     path: '/auth/passkeys/register/options',
@@ -724,6 +732,12 @@ export const routes = {
   }),
 
   // provider authorization (bring-your-own OAuth client, loopback redirect)
+  getOAuthRedirect: route({
+    method: 'GET',
+    path: '/oauth/redirect-uri',
+    auth: 'session',
+    response: OAuthRedirect,
+  }),
   startOAuth: route({
     method: 'POST',
     path: '/oauth/authorizations',

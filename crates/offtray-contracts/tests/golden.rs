@@ -159,6 +159,7 @@ components! {
     "RecipientSuggestQuery" => RecipientSuggestQuery,
     "RecipientSuggestions" => RecipientSuggestions,
     "StartOAuthRequest" => StartOAuthRequest,
+    "OAuthRedirect" => OAuthRedirect,
     "OAuthAuthorization" => OAuthAuthorization,
     // events
     "ServerEvent" => ServerEvent,

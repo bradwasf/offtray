@@ -1217,6 +1217,12 @@
         }
       }
     ],
+    "OAuthRedirect": [
+      {
+        "name": "loopback",
+        "value": { "redirectUri": "http://127.0.0.1:47615/api/v1/oauth/callback" }
+      }
+    ],
     "OauthCallbackQuery": [
       { "name": "success", "value": { "code": "synthetic-code", "state": "synthetic-state" } },
       { "name": "denied", "value": { "error": "access_denied", "state": "synthetic-state" } },
@@ -1751,7 +1757,12 @@
         "name": "needs owner",
         "value": {
           "apiVersion": "1",
-          "auth": { "enrollmentCode": true, "passkeys": false, "recoveryCode": false },
+          "auth": {
+            "enrollmentCode": true,
+            "passkeys": false,
+            "passkeysAvailable": false,
+            "recoveryCode": false
+          },
           "mode": "headless",
           "product": "offtray",
           "serverVersion": "0.1.0",

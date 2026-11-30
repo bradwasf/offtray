@@ -144,8 +144,11 @@ pub enum SetupState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ServerAuthMethods {
-    /// Passkeys work on this origin and at least one is registered.
+    /// At least one passkey is registered and usable on this origin.
     pub passkeys: bool,
+    /// This origin can register and use passkeys (HTTPS with a relying party
+    /// configured), whether or not one exists yet.
+    pub passkeys_available: bool,
     /// A one-time code from the server console or a signed-in device can enrol this device.
     pub enrollment_code: bool,
     pub recovery_code: bool,
@@ -1102,6 +1105,14 @@ pub enum OAuthStatus {
     Expired,
 }
 
+/// The redirect URI the owner must register with the provider before
+/// creating an OAuth client.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OAuthRedirect {
+    pub redirect_uri: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OAuthAuthorization {
@@ -1495,6 +1506,12 @@ impl Validate for StartOAuthRequest {
     fn validate_into(&self, v: &mut Validator) {
         v.str_len("clientId", &self.client_id, 8, 256);
         v.opt_str_len("clientSecret", self.client_secret.as_deref(), 1, 256);
+    }
+}
+
+impl Validate for OAuthRedirect {
+    fn validate_into(&self, v: &mut Validator) {
+        v.url("redirectUri", &self.redirect_uri);
     }
 }
 

@@ -666,7 +666,12 @@ export const examples: Record<string, ExampleGroup> = {
       serverVersion: '0.1.0',
       mode: 'headless',
       setup: 'needs_owner',
-      auth: { passkeys: false, enrollmentCode: true, recoveryCode: false },
+      auth: {
+        passkeys: false,
+        passkeysAvailable: false,
+        enrollmentCode: true,
+        recoveryCode: false,
+      },
     },
   }),
   EnrollRequest: group(c.EnrollRequest, {
@@ -1098,6 +1103,10 @@ export const examples: Record<string, ExampleGroup> = {
     },
     { name: 'public client', value: { provider: 'gmail', clientId: 'synthetic-client-id' } },
   ),
+  OAuthRedirect: group(c.OAuthRedirect, {
+    name: 'loopback',
+    value: { redirectUri: 'http://127.0.0.1:47615/api/v1/oauth/callback' },
+  }),
   OAuthAuthorization: group(
     c.OAuthAuthorization,
     {

@@ -850,6 +850,12 @@
         ],
         "type": "object"
       },
+      "OAuthRedirect": {
+        "additionalProperties": false,
+        "properties": { "redirectUri": { "format": "uri", "type": "string" } },
+        "required": ["redirectUri"],
+        "type": "object"
+      },
       "OauthCallbackQuery": {
         "additionalProperties": false,
         "properties": {
@@ -1365,9 +1371,10 @@
             "properties": {
               "enrollmentCode": { "type": "boolean" },
               "passkeys": { "type": "boolean" },
+              "passkeysAvailable": { "type": "boolean" },
               "recoveryCode": { "type": "boolean" }
             },
-            "required": ["passkeys", "enrollmentCode", "recoveryCode"],
+            "required": ["passkeys", "passkeysAvailable", "enrollmentCode", "recoveryCode"],
             "type": "object"
           },
           "mode": { "$ref": "#/components/schemas/ServerMode" },
@@ -2054,6 +2061,20 @@
       }
     },
     "/auth/pairing-codes": {
+      "delete": {
+        "operationId": "cancelPairingCodes",
+        "responses": {
+          "204": { "description": "No content" },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      },
       "post": {
         "operationId": "createPairingCode",
         "responses": {
@@ -3027,6 +3048,27 @@
         "security": [],
         "x-auth": "oauth_callback",
         "x-query-schema": { "$ref": "#/components/schemas/OauthCallbackQuery" }
+      }
+    },
+    "/oauth/redirect-uri": {
+      "get": {
+        "operationId": "getOAuthRedirect",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/OAuthRedirect" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
       }
     },
     "/outbox": {

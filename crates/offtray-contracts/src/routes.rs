@@ -149,6 +149,7 @@ route_table! {
     GetMeta => "getMeta", Get, "/meta", Public;
     Enroll => "enroll", Post, "/auth/enroll", Public;
     CreatePairingCode => "createPairingCode", Post, "/auth/pairing-codes", Session;
+    CancelPairingCodes => "cancelPairingCodes", Delete, "/auth/pairing-codes", Session;
     PasskeyRegisterOptions => "passkeyRegisterOptions", Post, "/auth/passkeys/register/options", Session;
     PasskeyRegisterVerify => "passkeyRegisterVerify", Post, "/auth/passkeys/register/verify", Session;
     PasskeyLoginOptions => "passkeyLoginOptions", Post, "/auth/passkeys/login/options", Public;
@@ -177,6 +178,7 @@ route_table! {
     SyncAccount => "syncAccount", Post, "/accounts/{accountId}/sync", Session;
     ListMailboxes => "listMailboxes", Get, "/mailboxes", Session;
     // provider authorization
+    GetOAuthRedirect => "getOAuthRedirect", Get, "/oauth/redirect-uri", Session;
     StartOAuth => "startOAuth", Post, "/oauth/authorizations", Session;
     GetOAuthAuthorization => "getOAuthAuthorization", Get, "/oauth/authorizations/{authorizationId}", Session;
     OauthCallback => "oauthCallback", Get, "/oauth/callback", OauthCallback;

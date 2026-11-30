@@ -142,6 +142,7 @@ export class FakeAuth {
       setup: this.setup,
       auth: {
         passkeys: this.passkeysWorkHere() && this.passkeys.length > 0,
+        passkeysAvailable: this.passkeysWorkHere(),
         enrollmentCode: true,
         recoveryCode: this.recovery.codes.size > 0,
       },
@@ -214,6 +215,14 @@ export class FakeAuth {
     const expiresAt = this.now() + this.opts.pairingSeconds * 1000;
     this.pairing.set(norm(code), expiresAt);
     return { code, expiresAt: new Date(expiresAt).toISOString() };
+  }
+
+  cancelPairingCodes(): void {
+    this.pairing.clear();
+  }
+
+  oauthRedirectUri(): string {
+    return `http://127.0.0.1:${this.host.listen.port}/api/v1/oauth/callback`;
   }
 
   recoverySignIn(code: string): void {
