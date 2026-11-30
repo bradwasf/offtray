@@ -23,7 +23,8 @@
  * - Labels providers have no archive mailbox: archived means "no inbox label".
  * - Never log message content, addresses, filenames or credentials.
  */
-import type { ProviderCapabilities, ProviderKind, TlsInfo } from './capabilities';
+import type { AccountTestResult, CreateAccountRequest, ImapSmtpSettings } from './api';
+import type { ProviderCapabilities, ProviderKind, ProviderPreset, TlsInfo } from './capabilities';
 import type { EmailAddress, MailboxRole } from './domain';
 import type { ErrorCategory } from './errors';
 
@@ -290,6 +291,75 @@ export interface AdapterContext<Config, Credentials> {
   saveCredentials(credentials: Credentials): Promise<void>;
   logger: AdapterLogger;
   now(): number;
+  /**
+   * Small adapter-private durable state, stored encrypted by the host and
+   * purged with the account (e.g. the mock provider's snapshot). Not for
+   * credentials and not for the sync cursor.
+   */
+  state: {
+    load(): Promise<string | null>;
+    save(value: string): Promise<void>;
+  };
+}
+
+/* ------------------------------------------------------------------ factory */
+
+/** What a factory derives from a create-account request. Both parts must be JSON-serializable. */
+export interface ProviderAccountSetup {
+  /** Persisted in the database. Must contain no secrets. */
+  config: unknown;
+  /** Persisted only in the secret store. */
+  credentials: unknown;
+  displayName: string;
+  emailAddress: string;
+  presetId: string | null;
+}
+
+export interface ProviderSetupContext {
+  signal: AbortSignal;
+  logger: AdapterLogger;
+  now(): number;
+  /** Result of this factory's own `oauth.complete`, when the request references an authorization. */
+  authorization: unknown;
+}
+
+/** Loopback OAuth with a bring-your-own client. The host keeps `pending` in memory only. */
+export interface ProviderOAuthFlow {
+  begin(request: { clientId: string; clientSecret: string | undefined; redirectUri: string }): {
+    authorizationUrl: string;
+    /** Single-use, unguessable value echoed by the provider redirect. */
+    state: string;
+    /** Opaque flow state (PKCE verifier and client details). */
+    pending: unknown;
+  };
+  complete(
+    pending: unknown,
+    code: string,
+    signal: AbortSignal,
+  ): Promise<{ authorization: unknown; emailAddress: string }>;
+}
+
+/**
+ * How the host creates accounts and adapters for one provider kind. Each
+ * provider package exports exactly one factory; the server composes them and
+ * the engine uses only this interface.
+ */
+export interface ProviderFactory {
+  readonly kind: ProviderKind;
+  presets(): ProviderPreset[];
+  /**
+   * Validate the request, verify the account is reachable (without sending
+   * mail) and derive what to persist. Throws ProviderError on failure.
+   */
+  setup(
+    request: CreateAccountRequest,
+    context: ProviderSetupContext,
+  ): Promise<ProviderAccountSetup>;
+  /** Validate the persisted config and credentials with a schema, then build an adapter. */
+  createAdapter(context: AdapterContext<unknown, unknown>): ProviderAdapter;
+  /** Step-by-step connection test that never sends mail. IMAP/SMTP only. */
+  testConnection?(settings: ImapSmtpSettings, signal: AbortSignal): Promise<AccountTestResult>;
+  oauth?: ProviderOAuthFlow;
 }
 
 /** Structured, content-free logging. Field values must be operation metadata only. */

@@ -122,6 +122,24 @@ export interface MailEngine {
   cancelOutboxItem(outboxId: OutboxId): Promise<OutboxItem>;
 }
 
+/**
+ * Dependencies of `createMailEngine(deps): MailEngine`, exported from the
+ * package index. The server is the composition root and supplies them.
+ * `store` is a `Store` from `@shm/storage`; `secrets` a `SecretStore` from
+ * `@shm/security`; `providers` the `ProviderFactory` of every enabled provider.
+ * Optional fields may be added, required ones may not change without the lead.
+ */
+export interface EngineDepsShape<StoreT, SecretStoreT, FactoryT> {
+  store: StoreT;
+  secrets: SecretStoreT;
+  providers: FactoryT[];
+  logger: EngineLogger;
+  /** Epoch milliseconds. Defaults to Date.now. */
+  now?: () => number;
+  /** Uniform [0, 1). Defaults to a CSPRNG-backed source. */
+  random?: () => number;
+}
+
 /** Content-free structured logger. Field values are operation metadata only. */
 export interface EngineLogger {
   debug(event: string, fields?: Record<string, string | number | boolean | null>): void;
