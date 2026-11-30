@@ -1,0 +1,53 @@
+[package]
+name = "offtray-security"
+description = "Sessions, CSRF, Host/Origin guards, one-time and recovery codes, passkeys, secret stores and the cryptographic helpers of the Offtray server."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["passkeys"]
+# WebAuthn relying party (`passkeys` module). Isolated behind a feature so the
+# WebAuthn library can be swapped without touching the rest of the crate; see
+# README "WebAuthn library decision".
+passkeys = ["dep:passkey-auth"]
+
+[dependencies]
+offtray-contracts = { path = "../offtray-contracts" }
+
+# Every primitive (AES-256-GCM, HKDF, HMAC, SHA-2/3, X25519, Ed25519,
+# ML-KEM-768, ML-DSA-65, CSPRNG) comes from AWS-LC.
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "alloc"] }
+# Argon2id (RustCrypto), the only primitive not taken from AWS-LC.
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+async-trait = "0.1.92"
+base64 = "0.23.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", default-features = false, features = ["sync", "rt"] }
+unicode-normalization = "0.1.26"
+zeroize = "1.9.2"
+
+passkey-auth = { version = "=0.3.2", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+# Safe `getuid()` for the key-file ownership check (no `unsafe` in this crate).
+rustix = { version = "1.1.6", default-features = false, features = ["std", "process"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7.0"
+
+[dev-dependencies]
+# Builds CBOR attestation objects for the software authenticator in tests.
+ciborium = "0.2.2"
+# Independent FIPS 204 implementation, used only to cross-check AWS-LC's
+# ML-DSA-65 key generation and signatures.
+ml-dsa = "0.1.2"
+tokio = { version = "1.54.1", default-features = false, features = ["macros", "rt", "rt-multi-thread", "sync"] }
