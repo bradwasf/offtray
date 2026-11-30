@@ -143,6 +143,8 @@ pub enum SetupState {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+// Mirrors the wire shape of the contract: four independent capability flags.
+#[allow(clippy::struct_excessive_bools)]
 pub struct ServerAuthMethods {
     /// At least one passkey is registered and usable on this origin.
     pub passkeys: bool,
