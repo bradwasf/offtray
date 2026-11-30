@@ -1,0 +1,22 @@
+{
+  "name": "@shm/testing-protocols",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "selfsigned": "~5.5.0",
+    "smtp-server": "~3.21.7"
+  },
+  "devDependencies": {
+    "imapflow": "~2.12.2",
+    "nodemailer": "~10.6.1"
+  }
+}

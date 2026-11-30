@@ -1,0 +1,23 @@
+{
+  "name": "@shm/provider-imap-smtp",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@shm/contracts": "workspace:*",
+    "imapflow": "~2.12.2",
+    "nodemailer": "~10.6.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@shm/testing-protocols": "workspace:*"
+  }
+}
