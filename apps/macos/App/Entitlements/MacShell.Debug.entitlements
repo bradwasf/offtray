@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	Debug builds run a server from the working tree (SHM_DEV_NODE /
+	SHM_DEV_SERVER_ENTRY / SHM_DEV_WEB_ROOT), which the App Sandbox cannot
+	reach. They are therefore not sandboxed. Release builds, which is what
+	scripts/build-app.sh produces and the smoke test runs, are sandboxed.
+	-->
+</dict>
+</plist>

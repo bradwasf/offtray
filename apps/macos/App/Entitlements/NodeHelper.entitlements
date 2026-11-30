@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Bundled Node runtime (Contents/Helpers/node). -->
+	<!-- Runs inside the shell's sandbox: exactly app-sandbox + inherit, no other sandbox keys. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.inherit</key>
+	<true/>
+	<!-- V8 needs MAP_JIT under the hardened runtime. Nothing broader (no unsigned executable memory, no DYLD variables, no library-validation opt-out). -->
+	<key>com.apple.security.cs.allow-jit</key>
+	<true/>
+</dict>
+</plist>
