@@ -1,0 +1,610 @@
+/**
+ * In-memory implementation of the route table, installed only in builds made
+ * with VITE_FAKE_API=1 (dev and e2e). Validates requests with the contract
+ * schemas, enforces the CSRF header on non-GET routes, simulates latency and
+ * streams `ServerEvent`s. Test controls live on `window.__FAKE_API__`.
+ */
+import {
+  API_PREFIX,
+  type Account,
+  type AccountId,
+  CSRF_HEADER,
+  type Preferences,
+  type ProviderCatalog,
+  type RouteDef,
+  type RouteName,
+  routes,
+  type ServerEvent,
+  type SessionInfo,
+} from '@shm/contracts';
+import type { EventStreamLike, Transport } from '../api/transport';
+import { seedAccounts } from './dataset';
+import { FakeDb, HttpError, type Scenario } from './fakeDb';
+
+const CSRF = 'fake-csrf-token-0123456789';
+
+interface Compiled {
+  name: RouteName;
+  def: RouteDef;
+  re: RegExp;
+  paramCount: number;
+}
+
+const compiled: Compiled[] = (Object.entries(routes) as [RouteName, RouteDef][])
+  .map(([name, def]) => ({
+    name,
+    def,
+    re: new RegExp(`^${API_PREFIX}${def.path.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`),
+    paramCount: (def.path.match(/:/g) ?? []).length,
+  }))
+  .sort((a, b) => a.paramCount - b.paramCount);
+
+export interface FakeControls {
+  db: FakeDb;
+  emit: (ev: ServerEvent) => void;
+  /** Make the next call(s) of a route fail: `http` answers 503, `result` returns status "failed" (performAction only). */
+  failNext: (route: RouteName, mode?: 'http' | 'result', times?: number) => void;
+  setEventsDown: (down: boolean) => void;
+  deliverNewMail: () => void;
+  touchDraft: (draftId: string) => void;
+  latestDraftId: () => string | null;
+  setLatency: (min: number, max: number) => void;
+  /** Route names called so far (no payloads). */
+  calls: { route: RouteName; method: string; body?: unknown }[];
+}
+
+declare global {
+  interface Window {
+    __FAKE_API__?: FakeControls;
+  }
+}
+
+class FakeEventStream implements EventStreamLike {
+  onopen: ((ev: Event) => void) | null = null;
+  onmessage: ((ev: MessageEvent<string>) => void) | null = null;
+  onerror: ((ev: Event) => void) | null = null;
+  closed = false;
+  close(): void {
+    this.closed = true;
+  }
+}
+
+function json(status: number, body: unknown): Response {
+  return new Response(body === undefined ? null : JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+function apiError(
+  status: number,
+  code: string,
+  message: string,
+  details?: { path: string; message: string }[],
+) {
+  return json(status, {
+    error: { code, message, requestId: `req_${Math.random().toString(36).slice(2, 10)}`, details },
+  });
+}
+
+export function installFakeApi(setTransport: (t: Transport) => void): FakeControls {
+  const params = new URLSearchParams(window.location.search);
+  const scenario = (params.get('fake.scenario') ?? 'default') as Scenario;
+  const theme = params.get('fake.theme') as Preferences['theme'] | null;
+  const density = params.get('fake.density') as Preferences['density'] | null;
+  const latencyParam = params.get('fake.latency');
+  let latency: [number, number] = latencyParam
+    ? [Number(latencyParam), Number(latencyParam)]
+    : [60, 160];
+
+  const db = new FakeDb(() => Date.now(), scenario, {
+    ...(theme ? { theme } : {}),
+    ...(density ? { density } : {}),
+    ...(params.get('fake.undoSend')
+      ? { undoSendSeconds: Number(params.get('fake.undoSend')) }
+      : {}),
+  });
+  const streams = new Set<FakeEventStream>();
+  let eventsDown = false;
+  const failures = new Map<RouteName, { mode: 'http' | 'result'; times: number }>();
+  const calls: FakeControls['calls'] = [];
+
+  const emit = (ev: ServerEvent) => {
+    for (const s of streams) {
+      if (s.closed) {
+        streams.delete(s);
+        continue;
+      }
+      setTimeout(() => {
+        if (!s.closed) s.onmessage?.(new MessageEvent('message', { data: JSON.stringify(ev) }));
+      }, 20);
+    }
+  };
+  db.emit = emit;
+
+  const changed = (
+    scope: Extract<ServerEvent, { type: 'changed' }>['scope'],
+    accountId: string | null = null,
+  ) =>
+    setTimeout(
+      () =>
+        emit({
+          type: 'changed',
+          scope,
+          accountId: accountId as AccountId | null,
+          conversationIds: null,
+        }),
+      250,
+    );
+
+  const handle = async (
+    name: RouteName,
+    p: Record<string, string>,
+    q: Record<string, unknown>,
+    body: unknown,
+    init: RequestInit,
+  ): Promise<Response> => {
+    switch (name) {
+      case 'getSession': {
+        const info: SessionInfo = {
+          sessionId: 'ses_current' as SessionInfo['sessionId'],
+          deviceName: 'This Mac',
+          kind: 'desktop',
+          csrfToken: CSRF,
+          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+          serverVersion: '0.1.0-fake',
+          apiVersion: 'v1',
+          mode: 'desktop-host',
+          demo: false,
+        };
+        return json(200, info);
+      }
+      case 'logout':
+        db.signedOut = true;
+        return json(204, undefined);
+      case 'listDevices':
+        return json(200, { items: db.sessions });
+      case 'revokeDevice': {
+        const target = db.sessions.find((s) => s.id === p.sessionId);
+        db.sessions = db.sessions.filter((s) => s.id !== p.sessionId);
+        if (target?.current) {
+          db.signedOut = true;
+          emit({ type: 'session_ended' });
+        }
+        return json(204, undefined);
+      }
+      case 'getStatus':
+        return json(200, {
+          serverVersion: '0.1.0-fake',
+          apiVersion: 'v1',
+          mode: 'desktop-host',
+          demo: false,
+          startedAt: new Date(Date.now() - 3_600_000).toISOString(),
+          storage: { encrypted: true, cipher: 'sqlcipher (AES-256)', schemaVersion: 1 },
+          accounts: db.accounts.map((a) => ({
+            accountId: a.id,
+            phase: a.sync.phase,
+            pendingMutations: 0,
+          })),
+          outboxPending: [...db.outbox.values()].filter(
+            (o) => o.status === 'undo_window' || o.status === 'scheduled',
+          ).length,
+        });
+      case 'getPreferences':
+        return json(200, db.prefs);
+      case 'updatePreferences':
+        db.prefs = { ...db.prefs, ...(body as Partial<Preferences>) };
+        return json(200, db.prefs);
+      case 'getProviderCatalog': {
+        const catalog: ProviderCatalog = {
+          presets: [
+            {
+              id: 'example-mail',
+              name: 'Example Mail',
+              provider: 'imap-smtp',
+              status: 'fixture-tested',
+              domains: ['example.com', 'example.net'],
+              imap: { host: 'imap.example.com', port: 993, security: 'tls' },
+              smtp: { host: 'smtp.example.com', port: 465, security: 'tls' },
+              authMethods: ['app-password'],
+              helpUrl: 'https://help.example.com/app-passwords',
+              notes: [
+                'Requires an app-specific password; your normal password will be rejected.',
+                'Two-step verification must be on to create one.',
+              ],
+            },
+            {
+              id: 'quill-mail',
+              name: 'Quill Mail',
+              provider: 'imap-smtp',
+              status: 'implemented',
+              domains: ['quill.example.org'],
+              imap: { host: 'mail.quill.example.org', port: 993, security: 'tls' },
+              smtp: { host: 'mail.quill.example.org', port: 587, security: 'starttls' },
+              authMethods: ['password', 'app-password'],
+              helpUrl: null,
+              notes: [
+                'Implemented against the protocol specification; not yet tested against the live service.',
+              ],
+            },
+            {
+              id: 'oauth-sample',
+              name: 'Sample OAuth provider',
+              provider: 'gmail',
+              status: 'planned',
+              domains: ['oauth.example.org'],
+              imap: null,
+              smtp: null,
+              authMethods: ['oauth2'],
+              helpUrl: null,
+              notes: ['Sign-in through the provider is planned and not available yet.'],
+            },
+          ],
+        };
+        return json(200, catalog);
+      }
+      case 'listAccounts':
+        return json(200, { items: db.accounts });
+      case 'testAccount': {
+        const s = body as { auth: { password: string }; imap: { host: string } };
+        const tls = {
+          protocol: 'TLSv1.3',
+          cipher: 'TLS_AES_256_GCM_SHA384',
+          keyExchangeGroup: 'X25519MLKEM768',
+          postQuantum: true,
+        };
+        const badHost = s.imap.host.endsWith('.invalid');
+        const badPass = s.auth.password === 'wrong';
+        const steps = [
+          {
+            name: 'resolve',
+            ok: !badHost,
+            errorCategory: badHost ? 'permanent' : null,
+            message: badHost ? 'The host name could not be resolved.' : null,
+            tls: null,
+          },
+          ...(badHost
+            ? []
+            : [
+                { name: 'imap_connect', ok: true, errorCategory: null, message: null, tls },
+                {
+                  name: 'imap_auth',
+                  ok: !badPass,
+                  errorCategory: badPass ? 'auth' : null,
+                  message: badPass ? 'The server rejected the username or app password.' : null,
+                  tls: null,
+                },
+                ...(badPass
+                  ? []
+                  : [
+                      {
+                        name: 'imap_capabilities',
+                        ok: true,
+                        errorCategory: null,
+                        message: null,
+                        tls: null,
+                      },
+                      { name: 'smtp_connect', ok: true, errorCategory: null, message: null, tls },
+                      {
+                        name: 'smtp_auth',
+                        ok: true,
+                        errorCategory: null,
+                        message: null,
+                        tls: null,
+                      },
+                    ]),
+              ]),
+        ];
+        await new Promise((r) => setTimeout(r, 400));
+        return json(200, {
+          ok: steps.every((x) => x.ok),
+          steps,
+          capabilities: steps.every((x) => x.ok) ? seedAccounts(Date.now())[0]?.capabilities : null,
+        });
+      }
+      case 'createAccount': {
+        const req = body as { provider: string; displayName?: string; emailAddress?: string };
+        const template = seedAccounts(Date.now())[req.provider === 'mock' ? 0 : 0] as Account;
+        const n = db.accounts.length;
+        const id = `acc_new${Date.now().toString(36)}` as AccountId;
+        const account: Account = {
+          ...template,
+          id,
+          provider: req.provider === 'mock' ? 'mock' : 'imap-smtp',
+          displayName: req.displayName ?? (req.provider === 'mock' ? 'Demo' : 'New account'),
+          emailAddress: req.emailAddress ?? 'demo@example.com',
+          colorIndex: (n * 3 + 2) % 8,
+          identities: template.identities.map((i) => ({
+            ...i,
+            accountId: id,
+            address: req.emailAddress ?? 'demo@example.com',
+          })),
+          sync: { ...template.sync, phase: 'initial', progress: { done: 0, total: 120 } },
+        };
+        if (req.provider === 'mock' && db.accounts.length === 0) {
+          const seeded = new FakeDb(() => Date.now(), 'default', db.prefs);
+          db.accounts = seeded.accounts;
+          db.mailboxes = seeded.mailboxes;
+          db.convs = seeded.convs;
+          changed('accounts');
+          changed('conversations');
+          changed('mailboxes');
+          return json(200, db.accounts[0]);
+        }
+        db.accounts.push(account);
+        changed('accounts');
+        return json(200, account);
+      }
+      case 'updateAccount': {
+        const a = db.account(p.accountId ?? '');
+        Object.assign(a, body);
+        return json(200, a);
+      }
+      case 'deleteAccount': {
+        const id = p.accountId ?? '';
+        db.account(id);
+        db.accounts = db.accounts.filter((a) => a.id !== id);
+        db.mailboxes = db.mailboxes.filter((m) => m.accountId !== id);
+        db.convs = db.convs.filter((c) => c.accountId !== id);
+        changed('accounts');
+        changed('conversations');
+        return json(204, undefined);
+      }
+      case 'syncAccount': {
+        const a = db.account(p.accountId ?? '');
+        a.sync = { ...a.sync, phase: 'incremental', lastAttemptAt: new Date().toISOString() };
+        emit({ type: 'sync', accountId: a.id, sync: a.sync });
+        setTimeout(() => {
+          a.sync = {
+            ...a.sync,
+            phase: 'idle',
+            lastSuccessAt: new Date().toISOString(),
+            errorCategory: null,
+            errorMessage: null,
+            nextRetryAt: null,
+          };
+          emit({ type: 'sync', accountId: a.id, sync: a.sync });
+        }, 1200);
+        return json(204, undefined);
+      }
+      case 'listMailboxes':
+        return json(200, { items: db.mailboxList(q.accountId as string | undefined) });
+      case 'listConversations':
+        return json(200, db.list(q as Parameters<FakeDb['list']>[0]));
+      case 'getViewCounts':
+        return json(200, db.counts());
+      case 'getConversation':
+        return json(200, db.detail(p.conversationId ?? ''));
+      case 'getMessageBody':
+        return json(200, db.body(p.messageId as never, q.remoteImages === true));
+      case 'getMessageHeaders':
+        return json(200, { messageId: p.messageId, headers: db.rawHeaders(p.messageId as never) });
+      case 'getAttachment': {
+        const { c } = db.findMessage(p.messageId ?? '');
+        const att = db
+          .detail(c.id)
+          .messages.flatMap((m) => m.attachments)
+          .find((a) => a.id === p.attachmentId);
+        if (!att) throw new HttpError(404, 'not_found', 'Attachment not found.');
+        return new Response(
+          new Blob([`Fabricated attachment ${att.filename}\n`], { type: 'text/plain' }),
+          {
+            status: 200,
+            headers: {
+              'content-type': att.mimeType,
+              'content-disposition': `attachment; filename="${encodeURIComponent(att.filename)}"`,
+              'x-content-type-options': 'nosniff',
+            },
+          },
+        );
+      }
+      case 'search':
+        return json(
+          200,
+          db.search(
+            String(q.q),
+            q.accountId as string | undefined,
+            q.cursor as string | undefined,
+            Number(q.limit),
+          ),
+        );
+      case 'performAction': {
+        const result = db.perform(body as never);
+        changed('conversations');
+        changed('mailboxes');
+        return json(200, result);
+      }
+      case 'undoAction': {
+        const result = db.undoOp(p.operationId ?? '');
+        changed('conversations');
+        return json(200, result);
+      }
+      case 'listDrafts':
+        return json(200, { items: [...db.drafts.values()] });
+      case 'createDraft':
+        return json(200, db.createDraft(body as never));
+      case 'getDraft':
+        return json(200, db.draft(p.draftId ?? ''));
+      case 'updateDraft': {
+        const b = body as { expectedRevision: number; content: never };
+        return json(200, db.updateDraft(p.draftId ?? '', b.expectedRevision, b.content));
+      }
+      case 'deleteDraft':
+        db.draft(p.draftId ?? '');
+        db.drafts.delete(p.draftId ?? '');
+        return json(204, undefined);
+      case 'addDraftAttachment': {
+        const headers = new Headers(init.headers);
+        const blob = init.body instanceof Blob ? init.body : new Blob([]);
+        return json(
+          200,
+          db.addAttachment(
+            p.draftId ?? '',
+            decodeURIComponent(headers.get('x-filename') ?? 'file'),
+            headers.get('content-type') ?? 'application/octet-stream',
+            blob.size,
+          ),
+        );
+      }
+      case 'removeDraftAttachment':
+        return json(200, db.removeAttachment(p.draftId ?? '', p.attachmentId ?? ''));
+      case 'sendDraft': {
+        const b = body as { expectedRevision: number; sendAt?: string | null };
+        const item = db.send(p.draftId ?? '', b.expectedRevision, b.sendAt ?? null);
+        emit({ type: 'outbox', item });
+        return json(200, item);
+      }
+      case 'listOutbox':
+        return json(200, { items: [...db.outbox.values()] });
+      case 'cancelOutboxItem': {
+        const item = db.cancel(p.outboxId ?? '');
+        emit({ type: 'outbox', item });
+        changed('drafts');
+        return json(200, item);
+      }
+      case 'desktopExchange':
+      case 'events':
+        return apiError(404, 'not_found', 'Not available in the fake API.');
+    }
+  };
+
+  const fetchImpl = async (input: string, init: RequestInit): Promise<Response> => {
+    const url = new URL(input, window.location.origin);
+    const method = (init.method ?? 'GET').toUpperCase();
+    const match = compiled.find((c) => c.def.method === method && c.re.test(url.pathname));
+    const [lo, hi] = latency;
+    await new Promise((r) => setTimeout(r, lo + Math.random() * (hi - lo)));
+    if (!match) return apiError(404, 'not_found', 'No such route.');
+    const { name, def } = match;
+    const headers = new Headers(init.headers);
+
+    let body: unknown;
+    if (typeof init.body === 'string') {
+      try {
+        body = JSON.parse(init.body);
+      } catch {
+        return apiError(400, 'validation_failed', 'Body is not JSON.');
+      }
+    }
+    calls.push({ route: name, method, body });
+
+    if (db.signedOut && def.auth === 'session')
+      return apiError(401, 'unauthenticated', 'Sign in again.');
+    if (method !== 'GET' && headers.get(CSRF_HEADER) !== CSRF)
+      return apiError(403, 'csrf_failed', 'Missing or invalid CSRF token.');
+
+    const failure = failures.get(name);
+    if (failure && failure.times > 0) {
+      failure.times -= 1;
+      if (failure.mode === 'http')
+        return apiError(503, 'unavailable', 'The server is temporarily unavailable.');
+    }
+
+    const groups = (url.pathname.match(match.re)?.groups ?? {}) as Record<string, string>;
+    if (def.params) {
+      const r = def.params.safeParse(groups);
+      if (!r.success) return apiError(400, 'validation_failed', 'Invalid path parameters.');
+    }
+    let query: Record<string, unknown> = {};
+    if (def.query) {
+      const r = def.query.safeParse(Object.fromEntries(url.searchParams));
+      if (!r.success) {
+        return apiError(
+          400,
+          'validation_failed',
+          'Invalid query.',
+          r.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+        );
+      }
+      query = r.data as Record<string, unknown>;
+    }
+    if (def.body) {
+      const r = def.body.safeParse(body);
+      if (!r.success) {
+        return apiError(
+          400,
+          'validation_failed',
+          'Invalid request body.',
+          r.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+        );
+      }
+      body = r.data;
+    }
+    try {
+      if (failure?.mode === 'result' && name === 'performAction') {
+        const b = body as { operationId: string; conversationIds: string[] };
+        return json(200, {
+          operationId: b.operationId,
+          status: 'failed',
+          affectedConversationIds: [],
+          undoable: false,
+          failures: b.conversationIds.map((id) => ({
+            id,
+            category: 'transient',
+            message: 'The provider did not respond.',
+          })),
+        });
+      }
+      return await handle(name, groups, query, body, init);
+    } catch (e) {
+      if (e instanceof HttpError) return apiError(e.status, e.code, e.message);
+      return apiError(500, 'internal', 'Fake server error.');
+    }
+  };
+
+  const openEvents = (): EventStreamLike => {
+    const s = new FakeEventStream();
+    setTimeout(() => {
+      if (s.closed) return;
+      if (eventsDown || db.signedOut) {
+        s.onerror?.(new Event('error'));
+        return;
+      }
+      streams.add(s);
+      s.onopen?.(new Event('open'));
+      s.onmessage?.(
+        new MessageEvent('message', {
+          data: JSON.stringify({ type: 'hello', serverVersion: '0.1.0-fake', apiVersion: 'v1' }),
+        }),
+      );
+    }, 40);
+    return s;
+  };
+
+  setTransport({ fetch: fetchImpl, openEvents });
+
+  const controls: FakeControls = {
+    db,
+    emit,
+    calls,
+    failNext: (route, mode = 'http', times = 1) => failures.set(route, { mode, times }),
+    setEventsDown: (down) => {
+      eventsDown = down;
+      if (down) {
+        for (const s of streams) {
+          streams.delete(s);
+          s.onerror?.(new Event('error'));
+        }
+      }
+    },
+    deliverNewMail: () => {
+      const c = db.convs.find((x) => x.location === 'archive');
+      if (!c) return;
+      c.location = 'inbox';
+      c.unread = true;
+      const last = c.messages[c.messages.length - 1];
+      if (last) last.at = Date.now();
+      db.convs.sort((a, b) => (b.messages.at(-1)?.at ?? 0) - (a.messages.at(-1)?.at ?? 0));
+      emit({ type: 'new_mail', accountId: c.accountId, count: 1 });
+    },
+    touchDraft: (id) => {
+      db.touchDraft(id);
+    },
+    latestDraftId: () => [...db.drafts.keys()].at(-1) ?? null,
+    setLatency: (min, max) => {
+      latency = [min, max];
+    },
+  };
+  window.__FAKE_API__ = controls;
+  return controls;
+}

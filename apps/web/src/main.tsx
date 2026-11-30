@@ -1,0 +1,27 @@
+import '@shm/ui/tokens.css';
+import '@shm/ui/primitives.css';
+import './styles/base.css';
+import './styles/layout.css';
+import './styles/sidebar.css';
+import './styles/list.css';
+import './styles/reader.css';
+import { createRoot } from 'react-dom/client';
+import { App } from './app/App';
+import { applyInitialAppearance } from './app/appearance';
+
+async function start(): Promise<void> {
+  // The fake API is compiled in only when VITE_FAKE_API=1 at build time; this
+  // whole branch, and the src/dev chunk it loads, is dropped from production.
+  if (import.meta.env.VITE_FAKE_API === '1') {
+    const [{ installFakeApi }, { setTransport }] = await Promise.all([
+      import('./dev/fakeServer'),
+      import('./api/transport'),
+    ]);
+    installFakeApi(setTransport);
+  }
+  applyInitialAppearance();
+  const root = document.getElementById('root');
+  if (root) createRoot(root).render(<App />);
+}
+
+void start();

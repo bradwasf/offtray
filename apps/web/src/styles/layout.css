@@ -1,0 +1,145 @@
+/*
+ * Pane layout. Responsive by the app's own width (container queries), not by
+ * user agent. Thresholds match `layoutFor()` in MailApp.tsx:
+ * wide >= 980px: navigation | list | conversation
+ * medium 700-979px: list | conversation, navigation as a drawer
+ * narrow < 700px: one pane at a time
+ */
+
+#root {
+  container: app / inline-size;
+}
+
+.app {
+  display: grid;
+  grid-template-columns: var(--sidebar-w) auto minmax(0, 1fr);
+  height: 100dvh;
+  background: var(--bg);
+}
+.app[data-sidebar='closed'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.app[data-sidebar='closed'] > .sidebar {
+  display: none;
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: var(--list-w) auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Every pane starts with a 48px header strip that doubles as the window drag region in the Mac shell. */
+.pane-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--layout-toolbar);
+  flex: none;
+  padding: 0 10px;
+}
+
+:root[data-shell='macos'] .pane-header {
+  -webkit-app-region: drag;
+}
+:root[data-shell='macos']
+  .pane-header
+  :is(button, input, a, [role='button'], [role='search'], .no-drag) {
+  -webkit-app-region: no-drag;
+}
+/* Traffic lights sit over the top-left of whichever pane is leftmost. */
+:root[data-shell='macos'] .sidebar__header {
+  padding-left: var(--layout-mac-inset);
+}
+:root[data-shell='macos'] .app[data-sidebar='closed'] .list-header__bar,
+:root[data-shell='macos'] .app[data-layout='narrow'][data-reader='open'] .reader-toolbar {
+  padding-left: var(--layout-mac-inset);
+}
+
+.pane-separator {
+  position: relative;
+  z-index: 5;
+  width: 1px;
+  background: var(--border);
+  cursor: col-resize;
+  touch-action: none;
+}
+.pane-separator::before {
+  content: '';
+  position: absolute;
+  inset: 0 -4px;
+}
+.pane-separator:hover,
+.pane-separator:focus-visible,
+:root[data-resizing] .pane-separator {
+  background: var(--accent);
+  outline: none;
+}
+:root[data-resizing] {
+  cursor: col-resize;
+  user-select: none;
+}
+:root[data-resizing] iframe {
+  pointer-events: none;
+}
+
+.list-pane,
+.reader-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.drawer-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  background: var(--scrim);
+  animation: fade-in var(--motion-base) var(--motion-ease);
+}
+
+/* ---------------------------------------------------------------- medium */
+
+@container app (max-width: 979px) {
+  .app,
+  .app[data-sidebar='closed'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app > .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 40;
+    width: min(280px, 86vw);
+    box-shadow: var(--shadow-popover);
+    animation: drawer-in var(--motion-slow) var(--motion-ease);
+  }
+  .app[data-sidebar='closed'] > .sidebar {
+    display: none;
+  }
+  .workspace {
+    grid-template-columns: min(var(--list-w), 46%) auto minmax(0, 1fr);
+  }
+}
+
+/* ---------------------------------------------------------------- narrow */
+
+@container app (max-width: 699px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app[data-reader='open'] .list-pane {
+    display: none;
+  }
+  .app[data-reader='closed'] .reader-pane {
+    display: none;
+  }
+}
+
+@keyframes drawer-in {
+  from {
+    transform: translateX(-12px);
+    opacity: 0;
+  }
+}

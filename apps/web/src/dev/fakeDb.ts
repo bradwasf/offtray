@@ -1,0 +1,917 @@
+/* In-memory state and behaviour behind the fake API. Dev/test only. */
+import {
+  type Account,
+  type AccountId,
+  type ActionRequest,
+  type ActionResult,
+  type AttachmentMeta,
+  type ConversationDetail,
+  type ConversationId,
+  type ConversationSummary,
+  DEFAULT_PREFERENCES,
+  type DeviceSession,
+  type Draft,
+  type DraftContent,
+  type CreateDraftRequest,
+  type EmailAddress,
+  type Mailbox,
+  type MailboxId,
+  type MailboxRole,
+  type MessageBody,
+  type MessageId,
+  type MessageSummary,
+  type OutboxItem,
+  type OutboxId,
+  type Preferences,
+  type SearchPage,
+  type ServerEvent,
+  type ViewCounts,
+  type ViewId,
+} from '@shm/contracts';
+import {
+  type Location,
+  messageIdOf,
+  ME,
+  type SeedConversation,
+  seedAccounts,
+  seedConversations,
+  seedMailboxes,
+} from './dataset';
+import { HOSTILE_DOCUMENTS, HOSTILE_FRAGMENTS, HOSTILE_SUBJECT } from './hostile';
+
+export type Scenario = 'default' | 'empty' | 'hostile' | 'large';
+
+const esc = (s: string) =>
+  s.replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c,
+  );
+const iso = (ms: number) => new Date(ms).toISOString();
+const acctKey = (id: string) => id.replace(/^acc_/, '');
+const DAY = 86_400_000;
+
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export class FakeDb {
+  accounts: Account[] = [];
+  mailboxes: Mailbox[] = [];
+  convs: SeedConversation[] = [];
+  drafts = new Map<string, Draft>();
+  /** Drafts hidden while their message sits in the outbox. */
+  sendingDrafts = new Map<string, Draft>();
+  outbox = new Map<string, OutboxItem>();
+  prefs: Preferences;
+  sessions: DeviceSession[];
+  ops = new Map<string, ActionResult>();
+  undo = new Map<string, SeedConversation[]>();
+  signedOut = false;
+  scheduledAt = new Map<string, number>();
+  private seq = 0;
+  emit: (ev: ServerEvent) => void = () => undefined;
+
+  constructor(
+    readonly now: () => number,
+    readonly scenario: Scenario,
+    prefs: Partial<Preferences>,
+  ) {
+    const t = now();
+    this.prefs = {
+      ...DEFAULT_PREFERENCES,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      theme: 'dark',
+      ...prefs,
+    };
+    this.sessions = [
+      {
+        id: 'ses_current' as DeviceSession['id'],
+        deviceName: 'This Mac',
+        kind: 'desktop',
+        createdAt: iso(t - 30 * DAY),
+        lastSeenAt: iso(t),
+        expiresAt: iso(t + 30 * DAY),
+        current: true,
+      },
+      {
+        id: 'ses_tablet' as DeviceSession['id'],
+        deviceName: 'Tablet (browser)',
+        kind: 'browser',
+        createdAt: iso(t - 12 * DAY),
+        lastSeenAt: iso(t - 2 * DAY),
+        expiresAt: iso(t + 18 * DAY),
+        current: false,
+      },
+    ];
+    if (scenario === 'empty') return;
+    this.accounts = seedAccounts(t);
+    this.mailboxes = seedMailboxes();
+    if (scenario === 'hostile') {
+      this.convs = [...HOSTILE_FRAGMENTS, ...HOSTILE_DOCUMENTS].map((v, i) => ({
+        id: `cnv_hostile_${v.key}` as ConversationId,
+        accountId: 'acc_personal' as AccountId,
+        subject: i === 0 ? HOSTILE_SUBJECT : v.subject,
+        location: 'inbox',
+        labels: [],
+        unread: true,
+        starred: false,
+        pinned: false,
+        priority: 'normal',
+        snoozedUntil: null,
+        pending: false,
+        failed: false,
+        bodyKind: 'conversation',
+        blockedImages: 0,
+        rawHtml: v.html,
+        messages: [
+          {
+            from: {
+              name: '<b onmouseover="alert(1)">Mallory</b>',
+              address: 'mallory@sentinel.test',
+            },
+            to: [ME],
+            cc: [],
+            at: t - (i + 1) * 60_000,
+            text: '<img src=x onerror=alert(1)> snippet with markup',
+            attachments: [],
+          },
+        ],
+      }));
+    } else {
+      this.convs = seedConversations(t, { large: scenario === 'large' });
+    }
+    this.sort();
+  }
+
+  private sort(): void {
+    this.convs.sort((a, b) => this.lastAt(b) - this.lastAt(a));
+  }
+
+  private lastAt(c: SeedConversation): number {
+    return c.messages[c.messages.length - 1]?.at ?? 0;
+  }
+
+  account(id: string): Account {
+    const a = this.accounts.find((x) => x.id === id);
+    if (!a) throw new HttpError(404, 'not_found', 'Account not found.');
+    return a;
+  }
+
+  conv(id: string): SeedConversation {
+    const c = this.convs.find((x) => x.id === id);
+    if (!c) throw new HttpError(404, 'not_found', 'Conversation not found.');
+    return c;
+  }
+
+  nextId(prefix: string): string {
+    this.seq += 1;
+    return `${prefix}_${this.now().toString(36)}${this.seq}`;
+  }
+
+  /* --------------------------------------------------------- projections */
+
+  locationMailbox(accountId: string, loc: Location): MailboxId | null {
+    const key = acctKey(accountId);
+    const role: MailboxRole = loc === 'archive' ? 'archive' : loc;
+    const mb =
+      this.mailboxes.find((m) => m.accountId === accountId && m.role === role) ??
+      (loc === 'archive'
+        ? this.mailboxes.find((m) => m.accountId === accountId && m.role === 'all')
+        : undefined);
+    return mb?.id ?? (loc === 'archive' ? null : (`mb_${key}_${loc}` as MailboxId));
+  }
+
+  summary(c: SeedConversation): ConversationSummary {
+    const seen = new Set<string>();
+    const participants: EmailAddress[] = [];
+    for (const m of c.messages) {
+      if (seen.has(m.from.address)) {
+        const i = participants.findIndex((p) => p.address === m.from.address);
+        participants.push(...participants.splice(i, 1));
+        continue;
+      }
+      seen.add(m.from.address);
+      participants.push(m.from);
+    }
+    const last = c.messages[c.messages.length - 1];
+    const locMb = this.locationMailbox(c.accountId, c.location);
+    const roles: MailboxRole[] = [c.location === 'archive' ? 'archive' : c.location];
+    if (c.starred) roles.push('starred');
+    return {
+      id: c.id,
+      accountId: c.accountId,
+      subject: c.subject,
+      snippet: (last?.text ?? '').slice(0, 180),
+      participants,
+      lastMessageAt: iso(last?.at ?? 0),
+      messageCount: c.messages.length,
+      unreadCount: c.unread ? Math.min(2, c.messages.length) : 0,
+      draftCount: c.location === 'drafts' ? 1 : 0,
+      hasAttachments: c.messages.some((m) => m.attachments.length > 0),
+      starred: c.starred,
+      pinned: c.pinned,
+      priority: c.priority,
+      snoozedUntil: c.snoozedUntil ? iso(c.snoozedUntil) : null,
+      roles,
+      mailboxIds: [...(locMb ? [locMb] : []), ...c.labels],
+      pending: c.pending,
+      failed: c.failed,
+    };
+  }
+
+  inView(c: SeedConversation, view: ViewId): boolean {
+    const snoozed = c.snoozedUntil !== null && c.snoozedUntil > this.now();
+    const live = c.location !== 'junk' && c.location !== 'trash';
+    switch (view) {
+      case 'inbox':
+        return c.location === 'inbox' && !snoozed;
+      case 'unread':
+        return c.unread && live && !snoozed && c.location !== 'sent';
+      case 'priority':
+        return c.priority === 'high' && c.location === 'inbox' && !snoozed;
+      case 'pinned':
+        return c.pinned && live;
+      case 'snoozed':
+        return snoozed;
+      case 'done':
+        return c.location === 'archive';
+      case 'drafts':
+        return c.location === 'drafts';
+      case 'scheduled':
+        return this.scheduledAt.has(c.id);
+      case 'sent':
+        return c.location === 'sent';
+      case 'junk':
+        return c.location === 'junk';
+      case 'trash':
+        return c.location === 'trash';
+      case 'all':
+        return live;
+    }
+  }
+
+  list(q: {
+    view?: ViewId;
+    mailboxId?: string;
+    accountId?: string;
+    unread?: boolean;
+    starred?: boolean;
+    hasAttachment?: boolean;
+    cursor?: string;
+    limit: number;
+  }): { items: ConversationSummary[]; nextCursor: string | null } {
+    const rows = this.convs.filter((c) => {
+      if (q.accountId && c.accountId !== q.accountId) return false;
+      if (q.mailboxId) {
+        if (!this.summary(c).mailboxIds.includes(q.mailboxId as MailboxId)) return false;
+      } else if (!this.inView(c, q.view ?? 'inbox')) return false;
+      if (q.unread && !c.unread) return false;
+      if (q.starred && !c.starred) return false;
+      if (q.hasAttachment && !c.messages.some((m) => m.attachments.length)) return false;
+      return true;
+    });
+    return this.page(rows, q.cursor, q.limit);
+  }
+
+  private page(rows: SeedConversation[], cursor: string | undefined, limit: number) {
+    const offset = cursor ? Number.parseInt(cursor.slice(1), 10) || 0 : 0;
+    const slice = rows.slice(offset, offset + limit);
+    return {
+      items: slice.map((c) => this.summary(c)),
+      nextCursor: offset + limit < rows.length ? `o${offset + limit}` : null,
+    };
+  }
+
+  counts(): ViewCounts {
+    const views: ViewId[] = [
+      'inbox',
+      'unread',
+      'priority',
+      'pinned',
+      'snoozed',
+      'done',
+      'drafts',
+      'scheduled',
+      'sent',
+      'junk',
+      'trash',
+      'all',
+    ];
+    const unified: Partial<Record<ViewId, number>> = {};
+    for (const v of views) {
+      // The contract defines these as unread counts.
+      unified[v] = this.convs.filter((c) => c.unread && this.inView(c, v)).length;
+    }
+    const accounts: Record<string, number> = {};
+    for (const a of this.accounts) {
+      accounts[a.id] = this.convs.filter(
+        (c) => c.accountId === a.id && c.unread && this.inView(c, 'inbox'),
+      ).length;
+    }
+    return { unified, accounts };
+  }
+
+  mailboxList(accountId?: string): Mailbox[] {
+    return this.mailboxes
+      .filter((m) => !accountId || m.accountId === accountId)
+      .map((m) => {
+        const inBox = this.convs.filter((c) => this.summary(c).mailboxIds.includes(m.id));
+        return {
+          ...m,
+          totalCount: inBox.length,
+          unreadCount: inBox.filter((c) => c.unread).length,
+        };
+      });
+  }
+
+  /* ------------------------------------------------------------- reading */
+
+  messages(c: SeedConversation): MessageSummary[] {
+    const locMb = this.locationMailbox(c.accountId, c.location);
+    return c.messages.map((m, i) => {
+      const id = messageIdOf(c.id, i);
+      const attachments: AttachmentMeta[] = m.attachments.map((a, k) => ({
+        id: `att_${c.id}_${i}_${k}` as AttachmentMeta['id'],
+        messageId: id,
+        filename: a.filename,
+        mimeType: a.mimeType,
+        sizeBytes: a.sizeBytes,
+        inline: false,
+        preview: a.mimeType.startsWith('image/')
+          ? 'image'
+          : a.mimeType === 'application/pdf'
+            ? 'pdf'
+            : 'none',
+      }));
+      return {
+        id,
+        accountId: c.accountId,
+        conversationId: c.id,
+        from: m.from,
+        to: m.to,
+        cc: m.cc,
+        bcc: [],
+        replyTo: [],
+        deliveredTo: m.to[0]?.address ?? null,
+        subject: i === 0 ? c.subject : `Re: ${c.subject}`,
+        snippet: m.text.slice(0, 180),
+        sentAt: iso(m.at - 4000),
+        receivedAt: iso(m.at),
+        unread: c.unread && i >= c.messages.length - 2,
+        starred: c.starred && i === c.messages.length - 1,
+        answered: false,
+        isDraft: c.location === 'drafts',
+        hasAttachments: attachments.length > 0,
+        sizeBytes: 4200 + m.text.length * 2 + m.attachments.reduce((n, a) => n + a.sizeBytes, 0),
+        mailboxIds: [...(locMb ? [locMb] : []), ...c.labels],
+        attachments,
+        bodyState: 'ready',
+      };
+    });
+  }
+
+  detail(id: string): ConversationDetail {
+    const c = this.conv(id);
+    return { conversation: this.summary(c), messages: this.messages(c) };
+  }
+
+  findMessage(messageId: string): { c: SeedConversation; index: number } {
+    const m = /^(.*)_m(\d+)$/.exec(messageId);
+    if (!m) throw new HttpError(404, 'not_found', 'Message not found.');
+    const c = this.conv(m[1] ?? '');
+    const index = Number(m[2]);
+    if (!c.messages[index]) throw new HttpError(404, 'not_found', 'Message not found.');
+    return { c, index };
+  }
+
+  body(messageId: MessageId, remoteImages: boolean): MessageBody {
+    const { c, index } = this.findMessage(messageId);
+    const msg = c.messages[index];
+    if (!msg) throw new HttpError(404, 'not_found', 'Message not found.');
+    const base = { messageId, truncated: false, remoteImagesLoaded: false, blockedRemoteImages: 0 };
+    if (c.rawHtml) return { ...base, html: c.rawHtml, text: null };
+    const first = msg.from.name?.split(' ')[0] ?? msg.from.address;
+    const quoteText = msg.quote ? `On an earlier date, someone wrote:\n${msg.quote}` : null;
+    switch (c.bodyKind) {
+      case 'plain':
+        return {
+          ...base,
+          html: null,
+          text: `${msg.text}\n\nhttps://photos.example.com/albums/ridge-walk\n\n${first}${quoteText ? `\n\n> ${quoteText.replace(/\n/g, '\n> ')}` : ''}`,
+        };
+      case 'newsletter':
+        return {
+          ...base,
+          html: newsletterHtml(c.subject, msg.text, remoteImages),
+          text: msg.text,
+          blockedRemoteImages: remoteImages ? 0 : c.blockedImages,
+          remoteImagesLoaded: remoteImages,
+        };
+      case 'notification':
+        return {
+          ...base,
+          html: notificationHtml(c.subject, msg.text, msg.from.name ?? ''),
+          text: msg.text,
+        };
+      case 'conversation':
+        return {
+          ...base,
+          html: `<p>Hi Alex,</p><p>${esc(msg.text)}</p><p>Details are in the <a href="https://docs.example.com/shared/notes">shared notes</a>.</p><p>Best,<br>${esc(first)}</p>${
+            quoteText
+              ? `<blockquote data-shm-quote="1"><p>${esc(quoteText).replace(/\n/g, '<br>')}</p></blockquote>`
+              : ''
+          }`,
+          text: msg.text,
+        };
+    }
+  }
+
+  rawHeaders(messageId: MessageId): string {
+    const { c, index } = this.findMessage(messageId);
+    const m = c.messages[index];
+    if (!m) throw new HttpError(404, 'not_found', 'Message not found.');
+    const fmt = (a: EmailAddress) => (a.name ? `"${a.name}" <${a.address}>` : a.address);
+    return [
+      `Return-Path: <${m.from.address}>`,
+      `Received: from mx.example.net (mx.example.net [192.0.2.10]) by mail.example.com with ESMTPS id 4Xyz; ${new Date(m.at).toUTCString()}`,
+      `Authentication-Results: mail.example.com; spf=pass; dkim=pass header.d=${m.from.address.split('@')[1] ?? 'example.com'}; dmarc=pass`,
+      `From: ${fmt(m.from)}`,
+      `To: ${m.to.map(fmt).join(', ')}`,
+      ...(m.cc.length ? [`Cc: ${m.cc.map(fmt).join(', ')}`] : []),
+      `Subject: ${index === 0 ? c.subject : `Re: ${c.subject}`}`,
+      `Date: ${new Date(m.at).toUTCString()}`,
+      `Message-ID: <${c.id}.${index}@example.com>`,
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/alternative; boundary="b1"',
+    ].join('\r\n');
+  }
+
+  /* ------------------------------------------------------------- actions */
+
+  perform(req: ActionRequest): ActionResult {
+    const prior = this.ops.get(req.operationId);
+    if (prior) return prior;
+    const failures: ActionResult['failures'] = [];
+    const affected: ConversationId[] = [];
+    const snapshot: SeedConversation[] = [];
+    for (const id of req.conversationIds) {
+      const c = this.convs.find((x) => x.id === id);
+      if (!c) {
+        failures.push({ id, category: 'not_found', message: 'Conversation not found.' });
+        continue;
+      }
+      const caps = this.account(c.accountId).capabilities;
+      if (req.type === 'done' && !caps.archive) {
+        failures.push({ id, category: 'unsupported', message: 'This account has no archive.' });
+        continue;
+      }
+      snapshot.push(structuredClone(c));
+      this.apply(c, req);
+      affected.push(id);
+    }
+    const result: ActionResult = {
+      operationId: req.operationId,
+      status:
+        failures.length === 0 ? 'applied' : affected.length === 0 ? 'failed' : 'partially_failed',
+      affectedConversationIds: affected,
+      undoable: affected.length > 0 && !['mark_read', 'mark_unread'].includes(req.type),
+      failures,
+    };
+    this.ops.set(req.operationId, result);
+    this.undo.set(req.operationId, snapshot);
+    this.sort();
+    return result;
+  }
+
+  private apply(c: SeedConversation, req: ActionRequest): void {
+    const to = (l: Location) => {
+      c.location = l;
+    };
+    switch (req.type) {
+      case 'done':
+        return to('archive');
+      case 'restore':
+      case 'not_spam':
+        return to('inbox');
+      case 'trash':
+        return to('trash');
+      case 'spam':
+        return to('junk');
+      case 'mark_read':
+        c.unread = false;
+        return;
+      case 'mark_unread':
+        c.unread = true;
+        return;
+      case 'star':
+        c.starred = true;
+        return;
+      case 'unstar':
+        c.starred = false;
+        return;
+      case 'pin':
+        c.pinned = true;
+        return;
+      case 'unpin':
+        c.pinned = false;
+        return;
+      case 'snooze':
+        c.snoozedUntil = req.snoozeUntil ? Date.parse(req.snoozeUntil) : null;
+        return;
+      case 'unsnooze':
+        c.snoozedUntil = null;
+        return;
+      case 'set_priority':
+        c.priority = req.priority ?? c.priority;
+        return;
+      case 'move': {
+        const target = this.mailboxes.find((m) => m.id === req.mailboxId);
+        if (!target) return;
+        const roleLoc: Partial<Record<MailboxRole, Location>> = {
+          inbox: 'inbox',
+          archive: 'archive',
+          all: 'archive',
+          trash: 'trash',
+          junk: 'junk',
+          sent: 'sent',
+          drafts: 'drafts',
+        };
+        const loc = target.role ? roleLoc[target.role] : undefined;
+        if (loc) return to(loc);
+        if (c.location === 'inbox') c.location = 'archive';
+        if (!c.labels.includes(target.id)) c.labels = [...c.labels, target.id];
+        return;
+      }
+      case 'add_label':
+        if (req.mailboxId && !c.labels.includes(req.mailboxId))
+          c.labels = [...c.labels, req.mailboxId];
+        return;
+      case 'remove_label':
+        c.labels = c.labels.filter((l) => l !== req.mailboxId);
+        return;
+    }
+  }
+
+  undoOp(operationId: string): ActionResult {
+    const snap = this.undo.get(operationId);
+    const original = this.ops.get(operationId);
+    if (!snap || !original) throw new HttpError(404, 'not_found', 'Nothing to undo.');
+    for (const s of snap) {
+      const i = this.convs.findIndex((c) => c.id === s.id);
+      if (i >= 0) this.convs[i] = s;
+    }
+    this.undo.delete(operationId);
+    this.sort();
+    return { ...original, status: 'applied', undoable: false, failures: [] };
+  }
+
+  /* -------------------------------------------------------------- drafts */
+
+  createDraft(req: CreateDraftRequest): Draft {
+    const account = this.account(req.accountId);
+    const identity = account.identities.find((i) => i.isDefault) ?? account.identities[0];
+    if (!identity)
+      throw new HttpError(422, 'validation_failed', 'The account has no sending identity.');
+    let to: EmailAddress[] = [];
+    let cc: EmailAddress[] = [];
+    let subject = '';
+    let bodyText = '';
+    let conversationId: ConversationId | null = null;
+    let attachments: Draft['attachments'] = [];
+    if (req.inReplyToMessageId) {
+      const { c, index } = this.findMessage(req.inReplyToMessageId);
+      if (c.accountId !== req.accountId)
+        throw new HttpError(422, 'validation_failed', 'Source message belongs to another account.');
+      const m = c.messages[index];
+      if (m) {
+        conversationId = c.id;
+        const strip = c.subject.replace(/^((re|fwd?|aw|sv):\s*)+/i, '');
+        const quoted = `\n\nOn ${new Date(m.at).toUTCString()}, ${m.from.name ?? m.from.address} wrote:\n> ${m.text.replace(/\n/g, '\n> ')}`;
+        if (req.kind === 'forward') {
+          subject = `Fwd: ${strip}`;
+          bodyText = `\n\n---------- Forwarded message ----------\nFrom: ${m.from.name ?? ''} <${m.from.address}>\nSubject: ${c.subject}\n\n${m.text}`;
+          attachments = m.attachments.map((a, k) => ({
+            id: `att_fwd_${c.id}_${k}` as Draft['attachments'][number]['id'],
+            ...a,
+          }));
+        } else {
+          subject = `Re: ${strip}`;
+          bodyText = quoted;
+          to = [m.from];
+          if (req.kind === 'reply_all') {
+            const mine = new Set(account.identities.map((i) => i.address));
+            cc = [...m.to, ...m.cc].filter(
+              (a) => !mine.has(a.address) && a.address !== m.from.address,
+            );
+          }
+        }
+      }
+    }
+    if (identity.signatureText && req.kind === 'new')
+      bodyText = `\n\n-- \n${identity.signatureText}`;
+    const content: DraftContent = {
+      identityId: identity.id,
+      to,
+      cc,
+      bcc: [],
+      subject,
+      bodyText,
+      bodyHtml: null,
+      ...(req.content ?? {}),
+    };
+    const draft: Draft = {
+      ...content,
+      id: this.nextId('drf') as Draft['id'],
+      accountId: req.accountId,
+      kind: req.kind,
+      inReplyToMessageId: req.inReplyToMessageId ?? null,
+      conversationId,
+      revision: 1,
+      attachments,
+      updatedAt: iso(this.now()),
+      syncState: 'local',
+    };
+    this.drafts.set(draft.id, draft);
+    return draft;
+  }
+
+  draft(id: string): Draft {
+    const d = this.drafts.get(id);
+    if (!d) throw new HttpError(404, 'not_found', 'Draft not found.');
+    return d;
+  }
+
+  updateDraft(id: string, expectedRevision: number, content: DraftContent): Draft {
+    const d = this.draft(id);
+    if (d.revision !== expectedRevision) {
+      throw new HttpError(409, 'conflict', 'This draft was changed elsewhere.');
+    }
+    const next: Draft = {
+      ...d,
+      ...content,
+      revision: d.revision + 1,
+      updatedAt: iso(this.now()),
+      syncState: 'synced',
+    };
+    this.drafts.set(id, next);
+    return next;
+  }
+
+  /** Simulates an edit on another device. */
+  touchDraft(id: string): Draft {
+    const d = this.draft(id);
+    const next: Draft = {
+      ...d,
+      subject: `${d.subject} (edited on Tablet)`,
+      bodyText: `${d.bodyText}\n\nAdded on another device.`,
+      revision: d.revision + 1,
+      updatedAt: iso(this.now()),
+    };
+    this.drafts.set(id, next);
+    return next;
+  }
+
+  addAttachment(id: string, filename: string, mimeType: string, size: number): Draft {
+    const d = this.draft(id);
+    const next: Draft = {
+      ...d,
+      attachments: [
+        ...d.attachments,
+        {
+          id: this.nextId('att') as Draft['attachments'][number]['id'],
+          filename: filename
+            .replace(/[/\\]/g, '_')
+            .replace(/\p{Cc}/gu, '_')
+            .slice(0, 255),
+          mimeType,
+          sizeBytes: size,
+        },
+      ],
+      revision: d.revision + 1,
+      updatedAt: iso(this.now()),
+    };
+    this.drafts.set(id, next);
+    return next;
+  }
+
+  removeAttachment(id: string, attachmentId: string): Draft {
+    const d = this.draft(id);
+    const next: Draft = {
+      ...d,
+      attachments: d.attachments.filter((a) => a.id !== attachmentId),
+      revision: d.revision + 1,
+      updatedAt: iso(this.now()),
+    };
+    this.drafts.set(id, next);
+    return next;
+  }
+
+  send(id: string, expectedRevision: number, sendAt: string | null): OutboxItem {
+    const d = this.draft(id);
+    if (d.revision !== expectedRevision)
+      throw new HttpError(409, 'conflict', 'This draft was changed elsewhere.');
+    if (d.to.length + d.cc.length + d.bcc.length === 0) {
+      throw new HttpError(422, 'validation_failed', 'Add at least one recipient.');
+    }
+    const t = this.now();
+    const due = sendAt ? Date.parse(sendAt) : t + this.prefs.undoSendSeconds * 1000;
+    const item: OutboxItem = {
+      id: this.nextId('out') as OutboxId,
+      accountId: d.accountId,
+      draftId: d.id,
+      status: sendAt ? 'scheduled' : 'undo_window',
+      subject: d.subject,
+      recipientCount: d.to.length + d.cc.length + d.bcc.length,
+      sendAt: iso(due),
+      createdAt: iso(t),
+      updatedAt: iso(t),
+      errorCategory: null,
+      errorMessage: null,
+    };
+    this.outbox.set(item.id, item);
+    this.drafts.delete(d.id);
+    this.sendingDrafts.set(d.id, d);
+    if (!sendAt) {
+      setTimeout(() => this.deliver(item.id), Math.max(0, due - this.now()));
+    }
+    return item;
+  }
+
+  private deliver(outboxId: string): void {
+    const item = this.outbox.get(outboxId);
+    if (!item || item.status !== 'undo_window') return;
+    const draft = item.draftId ? this.sendingDrafts.get(item.draftId) : undefined;
+    const sent: OutboxItem = { ...item, status: 'sent', updatedAt: iso(this.now()) };
+    this.outbox.set(outboxId, sent);
+    if (draft) {
+      const identity = this.account(draft.accountId).identities.find(
+        (i) => i.id === draft.identityId,
+      );
+      const from = { name: identity?.name ?? null, address: identity?.address ?? ME.address };
+      const msg = {
+        from,
+        to: draft.to,
+        cc: draft.cc,
+        at: this.now(),
+        text: draft.bodyText,
+        attachments: draft.attachments,
+      };
+      const existing = draft.conversationId
+        ? this.convs.find((c) => c.id === draft.conversationId)
+        : undefined;
+      if (existing) existing.messages.push(msg);
+      else
+        this.convs.push({
+          id: this.nextId('cnv') as ConversationId,
+          accountId: draft.accountId,
+          subject: draft.subject || '(no subject)',
+          location: 'sent',
+          labels: [],
+          unread: false,
+          starred: false,
+          pinned: false,
+          priority: 'normal',
+          snoozedUntil: null,
+          pending: false,
+          failed: false,
+          bodyKind: 'plain',
+          blockedImages: 0,
+          messages: [msg],
+        });
+      this.sendingDrafts.delete(draft.id);
+      this.sort();
+    }
+    this.emit({ type: 'outbox', item: sent });
+    this.emit({
+      type: 'changed',
+      scope: 'conversations',
+      accountId: item.accountId,
+      conversationIds: null,
+    });
+  }
+
+  cancel(outboxId: string): OutboxItem {
+    const item = this.outbox.get(outboxId);
+    if (!item) throw new HttpError(404, 'not_found', 'Not in the outbox.');
+    if (item.status !== 'undo_window' && item.status !== 'scheduled') {
+      throw new HttpError(409, 'conflict', 'This message has already been handed to the provider.');
+    }
+    const cancelled: OutboxItem = { ...item, status: 'cancelled', updatedAt: iso(this.now()) };
+    this.outbox.set(outboxId, cancelled);
+    const draft = item.draftId ? this.sendingDrafts.get(item.draftId) : undefined;
+    if (draft) {
+      this.drafts.set(draft.id, {
+        ...draft,
+        revision: draft.revision + 1,
+        updatedAt: iso(this.now()),
+      });
+      this.sendingDrafts.delete(draft.id);
+    }
+    return cancelled;
+  }
+
+  /* -------------------------------------------------------------- search */
+
+  search(
+    q: string,
+    accountId: string | undefined,
+    cursor: string | undefined,
+    limit: number,
+  ): SearchPage {
+    const filters: { key: string; value: string }[] = [];
+    const warnings: string[] = [];
+    const words: string[] = [];
+    const re = /(\w+):("[^"]*"|\S+)|("[^"]*"|\S+)/g;
+    const KNOWN = new Set(['from', 'to', 'subject', 'has', 'is', 'in', 'after', 'before']);
+    for (const m of q.matchAll(re)) {
+      if (m[1]) {
+        const key = m[1].toLowerCase();
+        const value = (m[2] ?? '').replace(/^"|"$/g, '');
+        if (KNOWN.has(key)) filters.push({ key, value });
+        else warnings.push(`Ignored unknown filter “${key}:”`);
+      } else if (m[3]) words.push(m[3].replace(/^"|"$/g, '').toLowerCase());
+    }
+    const rows = this.convs.filter((c) => {
+      if (accountId && c.accountId !== accountId) return false;
+      const s = this.summary(c);
+      const hay = [
+        c.subject,
+        ...c.messages.map((m) => `${m.text} ${m.from.name ?? ''} ${m.from.address}`),
+      ]
+        .join(' ')
+        .toLowerCase();
+      for (const f of filters) {
+        const v = f.value.toLowerCase();
+        if (
+          f.key === 'from' &&
+          !c.messages.some((m) =>
+            `${m.from.name ?? ''} ${m.from.address}`.toLowerCase().includes(v),
+          )
+        )
+          return false;
+        if (
+          f.key === 'to' &&
+          !c.messages.some((m) =>
+            m.to.some((a) => `${a.name ?? ''} ${a.address}`.toLowerCase().includes(v)),
+          )
+        )
+          return false;
+        if (f.key === 'subject' && !c.subject.toLowerCase().includes(v)) return false;
+        if (f.key === 'has' && v.startsWith('attach') && !s.hasAttachments) return false;
+        if (f.key === 'is' && v === 'unread' && !c.unread) return false;
+        if (f.key === 'is' && v === 'starred' && !c.starred) return false;
+        if (f.key === 'is' && v === 'pinned' && !c.pinned) return false;
+        if (f.key === 'in' && !this.inView(c, (v === 'archive' ? 'done' : v) as ViewId))
+          return false;
+        if (f.key === 'after' && Date.parse(s.lastMessageAt) < Date.parse(f.value)) return false;
+        if (f.key === 'before' && Date.parse(s.lastMessageAt) >= Date.parse(f.value)) return false;
+      }
+      return words.every((w) => hay.includes(w));
+    });
+    const page = this.page(rows, cursor, limit);
+    return {
+      ...page,
+      interpreted: { text: words.join(' '), filters, warnings },
+      coverage: { complete: false, oldestIndexedAt: iso(this.now() - 400 * DAY) },
+    };
+  }
+}
+
+/* ------------------------------------------------------------- body HTML */
+
+function newsletterHtml(subject: string, text: string, remote: boolean): string {
+  const img = (path: string, h: number) =>
+    remote
+      ? `<img src="https://images.fieldnotes.example.com/${path}" alt="" width="560" height="${h}" style="display:block;width:100%;height:auto;border-radius:6px">`
+      : '';
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f1ea;padding:24px 0"><tr><td align="center">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fffdf8;border:1px solid #e6e0d2;border-radius:8px;font-family:Georgia,serif;color:#2b2a26">
+<tr><td style="padding:28px 32px 8px"><div style="font:600 12px/1 -apple-system,Helvetica,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#8a6d3b">Field Notes Weekly · Issue 142</div>
+<h1 style="font-size:28px;line-height:1.2;margin:14px 0 8px;color:#1d1c1a">${esc(subject.replace(/^Issue \d+: /, ''))}</h1>
+<p style="font-size:16px;line-height:1.6;color:#4a4740">${esc(text)}</p></td></tr>
+<tr><td style="padding:8px 32px">${img('hero.jpg', 280)}</td></tr>
+<tr><td style="padding:8px 32px 0"><h2 style="font-size:19px;margin:16px 0 6px;color:#1d1c1a">The tools that disappear</h2>
+<p style="font-size:16px;line-height:1.6;color:#4a4740">The best tools stop asking for attention. A good pen, a quiet editor, a well-kept list. This week we talked to three readers about the instruments they no longer notice.</p>
+<p><a href="https://fieldnotes.example.com/issues/142/tools" style="display:inline-block;background:#2b2a26;color:#fffdf8;padding:10px 16px;border-radius:4px;text-decoration:none;font:600 14px -apple-system,Helvetica,sans-serif">Read the essay</a></p></td></tr>
+<tr><td style="padding:8px 32px">${img('coast.jpg', 200)}${img('map.jpg', 160)}</td></tr>
+<tr><td style="padding:8px 32px 24px"><h2 style="font-size:19px;margin:16px 0 6px;color:#1d1c1a">A reader’s map of quiet coastal paths</h2>
+<p style="font-size:16px;line-height:1.6;color:#4a4740">Seven routes, none longer than a morning, all chosen for the sound of the water rather than the view.</p>${img('notebook.jpg', 140)}</td></tr>
+<tr><td style="padding:16px 32px 28px;border-top:1px solid #e6e0d2;font:13px/1.5 -apple-system,Helvetica,sans-serif;color:#77726a">You are receiving this because you subscribed at fieldnotes.example.com. <a href="https://fieldnotes.example.com/unsubscribe" style="color:#8a6d3b">Unsubscribe</a></td></tr>
+</table></td></tr></table>`;
+}
+
+function notificationHtml(subject: string, text: string, from: string): string {
+  return `<div style="font-family:-apple-system,Helvetica,Arial,sans-serif;color:#1f2328;background:#ffffff;padding:20px">
+<div style="border:1px solid #d0d7de;border-radius:6px;overflow:hidden;max-width:560px">
+<div style="background:#f6f8fa;border-bottom:1px solid #d0d7de;padding:12px 16px;font-weight:600;font-size:14px">${esc(from)}</div>
+<div style="padding:16px"><p style="margin:0 0 8px;font-size:16px;font-weight:600">${esc(subject)}</p>
+<p style="margin:0 0 16px;font-size:14px;line-height:1.5;color:#424a53">${esc(text)}</p>
+<a href="https://app.example.net/details" style="display:inline-block;padding:6px 12px;border-radius:6px;background:#1f6feb;color:#ffffff;text-decoration:none;font-size:14px">View details</a></div></div>
+<p style="font-size:12px;color:#57606a;margin-top:12px">This is an automated message from a fabricated service.</p></div>`;
+}

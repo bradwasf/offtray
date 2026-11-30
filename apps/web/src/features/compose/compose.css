@@ -1,0 +1,414 @@
+.composer {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  width: min(620px, calc(100vw - 40px));
+  height: min(640px, calc(100dvh - 40px));
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-popover);
+  animation: composer-in var(--motion-slow) var(--motion-ease);
+}
+.composer[data-full] {
+  top: 16px;
+  right: 50%;
+  bottom: 16px;
+  width: min(900px, calc(100vw - 32px));
+  height: auto;
+  transform: translateX(50%);
+  animation: none;
+}
+@container app (max-width: 699px) {
+  .composer,
+  .composer[data-full] {
+    inset: 0;
+    width: auto;
+    height: auto;
+    border-radius: 0;
+    transform: none;
+  }
+}
+
+.composer__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  flex: none;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+.composer__title {
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+}
+.composer__head-actions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.save-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.save-state svg {
+  width: 12px;
+  height: 12px;
+}
+.save-state--error,
+.save-state--conflict {
+  color: var(--warning);
+}
+
+.composer__loading,
+.composer__init-error {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  padding: 24px;
+}
+
+.composer__banner {
+  margin: 10px 12px 0;
+}
+
+.composer__fields {
+  flex: none;
+  padding: 0 16px;
+}
+.compose-field {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 40px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.compose-field__label {
+  flex: none;
+  width: 56px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.compose-field__input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  border: 0;
+  background: transparent;
+  font-size: var(--text-base);
+  outline: none;
+}
+.compose-field__note {
+  flex-basis: 100%;
+  padding-left: 66px;
+  color: var(--warning);
+  font-size: var(--text-xs);
+}
+.compose-field__toggle {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.compose-field__toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.compose-field:focus-within {
+  border-bottom-color: var(--border-control);
+}
+.compose-field__input:focus-visible,
+.chips__input:focus-visible {
+  outline: none;
+}
+
+.from-select {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.from-select select {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 24px 0 0;
+  border: 0;
+  background: transparent;
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+  appearance: none;
+  text-overflow: ellipsis;
+}
+.from-select select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.from-select select option {
+  background: var(--bg-raised);
+  color: var(--text);
+}
+.from-select__chevron {
+  position: absolute;
+  right: 2px;
+  width: 14px;
+  height: 14px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.chips {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.chips__input {
+  flex: 1;
+  min-width: 120px;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  font-size: var(--text-base);
+}
+.rchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 2px 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--bg-hover);
+  font-size: var(--text-sm);
+}
+.rchip.is-invalid {
+  border-color: var(--danger);
+  background: var(--danger-subtle);
+  color: var(--danger);
+}
+.rchip > svg {
+  width: 12px;
+  height: 12px;
+}
+.rchip__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rchip__remove {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+}
+.rchip__remove:hover {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.rchip__remove svg {
+  width: 11px;
+  height: 11px;
+}
+
+.compose-suggest {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 60px;
+  z-index: 5;
+  min-width: 260px;
+  padding: 4px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-popover);
+}
+.compose-suggest__item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+}
+.compose-suggest__item.is-active {
+  background: var(--bg-hover);
+}
+.compose-suggest__addr {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.composer__body {
+  flex: 1;
+  min-height: 120px;
+  padding: 14px 16px;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+  line-height: 1.6;
+  resize: none;
+  outline: none;
+}
+
+.composer__attachments {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  gap: 6px;
+  padding: 0 16px 10px;
+}
+.compose-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  height: 28px;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-sidebar);
+  font-size: var(--text-sm);
+}
+.compose-attachment > svg {
+  width: 13px;
+  height: 13px;
+  color: var(--text-muted);
+}
+.compose-attachment__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.compose-attachment__size {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.compose-attachment__remove {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+}
+.compose-attachment__remove svg {
+  width: 12px;
+  height: 12px;
+}
+.compose-attachment--uploading {
+  color: var(--text-muted);
+}
+
+.composer__error {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin: 0 16px 8px;
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+.composer__error svg {
+  width: 14px;
+  height: 14px;
+}
+
+.composer__foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+}
+.send-group {
+  display: inline-flex;
+}
+.send-group .ui-btn--primary {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  padding-right: 10px;
+}
+.send-group__kbd {
+  min-width: 0;
+  height: 16px;
+  padding: 0 3px;
+  border: 0;
+  background: color-mix(in srgb, var(--on-accent) 14%, transparent);
+  color: inherit;
+  font-size: 10px;
+}
+.send-group__more {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: var(--control-height);
+  border: 0;
+  border-left: 1px solid color-mix(in srgb, var(--on-accent) 25%, transparent);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.send-group__more:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.send-group__more svg {
+  width: 14px;
+  height: 14px;
+}
+
+.schedule-custom {
+  display: grid;
+  gap: 6px;
+  padding: 6px 8px 8px;
+}
+.schedule-custom label {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.composer__drop {
+  position: absolute;
+  inset: 8px;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-raised) 88%, transparent);
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+  pointer-events: none;
+}
+
+@keyframes composer-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}

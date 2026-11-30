@@ -1,0 +1,126 @@
+import { type CSSProperties, lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { ErrorBoundary } from '../../app/ErrorBoundary';
+import { clamp, LAYOUT_DEFAULTS, LIMITS } from '../../lib/layoutPrefs';
+import { layoutStore, setUi, useLayout, useNav, useUi } from '../../state/app';
+import { ConversationList } from '../list/ConversationList';
+import { CommandPalette } from '../overlays/CommandPalette';
+import { Pickers } from '../overlays/Pickers';
+import { ShortcutsOverlay } from '../overlays/ShortcutsOverlay';
+import { Toasts } from '../overlays/Toasts';
+import { Reader } from '../reader/Reader';
+import { Sidebar } from '../sidebar/Sidebar';
+import { Separator } from './Separator';
+
+const Composer = lazy(() => import('../compose/Composer'));
+const Settings = lazy(() => import('../settings/Settings'));
+
+export type LayoutMode = 'wide' | 'medium' | 'narrow';
+
+/** Same thresholds as the container queries in layout.css. */
+export function layoutFor(width: number): LayoutMode {
+  if (width >= 980) return 'wide';
+  if (width >= 700) return 'medium';
+  return 'narrow';
+}
+
+export function MailApp() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [mode, setMode] = useState<LayoutMode>(() => layoutFor(window.innerWidth));
+  const { sidebarWidth, listWidth, sidebarCollapsed } = useLayout((s) => s);
+  const openId = useNav((s) => s.openId);
+  const drawer = useUi((s) => s.drawer);
+  const compose = useUi((s) => s.compose);
+  const settings = useUi((s) => s.settings);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      if (entry) setMode(layoutFor(entry.contentRect.width));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.layout = mode;
+    if (mode === 'wide') setUi({ drawer: false });
+  }, [mode]);
+
+  const sidebarVisible = mode === 'wide' ? !sidebarCollapsed : drawer;
+  const style = {
+    '--sidebar-w': `${sidebarWidth}px`,
+    '--list-w': `${listWidth}px`,
+  } as CSSProperties;
+
+  return (
+    <div
+      ref={ref}
+      className="app"
+      data-layout={mode}
+      data-sidebar={sidebarVisible ? 'open' : 'closed'}
+      data-reader={openId ? 'open' : 'closed'}
+      style={style}
+    >
+      <a className="skip-link" href="#conversation-list">
+        Skip to conversations
+      </a>
+      {mode !== 'wide' && drawer ? (
+        <div className="drawer-scrim" onClick={() => setUi({ drawer: false })} aria-hidden="true" />
+      ) : null}
+      <ErrorBoundary region="sidebar" compact>
+        <Sidebar visible={sidebarVisible} mode={mode} />
+      </ErrorBoundary>
+      {mode === 'wide' && sidebarVisible ? (
+        <Separator
+          label="Resize sidebar"
+          value={sidebarWidth}
+          min={LIMITS.sidebar[0]}
+          max={LIMITS.sidebar[1]}
+          defaultValue={LAYOUT_DEFAULTS.sidebarWidth}
+          onChange={(v) =>
+            layoutStore.set((s) => ({ ...s, sidebarWidth: clamp(v, ...LIMITS.sidebar) }))
+          }
+        />
+      ) : null}
+      <main className="workspace">
+        <ErrorBoundary region="conversation list" compact>
+          <ConversationList mode={mode} />
+        </ErrorBoundary>
+        {mode !== 'narrow' ? (
+          <Separator
+            label="Resize conversation list"
+            value={listWidth}
+            min={LIMITS.list[0]}
+            max={LIMITS.list[1]}
+            defaultValue={LAYOUT_DEFAULTS.listWidth}
+            onChange={(v) =>
+              layoutStore.set((s) => ({ ...s, listWidth: clamp(v, ...LIMITS.list) }))
+            }
+          />
+        ) : null}
+        <ErrorBoundary region="conversation" compact resetKey={openId}>
+          <Reader mode={mode} />
+        </ErrorBoundary>
+      </main>
+      <Toasts />
+      <CommandPalette />
+      <ShortcutsOverlay />
+      <Pickers />
+      {compose ? (
+        <Suspense fallback={null}>
+          <ErrorBoundary region="composer">
+            <Composer key={compose.key} intent={compose} />
+          </ErrorBoundary>
+        </Suspense>
+      ) : null}
+      {settings ? (
+        <Suspense fallback={null}>
+          <ErrorBoundary region="settings">
+            <Settings section={settings} />
+          </ErrorBoundary>
+        </Suspense>
+      ) : null}
+    </div>
+  );
+}
