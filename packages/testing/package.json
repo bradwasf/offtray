@@ -1,0 +1,27 @@
+{
+  "name": "@shm/testing",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./conformance": "./src/conformance/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "demo:dump": "tsx scripts/dump.ts"
+  },
+  "dependencies": {
+    "@shm/contracts": "workspace:*",
+    "nodemailer": "^10.6.1",
+    "postal-mime": "^4.2.1"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  },
+  "peerDependencies": {
+    "vitest": "^5.1.2"
+  }
+}
