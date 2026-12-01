@@ -31,9 +31,9 @@ xcuserdata/
 *.sqlite
 *.sqlite3
 *.log
-logs/
-data/
-backups/
+/logs/
+/data/
+/backups/
 *.backup
 *.pem
 *.key
