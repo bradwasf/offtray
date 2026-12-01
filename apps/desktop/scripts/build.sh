@@ -3,11 +3,9 @@
 #
 #   apps/desktop/scripts/build.sh [--server PATH | --stub] [--out DIR] [--no-smoke]
 #
-#   (default)      builds the real server with the web UI embedded:
-#                    corepack pnpm --filter @offtray/web build
-#                    CARGO_TARGET_DIR=<repo>/target/desktop-server \
-#                      cargo build --release -p offtray-server
-#                  and bundles <repo>/target/desktop-server/release/offtray-server.
+#   (default)      builds the web UI and the real server through the
+#                  repository's scripts/build-release.sh (path-remapped and
+#                  verified) and bundles target/release-dist/release/offtray-server.
 #   --server PATH  bundle this prebuilt real `offtray-server` (arm64 Mach-O).
 #   --stub         bundle the protocol stub (crates/offtray-ipc example)
 #                  instead; the smoke test then runs its `stub` profile.
@@ -27,6 +25,14 @@
 #     passed to notarytool through the environment of this script only and
 #     are never printed.
 #
+# Build paths (security review F-09): the app is built with the same path
+# remapping as scripts/build-release.sh (rustc --remap-path-prefix and C
+# -ffile-prefix-map for the repository, CARGO_HOME, the rustup toolchain and
+# HOME; flags the caller set are kept), and before signing every file of the
+# bundle, plus the setup UI and web UI assets that are embedded compressed, is
+# checked: the build FAILS if the home directory, the user name or the
+# repository's absolute path occurs.
+#
 # Signing is done here, inside out, rather than by `tauri build`, because
 # Tauri signs sidecars with the app's entitlements; the bundled server must
 # carry exactly `app-sandbox` + `inherit` (see README, "App Sandbox").
@@ -36,6 +42,59 @@ set +x
 here="$(cd "$(dirname "$0")/.." && pwd)"
 root="$(cd "$here/../.." && pwd)"
 tauri_dir="$here/src-tauri"
+
+# ------------------------------------------------- build-path remapping
+root_physical="$(cd "$root" && pwd -P)"
+home_logical="${HOME:?HOME is not set}"
+home_physical="$(cd "$home_logical" && pwd -P)"
+cargo_home="${CARGO_HOME:-$home_logical/.cargo}"
+rustup_home="${RUSTUP_HOME:-$home_logical/.rustup}"
+sysroot="$(cd "$tauri_dir" && rustc --print sysroot)"
+user_name="$(id -un)"
+# Most specific first; emitted in reverse because the LAST matching map wins.
+prefixes=(
+  "$root=/offtray"
+  "$root_physical=/offtray"
+  "$sysroot=/rust-toolchain"
+  "$rustup_home=/rustup"
+  "$cargo_home=/cargo"
+  "$home_logical=/home/builder"
+  "$home_physical=/home/builder"
+)
+sep=$'\x1f'
+remap_rustflags="${CARGO_ENCODED_RUSTFLAGS:-}"
+if [ -z "$remap_rustflags" ] && [ -n "${RUSTFLAGS:-}" ]; then
+  # shellcheck disable=SC2086 # RUSTFLAGS is whitespace separated by definition
+  remap_rustflags="$(IFS=' '; set -f; set -- $RUSTFLAGS; IFS="$sep"; echo "$*")"
+fi
+remap_cflags="${CFLAGS:-}"
+for ((i = ${#prefixes[@]} - 1; i >= 0; i--)); do
+  remap_rustflags+="${remap_rustflags:+$sep}--remap-path-prefix=${prefixes[i]}"
+  remap_cflags+=" \"-ffile-prefix-map=${prefixes[i]}\""
+done
+remapped() { # command...: runs it with the remapping flags
+  env -u RUSTFLAGS CC_SHELL_ESCAPED_FLAGS=1 CARGO_ENCODED_RUSTFLAGS="$remap_rustflags" \
+    CFLAGS="${remap_cflags# }" CXXFLAGS="${CXXFLAGS:-} ${remap_cflags# }" "$@"
+}
+# Occurrences of build-machine paths in the given files/directories (all
+# bytes, recursively); prints one line per needle with a count, returns 1 if
+# any count is non-zero.
+needles=("$home_logical" "$root")
+[ "$home_physical" = "$home_logical" ] || needles+=("$home_physical")
+[ "$root_physical" = "$root" ] || needles+=("$root_physical")
+[ "${#user_name}" -lt 5 ] || needles+=("$user_name")
+path_hits() { # label path...
+  local label="$1" total=0 n f
+  shift
+  local list
+  list="$(mktemp)"
+  find "$@" -type f -print0 2>/dev/null | while IFS= read -r -d '' f; do strings -a "$f"; done >"$list"
+  for n in "${needles[@]}"; do
+    total=$((total + $(grep -cF -- "$n" "$list" || true)))
+  done
+  rm -f "$list"
+  echo "$total"
+}
 triple=aarch64-apple-darwin
 server=""
 stub=0
@@ -78,10 +137,8 @@ if [ "$stub" = 1 ]; then
   smoke_profile=stub
 else
   if [ -z "$server" ]; then
-    echo "==> web UI and offtray-server (release, UI embedded)"
-    (cd "$root" && corepack pnpm --filter @offtray/web build)
-    (cd "$root" && CARGO_TARGET_DIR="$root/target/desktop-server" cargo build --release -p offtray-server)
-    server="$root/target/desktop-server/release/offtray-server"
+    echo "==> web UI and offtray-server through scripts/build-release.sh (path-remapped, verified)"
+    server="$("$root/scripts/build-release.sh" | tail -n 1)"
   fi
   "$here/scripts/prepare-sidecar.sh" --server "$server"
   smoke_profile=real
@@ -97,7 +154,7 @@ node -e '
 ' "$name" "$bundle_id" "$version" "$min_macos" > "$gen/identity.json"
 (
   cd "$here"
-  OFFTRAY_BUILD_KIND="$kind" corepack pnpm exec tauri build \
+  OFFTRAY_BUILD_KIND="$kind" remapped corepack pnpm exec tauri build \
     --target "$triple" --bundles app --no-sign --config "$gen/identity.json"
 )
 built="$tauri_dir/target/$triple/release/bundle/macos/$name.app"
@@ -106,6 +163,8 @@ built="$tauri_dir/target/$triple/release/bundle/macos/$name.app"
 # 3. Stage, stamp, sign inside out.
 mkdir -p "$out"
 stage="$out/$artifact"
+before_hits=""
+[ -d "$stage/$name.app" ] && before_hits="$(path_hits before "$stage/$name.app")"
 rm -rf "$stage"
 mkdir -p "$stage"
 ditto "$built" "$stage/$name.app"
@@ -113,6 +172,32 @@ app="$stage/$name.app"
 /usr/libexec/PlistBuddy -c "Set :OfftrayBuildKind $kind" "$app/Contents/Info.plist" 2>/dev/null \
   || /usr/libexec/PlistBuddy -c "Add :OfftrayBuildKind string $kind" "$app/Contents/Info.plist"
 xattr -cr "$app"
+
+# Build-machine paths: every file of the bundle (both Mach-O binaries, the
+# plist, resources) and the UI assets the binaries embed compressed (the
+# setup UI in the app, the web UI in the server).
+echo "==> build-machine paths (home directory, user name, repository path)"
+fail_paths=0
+while IFS= read -r -d '' f; do
+  n="$(path_hits "$f" "$f")"
+  if file -b "$f" | grep -q 'Mach-O'; then
+    printf '    %-60s %s\n' "${f#"$app"/}" "$n"
+  fi
+  [ "$n" = 0 ] || { echo "    FOUND in ${f#"$app"/}" >&2; fail_paths=1; }
+done < <(find "$app" -type f -print0)
+for assets in "$here/ui/dist" "$root/apps/web/dist"; do
+  if [ -d "$assets" ]; then
+    n="$(path_hits "$assets" "$assets")"
+    printf '    %-60s %s\n' "${assets#"$root"/} (embedded assets)" "$n"
+    [ "$n" = 0 ] || fail_paths=1
+  fi
+done
+after_hits="$(path_hits after "$app")"
+echo "    occurrences in the bundle: before ${before_hits:-n/a (no previous artifact)}, after $after_hits"
+if [ "$fail_paths" != 0 ]; then
+  echo "build: FAILED: build-machine paths in the bundle or its embedded assets" >&2
+  exit 1
+fi
 
 sign_args=(--force --options runtime)
 if [ -n "$identity" ]; then

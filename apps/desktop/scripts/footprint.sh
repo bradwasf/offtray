@@ -9,7 +9,8 @@
 #   top -l 4 -s 30 -stats pid,command,cpu,mem,idlew   (MEM = physical footprint)
 #   ps -o pid,rss,time
 # for the app, its server and the WebKit helper processes it started (the
-# WebKit processes that did not exist before the launch). --visible shows
+# WebKit processes that did not exist before the launch and started within
+# 60 s of it). --visible shows
 # the main window (on the inbox) during the hold. The app quits by itself.
 set -euo pipefail
 app=""
@@ -41,7 +42,15 @@ echo "hold started ($(grep SMOKE-HOLD "$tmp/err.log")); idling ${idle}s"
 sleep "$idle"
 server="$(pgrep -P "$pid" -x offtray-server || true)"
 webkit >"$tmp/after"
-helpers="$(comm -13 "$tmp/before" "$tmp/after" | tr '\n' ' ')"
+# New WebKit processes that started within 60 s of the app (others, e.g. a
+# browser test run started meanwhile, are not the app's).
+start_of() { date -j -f '%a %b %d %T %Y' "$(ps -o lstart= -p "$1" | sed 's/  */ /g')" +%s 2>/dev/null || echo 0; }
+app_start="$(start_of "$pid")"
+helpers=""
+for p in $(comm -13 "$tmp/before" "$tmp/after"); do
+  s="$(start_of "$p")"
+  if [ "$s" -ge "$app_start" ] && [ "$s" -le $((app_start + 60)) ]; then helpers+="$p "; fi
+done
 pids="$pid $server $helpers"
 args=()
 for p in $pids; do args+=(-pid "$p"); done

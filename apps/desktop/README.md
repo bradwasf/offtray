@@ -42,7 +42,7 @@ apps/desktop/scripts/test-rust.sh                      # the three desktop crate
 apps/desktop/scripts/build.sh                          # web UI + real server + .app + smoke test (real profile) + .dmg + .sha256
 
 # End-to-end, after build.sh (exact commands used for the results below):
-S=$PWD/target/desktop-server/release/offtray-server
+S=$PWD/target/release-dist/release/offtray-server         # built by build.sh via scripts/build-release.sh
 APP=$PWD/apps/desktop/artifacts/Offtray-0.1.0-arm64-dev/Offtray.app
 apps/desktop/scripts/test-client-mode.sh --server "$S" --app "$APP"   # client mode against a headless real server
 apps/desktop/scripts/smoke-debug.sh --profile stub                     # policy matrix with the stub's test page (debug binary)
@@ -163,7 +163,7 @@ It starts its own local server first (demo data, UI loaded), then:
 | `client.metaCheck` | the setup UI's address parsing and `GET /api/v1/meta` check: `product` offtray, `apiVersion` v1, server version, `headless`, setup `ready` |
 | `client.webviewAtRemoteOrigin` | a new main window at exactly that origin, for that connection |
 | `client.isolatedDataStore` | the local server's session cookie is **not** in the remote connection's store. Both servers are on `127.0.0.1`, where cookies ignore the port, so a shared store would send it |
-| `client.signInScreen` | the web UI shows its sign-in screen with the pairing-code method (**fails today: web UI bug, see "Known issues"**) |
+| `client.signInScreen` | the web UI shows its sign-in screen with the pairing-code method (failed until the web UI fix of `resolveBoot`, see "Known issues"; passes since) |
 | `client.pairingCodeSignIn` | pairing-code sign-in in that webview (through the form when the UI offers it; otherwise what the form does from the page: `POST /auth/enroll`, the session token kept where the UI keeps it (`localStorage` `offtray.session.v1`), a reload), then `ui_ready` from the remote UI |
 | `client.remoteInbox` | the remote UI reaches its inbox (both demo accounts, conversation rows) |
 | `client.bridgeAtRemoteOrigin` | the bridge exists at the remote origin, without a `sessionToken` |
@@ -327,44 +327,52 @@ OAuth consent page needs a contract message that does not exist yet).
 
 `scripts/build.sh [--server PATH | --stub] [--out DIR] [--no-smoke]`:
 
-1. sidecar: by default the **real server**, built first with the web UI
-   embedded (`corepack pnpm --filter @offtray/web build`, then
-   `CARGO_TARGET_DIR=<repo>/target/desktop-server cargo build --release -p
-   offtray-server`); `--server PATH` bundles a prebuilt one; `--stub` bundles
-   the protocol stub instead (its smoke profile then runs). The script sets no
-   `RUSTFLAGS` and no custom profile for the server, so the workspace's
-   release profile (including path trimming) applies;
+1. sidecar: by default the **real server**, built with the web UI embedded
+   through the repository's `scripts/build-release.sh` (path-remapped,
+   verified, `target/release-dist/release/offtray-server`); `--server PATH`
+   bundles a prebuilt one (`make desktop` passes the same binary); `--stub`
+   bundles the protocol stub instead (its smoke profile then runs);
 2. `tauri build --target aarch64-apple-darwin --bundles app --no-sign` with
-   identity from `project.config.json`, setup UI built first;
-3. stamps `OfftrayBuildKind`, signs the server then the app with the hardened
+   identity from `project.config.json`, setup UI built first, with the same
+   build-path remapping as `build-release.sh` (security review F-09):
+   `CARGO_ENCODED_RUSTFLAGS` gains `--remap-path-prefix` for the repository
+   (logical and physical path), the rustup toolchain, `RUSTUP_HOME`,
+   `CARGO_HOME` and `HOME`; `CFLAGS`/`CXXFLAGS` gain `-ffile-prefix-map` for
+   the same (AWS-LC and other C code); flags the caller set are kept;
+3. **build-path check** before signing: every file of the bundle (both
+   Mach-O binaries, the plist, resources) and the assets the binaries embed
+   compressed (`apps/desktop/ui/dist`, `apps/web/dist`) are searched for the
+   home directory, the user name and the repository's absolute path; any
+   occurrence fails the build. The counts before (the previous artifact) and
+   after are printed once;
+4. stamps `OfftrayBuildKind`, signs the server then the app with the hardened
    runtime, `codesign --verify --deep --strict`;
-4. notarizes and staples when credentials are present;
-5. runs the smoke test of the built app (`real` profile with the real
+5. notarizes and staples when credentials are present;
+6. runs the smoke test of the built app (`real` profile with the real
    server) and checks that the sandbox probe left nothing in `/private/var/tmp`;
-6. DMG (`hdiutil`, UDZO, with an Applications link) and a `.sha256`, checked;
-7. prints sizes and checks that a development build is labelled as such
+7. DMG (`hdiutil`, UDZO, with an Applications link) and a `.sha256`, checked;
+8. prints sizes and checks that a development build is labelled as such
    (About panel string in the binary, `OfftrayBuildKind`, `-dev` name).
 
-Exact commands of the last verified build (2026-11-30). `build.sh` without
-arguments runs the first two itself; an earlier run that day used
-`--server` with the prebuilt binary while the server crate was briefly
-mid-edit:
+Artifacts: `artifacts/Offtray-<version>-arm64[-dev]/Offtray.app` (with the
+smoke test's `smoke-test.json` beside it), `artifacts/Offtray-<version>-arm64[-dev].dmg`
+and `.dmg.sha256`.
 
-```sh
-corepack pnpm --filter @offtray/web build
-CARGO_TARGET_DIR="$PWD/target/desktop-server" cargo build --release -p offtray-server
-apps/desktop/scripts/build.sh            # or: --server "$PWD/target/desktop-server/release/offtray-server"
-```
-
-Result: `codesign --verify --deep --strict` valid, entitlements app
-`app-sandbox`, `network.client`, `network.server`,
+Exact command of the last verified build (2026-11-30, after the F-09
+change): `apps/desktop/scripts/build.sh` (it runs `scripts/build-release.sh`,
+which builds the web UI and the server). Result: `build-release: clean` (home
+directory, repository path, user name: 0 each in the server), then for the
+bundle `Contents/MacOS/Offtray 0`, `Contents/MacOS/offtray-server 0`,
+`apps/desktop/ui/dist 0`, `apps/web/dist 0`, "occurrences in the bundle:
+before 2319, after 0" (`strings -a … | grep -c /Users/` on the app binary:
+652 before, 0 after; dependency panic locations now read
+`/cargo/registry/src/…`). `codesign --verify --deep --strict` valid,
+entitlements app `app-sandbox`, `network.client`, `network.server`,
 `files.user-selected.read-write`; server `app-sandbox`, `inherit`; smoke test
-pass (sandboxed, development build); `Offtray-0.1.0-arm64-dev.dmg: OK`.
-Sizes: `Offtray.app` 31 MB (32,313,344 bytes on disk; the bundled server
-19,901,984 bytes), DMG 15 MB (15,364,612 bytes).
-
-Artifacts: `artifacts/Offtray-<version>-arm64[-dev]/Offtray.app`,
-`artifacts/Offtray-<version>-arm64[-dev].dmg` and `.dmg.sha256`.
+pass (46/46, sandboxed, development build); `Offtray-0.1.0-arm64-dev.dmg: OK`;
+About panel "0.1.0 (local development build)". Sizes: `Offtray.app` 31 MB
+(32,296,960 bytes on disk; the bundled server 19,885,568 bytes), DMG 15 MB
+(15,371,174 bytes).
 
 Without `APPLE_SIGNING_IDENTITY` the build is ad hoc signed and stamped
 **local development build** (About panel, Settings, `-dev` names). It runs
@@ -497,52 +505,60 @@ in the same process as the first rather than as a fresh launch.
 
 ## Footprint
 
-Measured 2026-11-30 on the built, sandboxed local development build with the
-**real** server (built at 18:57 that day, before the server's F-02 session
-token change; the app side was final except for smoke-test wording) and demo data (both mock accounts synced), Apple Silicon,
-macOS 27, with `scripts/footprint.sh --app <Offtray.app> [--visible]`: the
-`real` smoke profile runs first (UI loaded on the inbox, a conversation
-opened, a sync of both accounts), then the app idles with `--smoke-hold`;
-after **300 s idle**, `top -l 4 -s 30 -stats pid,command,cpu,mem,idlew`
-(MEM is the physical footprint; IDLEW per 30 s sample) and
-`ps -o rss,time`. WebKit helpers are the WebKit processes that appeared
-after the launch.
+Measured 2026-11-30 on the built, sandboxed local development build (the
+F-09 build above) with the **real** server that requires the session token
+(F-02), demo data with both mock accounts synced, Apple Silicon, macOS 27,
+with `scripts/footprint.sh --app <Offtray.app> [--visible]`: the `real`
+smoke profile runs first (UI loaded on the inbox, a conversation opened, a
+sync of both accounts), then the app idles with `--smoke-hold`; after **300 s
+idle**, `top -l 4 -s 30 -stats pid,command,cpu,mem,idlew` (MEM is the
+physical footprint; IDLEW per 30 s sample, the value of the last samples)
+and `ps -o rss,time`.
 
 Window hidden (smoke mode; WebKit background throttling disabled for the
 checks, so this overstates the page's idle cost):
 
-| Process                        | CPU (each 30 s sample) | Footprint (`top` MEM) | RSS (`ps`) | Idle wakeups / 30 s | CPU time since start |
-| ------------------------------ | ---------------------- | --------------------- | ---------- | ------------------- | -------------------- |
-| Offtray (app)                  | 0.0 %                  | 27 MB                 | 105 MB     | 8                   | 0.30 s               |
-| offtray-server (real, 2 demo accounts) | 0.0 %          | 12 MB                 | 29 MB      | 0                   | 0.19 s               |
-| WebKit WebContent (real UI)    | 0.0 %                  | 101 MB                | 139 MB     | 1                   | 1.05 s               |
-| WebKit GPU                     | 0.0 %                  | 17 MB                 | 33 MB      | 2                   | 0.25 s               |
-| WebKit Networking              | 0.0 %                  | 5.9 MB                | 18 MB      | 0                   | 0.21 s               |
+| Process                     | CPU (each 30 s sample) | Footprint (`top` MEM) | RSS (`ps`) | Idle wakeups / 30 s | CPU time since start |
+| --------------------------- | ---------------------- | --------------------- | ---------- | ------------------- | -------------------- |
+| Offtray (app)               | 0.0 %                  | 27 MB                 | 105 MB     | 25                  | 0.30 s               |
+| offtray-server (2 accounts) | 0.0 %                  | 13 MB                 | 29 MB      | 0                   | 0.19 s               |
+| WebKit WebContent (real UI) | 0.0 %                  | 98 MB                 | 129 MB     | 1–2                 | 0.99 s               |
+| WebKit GPU                  | 0.0 %                  | 17 MB                 | 29 MB      | 2                   | 0.20 s               |
+| WebKit Networking           | 0.0 %                  | 6.1 MB                | 16 MB      | 1                   | 0.19 s               |
 
 Window visible on the inbox (`--smoke-visible`):
 
 | Process           | CPU (each 30 s sample) | Footprint | RSS    | Idle wakeups / 30 s | CPU time since start |
 | ----------------- | ---------------------- | --------- | ------ | ------------------- | -------------------- |
-| Offtray (app)     | 0.0 %                  | 28 MB     | 106 MB | 13                  | 0.31 s               |
-| offtray-server    | 0.0 %                  | 12 MB     | 29 MB  | 1                   | 0.19 s               |
-| WebKit WebContent | 0.0–0.1 %              | 98 MB     | 138 MB | 4                   | 1.07 s               |
-| WebKit GPU        | 0.0 %                  | 17 MB     | 29 MB  | 0                   | 0.21 s               |
-| WebKit Networking | 0.0 %                  | 6.0 MB    | 15 MB  | 2                   | 0.20 s               |
+| Offtray (app)     | 0.0 %                  | 29 MB     | 93 MB  | 5                   | 0.33 s               |
+| offtray-server    | 0.0 %                  | 13 MB     | 24 MB  | 0                   | 0.23 s               |
+| WebKit WebContent | 0.0–0.1 %              | 108 MB    | 96 MB  | 0                   | 0.91 s               |
+| WebKit GPU        | 0.0 %                  | 20 MB     | 21 MB  | 1                   | 0.19 s               |
+| WebKit Networking | 0.0 %                  | 7.4 MB    | 9.5 MB | 1                   | 0.18 s               |
 
-Total footprint about 160 MB, almost two thirds of it the WebContent process
-running the real UI (the stub's test page needed 18 MB). RSS counts shared
-framework pages and overstates. The app runs no periodic timers of its own
+During the visible run an unrelated WebKit test run started on the machine;
+its processes were excluded by hand (the script now keeps only WebKit
+processes started within 60 s of the app). Machine memory pressure was high
+then (about 45 GB used), which lowers RSS. An earlier measurement the same
+day (server before F-02) gave the same picture: app 27–28 MB, server 12 MB,
+WebContent 98–101 MB, app 8–13 idle wakeups per 30 s.
+
+Total footprint about 160 MB, most of it the WebContent process running the
+real UI (the stub's test page needed 18 MB). RSS counts shared framework
+pages and overstates. The app runs no periodic timers of its own
 (supervisor timers are one-shot, the menu-bar item updates on status
 changes, Settings refreshes the uptime once a minute only while open; the
-automated-run helpers poll only while a check waits). The app's 8–13 idle
-wakeups per 30 s were not attributed further: `powermetrics` and `spindump`
-need root, and `sample`/`vmmap` cannot attach to a hardened-runtime process;
-they were 1 per 30 s with the stub's static page, so they follow the page's
-activity in WebKit (IPC to the UI process), not a timer in the app.
+automated-run helpers poll only while a check waits). Its 5–25 idle wakeups
+per 30 s vary between runs and were not attributed further: `powermetrics`
+and `spindump` need root, and `sample`/`vmmap` cannot attach to a
+hardened-runtime process. With the stub's static page they were 1 per 30 s,
+so they follow WebKit's activity for the page, not a timer in the app.
 
 ## Known issues found in other components
 
-1. **Web UI: no sign-in screen in client mode.** `apps/web/src/app/boot.ts`
+1. **Web UI: no sign-in screen in client mode** (fixed by the web owner in
+   `boot.ts` the same day; `client.signInScreen` and the form sign-in pass
+   since; kept here for the record). `apps/web/src/app/boot.ts`
    `resolveBoot`, `case 'none'`: inside the shell (`env.inShell`) it returns
    `desktop-signed-out` for every server, so a window of the desktop app
    connected to a **headless** server shows "This window isn't signed in …
@@ -570,8 +586,7 @@ activity in WebKit (IPC to the UI process), not a timer in the app.
 
 Verified by automation (commands above): everything listed under "Smoke
 test" (built, sandboxed app with the real server and real UI), "Client mode
-end to end" (except the sign-in form, see Known issues), "Normal-mode launch
-check" and the Rust and UI test suites.
+end to end", "Normal-mode launch check", the build-path check of the bundle and the Rust and UI test suites.
 
 Not verified without a person, or not at all:
 
