@@ -1,9 +1,8 @@
 # 0005. Process and trust model: host, headless and client modes
 
-**Status:** accepted, implementation in progress. The server's
-`desktop-host` mode and the desktop app's host mode exist and are tested
-separately (the app's smoke test runs against a stub server); running the
-desktop app with the real server is integration work in progress. See
+**Status:** accepted. The desktop app bundles and supervises the real server;
+its smoke test runs the built, sandboxed app against it, and client mode is
+tested against a real headless server over loopback HTTP. See
 [`docs/implementation-status.md`](../../implementation-status.md).
 
 ## Context
@@ -23,7 +22,11 @@ Three ways to run one binary:
    line over a private stdio pipe (`offtray-ipc`, NDJSON with a 512 KiB line
    cap) with the data directory, both keys, a fresh per-launch bootstrap
    secret and a preferred port. The server binds `127.0.0.1`, replies
-   `ready`, and the app exchanges the bootstrap secret for a session cookie.
+   `ready`, and the app exchanges the bootstrap secret for a session: the
+   `HttpOnly` cookie, installed in the webview's cookie store, and the session
+   token, kept in memory and given only to the page's main frame
+   (`window.__OFFTRAY_SHELL__.sessionToken`); both are needed on every session
+   request ([0007](0007-request-origin-model.md)).
    Provider credentials stay in the app's Keychain; the server reaches them
    through a **secret broker** over the pipe. When the pipe closes, the
    server shuts down.
@@ -33,7 +36,9 @@ Three ways to run one binary:
    in a 0700 key directory that must be outside the data directory.
    `offtray-server run` listens on `127.0.0.1:8484` by default.
 3. **Desktop client mode.** The app connects to a server the owner hosts
-   elsewhere and runs no mail engine.
+   elsewhere and runs no mail engine. It signs nobody in: the owner signs in
+   through the server's own sign-in screen (normally a pairing code), and each
+   saved server gets its own webview data store.
 
 Rules that hold in every mode:
 

@@ -3,11 +3,15 @@
 **Status:** the Gmail API adapter (`crates/offtray-provider-gmail`) is
 `fixture-tested`: every code path runs against an in-process fake of the Gmail
 API and Google's OAuth endpoints, and it passes the shared conformance suite.
-**It has never been tested against Google**, and it is **not yet composed into
-`offtray-server`** (the server's provider list currently has the mock and
-IMAP/SMTP adapters only), so Gmail accounts cannot be added through the
-server today. This page describes how the adapter works so you can prepare,
-review or help integrate it.
+**It has never been tested against Google.**
+
+The adapter is part of `offtray-server` (the default-on `gmail` feature):
+the server offers the OAuth start, the redirect URI and the callback, creates
+the account, and revokes the token at Google (best effort) when you remove
+the account. That path is tested end to end at the Rust level, with the real
+engine against the fake Gmail API (`crates/offtray-server/tests/gmail.rs`). It
+is **not** covered by the browser test suites, and adding a Gmail account
+from inside the desktop app has not been verified.
 
 The authoritative reference, with sources, is
 [`crates/offtray-provider-gmail/README.md`](../../crates/offtray-provider-gmail/README.md).

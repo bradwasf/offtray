@@ -32,7 +32,12 @@ Measured on an Apple M5 Pro, macOS 27, release build, synthetic demo data
 - Idle server with two demo accounts and one open event stream: 0.0 % CPU,
   0 idle wakeups, about 12 MB memory footprint (about 26-29 MB RSS),
   2 threads.
-- Server binary about 19.8 MB stripped with the UI embedded.
+- Server binary about 20 MB stripped with the UI embedded (19.8 MB at first,
+  20,859,216 bytes for the build of 2026-11-30).
+- `tests/process.rs` `idle_footprint` (ignored by default) guards against
+  regressions: over 60 idle seconds with one event stream, CPU time may grow
+  by at most 20 ms and the engine and providers may log nothing; measured
+  +0 ms on 2026-11-30.
 
 Costs: one async thread means a long CPU task would delay others, so CPU-heavy
 work (MIME parsing, sanitizing) runs on the blocking pool; per-account

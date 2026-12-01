@@ -67,13 +67,41 @@ account (or machine) for the server; keys backed up separately from data
 backups; no untrusted software or unrestricted agents under the server's
 account.
 
+## On your devices
+
+The server is the only place mail is stored. A signed-in browser keeps, for
+the server's origin only:
+
+- the `HttpOnly` session cookie (scripts cannot read it);
+- the **session token** in `localStorage` (`offtray.session.v1`), the second
+  credential every session request sends. It is useless without the cookie,
+  other origins and ports cannot read it, and the UI removes it on sign-out,
+  on any `401` and when the server ends the session;
+- layout and appearance preferences.
+
+Never mail content, addresses, codes or provider credentials. API responses
+are sent with `Cache-Control: no-store`. In the desktop app's host mode the
+app hands the token to the page's main frame and nothing is stored. A device
+that is lost while signed in is handled by revoking its session
+([incident response](incident-response.md)).
+
+## Setup-code file
+
+When the server runs without a terminal, the owner setup code (and a pairing
+code from `offtray-server setup-code`) is written to `setup-code.txt` in the
+data directory, mode 0600, and deleted once a code was used. It is a
+short-lived sign-in secret in plain text, protected by file permissions only:
+anyone who can read the server user's files can use it while it is valid.
+
 ## Backups
 
 `offtray-server backup` writes an encrypted snapshot (database via
 `VACUUM INTO`, encrypted with the same key, plus the referenced encrypted blob
-files). It contains neither the keys nor provider credentials. A backup is
-only as safe as the place its keys are kept: store key backups apart from data
-backups. See [`../self-hosting/server.md`](../self-hosting/server.md).
+files). It contains neither the keys nor provider credentials, and its summary
+says so. `offtray-server doctor --backup DIR` checks that a backup opens with
+the installation's keys and is intact. A backup is only as safe as the place
+its keys are kept: store key backups apart from data backups. See
+[`../self-hosting/server.md`](../self-hosting/server.md).
 
 ## Post-quantum note
 

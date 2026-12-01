@@ -32,6 +32,15 @@ network failures and other clients changing the same mailbox.
   `sending`). **`unknown` is never retried automatically**; it becomes `sent`
   if sync finds its Message-ID in Sent. Scheduled sends more than 15 minutes
   overdue are held, not sent.
+- **Owner decisions, never automatic.** A send in `unknown` ("delivery
+  uncertain") offers **It was sent** (`mark_sent`: finalised as sent, draft
+  discarded) and **Restore draft** (`restore_draft`: cancelled, the draft back
+  in Drafts; sending it again knowingly risks a duplicate). A held scheduled
+  send offers **Send now** (`send_now`: re-queued, due now) and **Restore
+  draft**. The server lists the allowed actions per outbox item
+  (`OutboxItem.actions`, route `resolveOutboxItem`); a decision the item does
+  not offer is a `conflict`. The web UI shows these items in Drafts,
+  Scheduled and Sent.
 - **App-only metadata** (snooze, pin, priority) is labelled as such and never
   touches the provider. Snoozes are stored in UTC with the owner's timezone
   and wake after a restart if overdue.
@@ -39,7 +48,9 @@ network failures and other clients changing the same mailbox.
 ## Consequences
 
 - A duplicate send is impossible by retry; an `unknown` send needs the owner's
-  decision if sync never finds it.
+  decision if sync never finds it, and the UI makes that decision explicit.
+- Held and `unknown` jobs keep their sealed message until decided; other
+  finished jobs release it.
 - Drafts are local in this version (no provider drafts yet).
 - Idle accounts hold no timers: measured zero adapter calls and zero timer
   wake-ups over a virtual week in tests.

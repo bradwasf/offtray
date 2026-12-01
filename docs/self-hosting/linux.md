@@ -33,12 +33,15 @@ and the OpenSSL development package of your distribution for the default
 build:
 
 ```sh
-corepack enable && pnpm install
-corepack pnpm --filter @offtray/web build
-cargo build --release -p offtray-server
-./target/release/offtray-server init        # key files are the only option on Linux
-./target/release/offtray-server doctor
+make setup
+make server                                              # -> target/release-dist/release/offtray-server
+target/release-dist/release/offtray-server init          # key files are the only option on Linux
+target/release-dist/release/offtray-server doctor
 ```
+
+The repository's CI workflow (`.github/workflows/ci.yml`) has Linux jobs, but
+no workflow has ever run (GitHub Actions is disabled on the private
+repository), so they are no evidence yet.
 
 ## Running as a service (untested sketch)
 

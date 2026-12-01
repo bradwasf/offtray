@@ -28,7 +28,7 @@ command line tools. Details: [`docs/development/README.md`](docs/development/REA
 ## Workflow
 
 1. Fork the repository and create a branch from `main` with a descriptive
-   name (for example `fix-backup-message-plural`).
+   name (for example `fix-setup-code-hint`).
 2. Make the change, with tests.
 3. Run the checks below.
 4. Open a pull request against `main`. Describe what changed, why, how you
@@ -38,23 +38,23 @@ command line tools. Details: [`docs/development/README.md`](docs/development/REA
 ## Commands
 
 ```sh
-corepack enable && pnpm install
-
-# Rust
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo test -p offtray-<crate>
-
-# TypeScript
-pnpm typecheck && pnpm lint && pnpm format:check
-pnpm test
-pnpm --filter @offtray/<pkg> test
-
-# Repository
-node scripts/check-links.mjs
-cargo deny check                   # if you changed dependencies
+make setup          # once: pinned pnpm and JavaScript dependencies
+make check          # everything CI checks: Rust fmt, clippy, tests, cargo-deny; TypeScript typecheck, lint, format, tests
+make e2e            # web UI in Chromium and WebKit against the fake API
+make links          # relative links in all Markdown files
+make audit          # secret and personal-data audit, cargo-deny, pnpm audit
+make notices        # regenerate THIRD_PARTY_NOTICES.md after dependency changes
 ```
+
+The end-to-end suite against the real server binary is
+`corepack pnpm --filter @offtray/e2e test`; desktop changes also need
+`make check-desktop`. For one crate or package, use the commands underneath
+(`cargo test -p offtray-<crate>`, `pnpm --filter @offtray/<pkg> test`); see
+[`docs/development/README.md`](docs/development/README.md).
+
+The GitHub Actions workflows in `.github/workflows/` have not run yet
+(Actions is disabled while the repository is private), so run the checks
+locally and say in the pull request which ones you ran.
 
 ## Conventions
 

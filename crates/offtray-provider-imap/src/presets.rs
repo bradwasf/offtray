@@ -75,11 +75,10 @@ impl UsernameGuidance {
 /// not simply "the full address for both".
 ///
 /// iCloud Mail (<https://support.apple.com/en-us/102525>, read 2026-11-30):
-/// the IMAP user name "is usually the name of your iCloud Mail email address
-/// (for example, johnappleseed, not johnappleseed@icloud.com). If your email
-/// client app can't connect to iCloud Mail using just the name of your email
-/// address, try using the full address."; the SMTP user name is "Your full
-/// iCloud Mail email address". Not verified against the live service.
+/// the IMAP user name is usually the name part of the iCloud Mail address
+/// (the part before the `@`), with the full address as the fallback when a
+/// client cannot connect with the name part alone; the SMTP user name is the
+/// full iCloud Mail address. Not verified against the live service.
 pub fn username_guidance(preset_id: &str) -> Option<UsernameGuidance> {
     match preset_id {
         "icloud" => Some(UsernameGuidance {

@@ -5,8 +5,8 @@ native shell that either **supervises a local `offtray-server`** (host mode)
 or **connects to a server the owner hosts elsewhere** (client mode), and shows
 that server's web UI. It follows the trust model in
 [`docs/architecture/ARCHITECTURE.md`](../../docs/architecture/ARCHITECTURE.md)
-and replaces the Swift shell in `legacy/macos-swift-shell` (same behaviour,
-ported policy matrices).
+and replaces an earlier Swift prototype (same behaviour, ported policy
+matrices).
 
 Identity (name, bundle id, version, minimum macOS) comes from
 [`project.config.json`](../../project.config.json): the core crate reads it at
@@ -89,8 +89,8 @@ release install.
    memory only (never logged or written). The cookie is installed into the
    webview's cookie store with `Webview::set_cookie`; the token is given to
    the page's main frame as `window.__OFFTRAY_SHELL__.sessionToken` (security
-   review F-02: the server is moving to require it as `x-csrf-token` on every
-   session route). The window is created per session (a server restart means
+   review F-02: the server requires it as `x-csrf-token` on every session
+   route). The window is created per session (a server restart means
    a new token, so a new webview), then navigates to the origin. The app makes
    no session-route requests of its own (`/healthz` is public); the smoke test
    does, with both credentials.

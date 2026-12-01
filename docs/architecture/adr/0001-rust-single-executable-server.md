@@ -31,7 +31,8 @@ git history); several crate READMEs still describe what was ported from it.
 ## Consequences
 
 - No runtime to install, no interpreter, no container required. The macOS
-  release binary measured 19.8 MB stripped with the UI embedded and links only
+  release binary is about 20 MB stripped with the UI embedded (19.8 MB measured
+  at first; 20,859,216 bytes for the `make server` build of 2026-11-30) and links only
   system libraries (libSystem, libiconv, Security, CoreFoundation).
 - Every crate inherits strict workspace lints (`unsafe_code = "forbid"`
   except one reviewed module in the server, `src/qos.rs`).

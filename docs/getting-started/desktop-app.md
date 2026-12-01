@@ -7,19 +7,19 @@ runs `offtray-server` on this Mac or connects to one you host elsewhere.
 > [!IMPORTANT]
 > There is no downloadable app. Without an Apple Developer ID, the only builds
 > are **ad hoc signed local development builds** that run on the Mac that
-> built them. The app's own tests (`--smoke-test`) run against a stub server;
-> running it with the real `offtray-server` is integration work in progress
-> ([status](../implementation-status.md)).
+> built them. The real `offtray-server` is bundled by default, the App Sandbox
+> is on, and the app's automated checks run against the real server; what
+> they cannot verify is listed [below](#what-has-not-been-verified).
 
 ## Two modes
 
-|                        | Host mode ("This Mac")                                                    | Client mode ("On a server I host")                                                       |
-| ---------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Where the server runs  | On this Mac, started and supervised by the app                            | Anywhere you run `offtray-server`                                                        |
-| Where keys live        | This Mac's login Keychain (database key and blob key, not synchronizable) | On the server machine                                                                    |
-| When mail syncs        | While this Mac is on, awake and you are logged in                         | Whenever the server machine runs                                                         |
-| How the app reaches it | `http://127.0.0.1:<port>` over a private stdio pipe and loopback          | `https://` address you registered (plain `http://` only for loopback addresses)          |
-| Sign-in                | Automatic: the app proves local presence with a per-launch secret         | Passkeys are not expected to work in the app for self-hosted domains; use a pairing code |
+|                        | Host mode ("This Mac")                                                    | Client mode ("On a server I host")                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Where the server runs  | On this Mac, started and supervised by the app                            | Anywhere you run `offtray-server`                                                                                                      |
+| Where keys live        | This Mac's login Keychain (database key and blob key, not synchronizable) | On the server machine                                                                                                                  |
+| When mail syncs        | While this Mac is on, awake and you are logged in                         | Whenever the server machine runs                                                                                                       |
+| How the app reaches it | `http://127.0.0.1:<port>` over a private stdio pipe and loopback          | `https://` address you registered (plain `http://` only for loopback addresses)                                                        |
+| Sign-in                | Automatic: the app proves local presence with a per-launch secret         | A pairing code (or recovery code) in the server's sign-in screen; passkeys are not expected to work in the app for self-hosted domains |
 
 ### What "syncs while this Mac is on and you are logged in" means
 
@@ -36,6 +36,10 @@ If you need mail to sync around the clock, run the server headless on an
 always-on machine and use the app in client mode
 ([self-hosting](../self-hosting/README.md)).
 
+![The desktop app's first screen: where does your Offtray server run?, dark theme](../assets/screenshots/desktop-welcome-dark.png)
+
+![Host mode: run your server on this Mac, light theme](../assets/screenshots/desktop-this-mac-light.png)
+
 ### Client mode details
 
 Enter the server's address. The app normalises it (no scheme means
@@ -44,8 +48,19 @@ Enter the server's address. The app normalises it (no scheme means
 the server must identify itself as Offtray with the same API version.
 Certificate errors cannot be bypassed. Because client mode verifies
 certificates with macOS trust evaluation, a private CA you installed in
-Keychain Access is accepted. Each saved server gets its own isolated web data
-store.
+Keychain Access is accepted by the app's own check. Each saved server gets its
+own isolated web data store, so the cookies of different servers never mix.
+
+![Client mode: an Offtray server found at its address, with its version and sign-in methods, light theme](../assets/screenshots/desktop-connect-server-light.png)
+
+The app signs nobody in to a server it does not host: you sign in through the
+server's own sign-in screen, normally with a pairing code from another
+device or from the server's console (`offtray-server setup-code`). This was
+verified by an automated test of the built app against a real headless server
+over loopback `http://` (address check, isolated data store, pairing-code
+sign-in, the remote inbox, removing the connection). Loading an `https://`
+server with a private CA inside the app's webview, and passkeys there, have
+**not** been verified.
 
 ## Menu bar behaviour
 
@@ -66,22 +81,31 @@ store.
 ## Build it from source
 
 Requirements: Apple Silicon, Xcode command line tools, Rust (pinned), Node 24
-with `corepack pnpm`, and `pnpm install` done once.
+with Corepack, and `make setup` done once.
 
 ```sh
-corepack pnpm --filter @offtray/web build
-cargo build --release -p offtray-server
-apps/desktop/scripts/build.sh --server target/release/offtray-server
+make desktop
 ```
 
-`build.sh` builds the setup UI, bundles the server as the app's sidecar
-(signed with the App Sandbox `inherit` entitlement), signs ad hoc, runs the
-app's smoke test and writes `Offtray-<version>-arm64-dev/Offtray.app`,
-`Offtray-<version>-arm64-dev.dmg` and its `.sha256` to `apps/desktop/artifacts/`
-(the default `--out`). Without `--server` it
-bundles a stub server for development. More options, the development loop
-(`corepack pnpm --filter @offtray/desktop dev`) and the security model are in
+`make desktop` runs `make server` (web UI plus a release server with build
+paths remapped and verified) and then `apps/desktop/scripts/build.sh` with that
+server. The build bundles the real server as the app's sidecar (signed with
+the App Sandbox `inherit` entitlement), remaps build paths in the app too and
+fails if the bundle contains the home directory, user name or repository path,
+signs ad hoc, runs the app's smoke test with the real server (46 checks in a
+sandboxed build) and writes `Offtray-<version>-arm64-dev/Offtray.app`,
+`Offtray-<version>-arm64-dev.dmg` and its `.sha256` to `apps/desktop/artifacts/`.
+`build.sh --stub` bundles the protocol stub instead, for development. More
+options, the development loop and the security model are in
 [`apps/desktop/README.md`](../../apps/desktop/README.md).
+
+Measured for the build of 2026-11-30 on the development Mac: `Offtray.app`
+31 MB (the bundled server about 19.9 MB), DMG 15 MB. Idle footprint on that
+machine after 300 seconds idle with the window hidden, demo data, real UI:
+the app about 27 MB, `offtray-server` about 13 MB, WebKit's page process about
+98 MB, all at 0.0 % CPU; about 160 MB in total, most of it WebKit running the
+UI. These are measurements on one machine, not guarantees; the full tables
+are in [`apps/desktop/README.md`](../../apps/desktop/README.md).
 
 A local development build is labelled as such in the About panel and in
 Settings. Do not distribute it, and do not work around Gatekeeper or
@@ -100,6 +124,32 @@ container, with `server/` (the encrypted server data directory), `shell/`
 (lock, saved connections, settings) and `logs/` (the server's log, rotated at
 2 MiB). Debug builds use `app.offtray.Offtray.dev` and a separate Keychain
 namespace, so they never touch a release install.
+
+## What has not been verified
+
+Automated checks cover the built, sandboxed app with the real server and UI,
+client mode against a real headless server over loopback HTTP, a normal-mode
+launch, and the build-path check. They cannot verify, and nobody has yet
+verified by hand:
+
+- client mode over HTTPS inside the webview, and passkeys in the webview;
+- a real mouse drag of the window and a real double click on the title bar;
+- clicking the native menu bar and the menu-bar item (the handlers are called
+  directly);
+- the save panel, and opening a link in the browser after a real click;
+- notifications and the Dock badge on screen, launch at login, the
+  first-close notice;
+- adding a Gmail account from inside the app (`apps/desktop/README.md` notes
+  that opening a browser for Google's consent page from the sandboxed server
+  needs a shell-side flow that does not exist yet);
+- a Developer ID signed, notarized build.
+
+![The Servers screen listing this Mac and two remote servers, dark theme](../assets/screenshots/desktop-servers-dark.png)
+
+The desktop screenshots on this page come from the setup UI's own screenshot
+suite (`corepack pnpm --filter @offtray/desktop screenshots`), which renders
+the setup screens in WebKit against an in-memory mock, not from the native
+app.
 
 ## Uninstall and remove data
 

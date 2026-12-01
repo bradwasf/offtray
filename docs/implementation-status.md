@@ -1,10 +1,10 @@
 # Implementation status
 
 Public-safe record of what exists, the evidence for it, and what is next.
-Last updated 2026-12-01. Gate-by-gate evidence is in
-[`acceptance-matrix.md`](acceptance-matrix.md). Statuses there:
-`PASS` (evidence exists), `FAIL`, `NOT RUN`, `BLOCKED`. A mocked or emulated
-check is never recorded as a live or hardware `PASS`.
+Last updated 2026-12-01 (`main` at `da10375`). Gate-by-gate evidence is in
+[`acceptance-matrix.md`](acceptance-matrix.md). Statuses there: `PASS`
+(evidence exists), `FAIL`, `NOT RUN`, `BLOCKED`. A mocked or emulated check is
+never recorded as a live or hardware `PASS`.
 
 ## Current direction
 
@@ -16,41 +16,47 @@ history.
 
 ## What exists
 
-| Area                                                                                | State                                                                                                                  | Evidence                                                            |
-| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| HTTP contract (`packages/contracts`)                                                | Defined, incl. setup, passkeys, pairing and host configuration; OpenAPI exported                                       | `pnpm --filter @offtray/contracts openapi:check`; Rust mirror tests |
-| Web UI (`apps/web`, `packages/ui`)                                                  | Working against an in-memory fake API; served by the real server                                                       | unit, Playwright (Chromium + WebKit) and accessibility suites       |
-| Synthetic fixtures (`packages/testing`, `fixtures/`)                                | Working, reproducible                                                                                                  | `pnpm --filter @offtray/testing test`; `SHA256SUMS`                 |
-| Protocol fakes (`packages/testing-protocols`)                                       | IMAP and SMTP fakes working                                                                                            | `pnpm --filter @offtray/testing-protocols test`                     |
-| Storage (`offtray-storage`)                                                         | Implemented: SQLCipher, migrations (schema 3 with the engine's migration), FTS5, blob store, backup                    | `cargo test -p offtray-storage`; benchmark in its README            |
-| Security (`offtray-security`)                                                       | Implemented: sessions, CSRF, guards, codes, recovery, passkeys, secret stores, crypto helpers                          | `cargo test -p offtray-security`                                    |
-| Mail core (`offtray-mail`)                                                          | Implemented: MIME, sanitizer, threading, search parsing, compose, retry                                                | `cargo test -p offtray-mail`                                        |
-| TLS policy (`offtray-tls`)                                                          | Implemented                                                                                                            | `cargo test -p offtray-tls`                                         |
-| Mock provider (`offtray-provider-mock`)                                             | `fixture-tested`                                                                                                       | conformance suite                                                   |
-| IMAP/SMTP adapter (`offtray-provider-imap`)                                         | `fixture-tested`; presets `implemented`; not live-tested                                                               | conformance suite against the protocol fakes                        |
-| Gmail adapter (`offtray-provider-gmail`)                                            | `fixture-tested`; not live-tested; **not yet composed into `offtray-server`**                                          | conformance suite against `offtray-testkit-gmail`                   |
-| Engine (`offtray-engine`)                                                           | Implemented: sync workers, outbox, send pipeline, snooze, bodies, events                                               | `cargo test -p offtray-engine`                                      |
-| Server (`offtray-server`)                                                           | Implemented: CLI (`init`, `run`, `setup-code`, `doctor`, `backup`, `version`, `desktop-host`), HTTP API, embedded UI   | `cargo test -p offtray-server` incl. the real binary                |
-| Desktop app (`apps/desktop`)                                                        | Implemented against a stub server; integration with the real server in progress; ad hoc signed development builds only | smoke test (stub); `apps/desktop/scripts/test-rust.sh`              |
-| Real-server end-to-end suite                                                        | In progress                                                                                                            |                                                                     |
-| Independent security review                                                         | In progress; report will be `docs/security/review-2026-12.md`                                                          |                                                                     |
-| Linux                                                                               | Not built or tested                                                                                                    |                                                                     |
-| PWA, public website, container image, Microsoft Graph, local AI, push notifications | Planned, not built                                                                                                     |                                                                     |
+| Area                                                                                | State                                                                                                                                     | Evidence                                                   |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| HTTP contract (`packages/contracts`)                                                | Defined, incl. setup, passkeys, pairing, host configuration and outbox decisions; OpenAPI exported                                        | `make contracts`; Rust mirror tests                        |
+| Web UI (`apps/web`, `packages/ui`)                                                  | Served by the real server; sends the session token on every request                                                                       | fake-API Playwright suite, real-server suite (`tests/e2e`) |
+| Synthetic fixtures (`packages/testing`, `fixtures/`)                                | Working, reproducible                                                                                                                     | `pnpm --filter @offtray/testing test`; `SHA256SUMS`        |
+| Protocol fakes (`packages/testing-protocols`)                                       | IMAP and SMTP fakes working                                                                                                               | `pnpm --filter @offtray/testing-protocols test`            |
+| Storage (`offtray-storage`)                                                         | Implemented: SQLCipher, migrations (schema version 4), FTS5, blob store, backup                                                           | `cargo test -p offtray-storage`; benchmark in its README   |
+| Security (`offtray-security`)                                                       | Implemented, incl. the review fixes (session token, recent sign-in inheritance, no code burning, trusted proxies)                         | `cargo test -p offtray-security`                           |
+| Mail core (`offtray-mail`)                                                          | Implemented, incl. per-tag attribute caps and a sanitizer time budget                                                                     | `cargo test -p offtray-mail`                               |
+| TLS policy (`offtray-tls`)                                                          | Implemented                                                                                                                               | `cargo test -p offtray-tls`                                |
+| Mock provider (`offtray-provider-mock`)                                             | `fixture-tested`                                                                                                                          | conformance suite                                          |
+| IMAP/SMTP adapter (`offtray-provider-imap`)                                         | `fixture-tested`; presets `implemented`; separate SMTP user name; iCloud user-name forms; not live-tested                                 | conformance suite against the protocol fakes               |
+| Gmail adapter (`offtray-provider-gmail`)                                            | `fixture-tested`; composed into the server (default-on `gmail` feature); not live-tested                                                  | conformance suite; `crates/offtray-server/tests/gmail.rs`  |
+| Engine (`offtray-engine`)                                                           | Implemented: sync workers, outbox with owner decisions, send pipeline, snooze, bodies, events                                             | `cargo test -p offtray-engine`                             |
+| Server (`offtray-server`)                                                           | Implemented: CLI (`init`, `run`, `setup-code`, `doctor [--backup]`, `backup`, `version`, `desktop-host`), HTTP API, embedded UI           | `cargo test -p offtray-server` incl. the real binary       |
+| Real-server end-to-end suite (`tests/e2e`)                                          | Implemented: the real binary in Chromium and WebKit                                                                                       | 86 passed (lead, 2026-12-01)                               |
+| Desktop app (`apps/desktop`)                                                        | Real server bundled; App Sandbox on; host and client mode; ad hoc signed development builds only                                          | smoke test with the real server; client-mode test          |
+| Build entry points                                                                  | `Makefile` (`make setup`, `server`, `demo`, `check`, `desktop`, `audit`, `notices`, `links`); release builds remap and verify build paths | `make server`                                              |
+| CI                                                                                  | Workflows written (`.github/workflows/`), never run: GitHub Actions is disabled on the private repository                                 |                                                            |
+| Independent security review                                                         | Done at `0e3a44c` (0 Critical, 0 High, 4 Medium, 5 Low); all nine addressed; verification of the fixes in progress                        | [`security/review-2026-12.md`](security/review-2026-12.md) |
+| Linux                                                                               | Not built or tested                                                                                                                       |                                                            |
+| PWA, public website, container image, Microsoft Graph, local AI, push notifications | Planned, not built                                                                                                                        |                                                            |
 
-Latest recorded workspace run: `cargo test --workspace` on 2026-12-01,
-1003 passed, 0 failed, 54 ignored.
+Latest recorded runs (2026-12-01): `cargo test --workspace` 1040 passed,
+0 failed, 56 ignored (after the user-name change, reported by the engineer;
+the lead's last full run before it was 1031 / 0 / 56); fake-API browser suite
+147 passed, 1 skipped; real-server browser suite 86 passed; secret audit no
+findings (a later run on the working tree found one, see the acceptance matrix); `cargo deny check` ok for both workspaces.
 
 ## Measurements
 
 Measured on an Apple M5 Pro, macOS 27, release builds, synthetic demo data,
 2026-11-30 and 2026-12-01. Measurements on that machine, not guarantees.
 
-| What                                                  | Result                                                                                  |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `offtray-server` binary, stripped, UI embedded        | about 19.8 MB                                                                           |
-| Idle server, two demo accounts, one open event stream | 0.0 % CPU, 0 idle wakeups, about 12 MB memory footprint (about 26-29 MB RSS), 2 threads |
-| Storage benchmark, 100 000 messages                   | inbox page about 0.15 ms p95; search 0.07-6.7 ms                                        |
-| Desktop app bundle, before the real server is added   | about 12 MB                                                                             |
+| What                                                  | Result                                                                                         |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `offtray-server` binary, stripped, UI embedded        | about 20 MB (19.8 MB at first; 20,859,216 bytes for the `make server` build of 2026-11-30)     |
+| Idle server, two demo accounts, one open event stream | 0.0 % CPU, 0 idle wakeups, about 12 MB memory footprint (about 26-29 MB RSS), 2 threads        |
+| Storage benchmark, 100 000 messages                   | inbox page about 0.15 ms p95; search 0.07-6.7 ms                                               |
+| Desktop app with the real server: `Offtray.app` / DMG | 31 MB / 15 MB                                                                                  |
+| Desktop app idle, window hidden, after 300 s          | app about 27 MB footprint, server about 13 MB, WebKit page process about 98 MB; 0.0 % CPU each |
 
 Method and raw numbers: `crates/offtray-server/README.md` (runtime and
 footprint), `crates/offtray-storage/README.md` (benchmark),
@@ -58,15 +64,19 @@ footprint), `crates/offtray-storage/README.md` (benchmark),
 
 ## Phases
 
-| #   | Phase                                                               | Status                                                                  |
-| --- | ------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| 1   | Architecture and contracts                                          | Done for the Rust direction                                             |
-| 2   | Rust foundations: contracts, storage, security, mail, mock provider | Done                                                                    |
-| 3   | Engine, server, IMAP/SMTP and Gmail adapters                        | Done against fakes; Gmail not yet composed into the server              |
-| 4   | Desktop app, setup and bring-your-own-hosting onboarding            | In progress (desktop integration with the real server)                  |
-| 5   | Integration, packaging, footprint measurement                       | In progress (real-server end-to-end suite; footprint measured on macOS) |
-| 6   | Security and reliability review                                     | In progress (independent review)                                        |
-| 7   | Public release of the source                                        | Repository exists, private until the public-source gate passes          |
+| #   | Phase                                                               | Status                                                                        |
+| --- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| 1   | Architecture and contracts                                          | Done                                                                          |
+| 2   | Rust foundations: contracts, storage, security, mail, mock provider | Done                                                                          |
+| 3   | Engine, server, IMAP/SMTP and Gmail adapters                        | Done against fakes; live-provider tests open                                  |
+| 4   | Desktop app, setup and bring-your-own-hosting onboarding            | Done as local development builds; signed builds blocked on a Developer ID     |
+| 5   | Integration, packaging, footprint measurement                       | Done on macOS (real-server suite, desktop with the real server, footprint)    |
+| 6   | Security and reliability review                                     | Review done, fixes applied; independent verification of the fixes in progress |
+| 7   | Public release of the source                                        | Repository exists, private until the public-source gate passes                |
+
+Still open: live-provider tests, Linux, signed binaries, the PWA, the public
+website, Microsoft accounts, local AI features, push notifications, and the
+first CI runs.
 
 ## Decisions made by the owner
 

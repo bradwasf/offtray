@@ -55,17 +55,24 @@ per owner syncs that owner's accounts into an encrypted local store and serves
 the UI to the owner's devices. It is not end-to-end encrypted: the server and
 the providers handle plaintext mail.
 
-**Sign-in.** No default password. A new server prints a one-time setup code to
-its console only. Further devices sign in with passkeys (registered HTTPS
-origins only), short-lived pairing codes or single-use recovery codes.
-Sessions are opaque 256-bit tokens stored as hashes; cookies are `HttpOnly`,
-`SameSite=Strict`, `__Host-`/`Secure` on HTTPS. Sensitive changes need a
-recent sign-in.
+**Sign-in.** No default password. A new server gives a one-time setup code to
+its console only (a terminal, or a 0600 file in the data directory). Further
+devices sign in with passkeys (registered HTTPS origins only), short-lived
+pairing codes or single-use recovery codes. Wrong guesses never burn codes;
+rate limits, expiry and code entropy bound guessing. A session is two
+credentials: an opaque 256-bit token in an `HttpOnly`, `SameSite=Strict`
+cookie (`__Host-`/`Secure` on HTTPS) **and** a session token sent as a header
+on every session request, which only sign-in responses carry; the cookie
+alone never authenticates. Sensitive changes, new pairing codes and new
+passkeys need a sign-in from the last 60 minutes, which a session cannot
+renew for itself.
 
 **Every request is checked.** Loopback, private networks and proxies are not
-trust boundaries. Host allowlist, exact Origin, CSRF token, session and rate
-limits apply to every request on every listener. No CORS. Forwarded and
-proxy identity headers are ignored.
+trust boundaries. Host allowlist, exact Origin, the session (cookie and
+token), rate limits and connection limits apply to every request on every
+listener. No CORS. Forwarded and proxy identity headers never authenticate;
+`X-Forwarded-For` from a configured trusted proxy is used for rate limiting
+only.
 
 **Mail is hostile.** HTML is sanitized on the server by two independent
 allowlist stages and rendered only in a sandboxed frame without scripts under
@@ -92,7 +99,10 @@ private network (Tailscale Serve recommended). Never on the public internet.
 **Not post-quantum:** Apple code signing, WebAuthn passkeys, Tailscale's
 WireGuard transport and providers without hybrid TLS.
 
-**Audit status.** No audit has been completed. An independent review is in
-progress; its report will be published in `docs/security/` when finished.
+**Review status.** An independent review of commit `0e3a44c` found
+0 Critical, 0 High, 4 Medium and 5 Low issues; all nine have been addressed,
+and an independent verification of the fixes is being appended to the
+[report](docs/security/review-2026-12.md). No formal audit or certification
+has been done.
 
 Full details: [`docs/security/`](docs/security/README.md).

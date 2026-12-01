@@ -44,7 +44,6 @@ TLS, the Custom option may work; that is untested.
 ## Gmail through IMAP
 
 There is no Gmail IMAP preset: Gmail is meant to use the Gmail API adapter
-(which is fixture-tested but not yet composed into the server; see
-[Gmail](gmail.md)). The IMAP adapter does not implement OAuth2 (XOAUTH2).
+(fixture-tested, never tested against Google; see [Gmail](gmail.md)). The IMAP adapter does not implement OAuth2 (XOAUTH2).
 Using Gmail through the Custom IMAP option is untested and not a supported
 configuration.

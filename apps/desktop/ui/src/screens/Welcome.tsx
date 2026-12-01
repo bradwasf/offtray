@@ -13,8 +13,8 @@ export function Welcome({ state, go }: { state: SetupState; go: (r: Route) => vo
         </h1>
       </div>
       <p className="welcome__lead">
-        Your mail stays with your providers: Gmail, iCloud, Outlook or any IMAP host.{' '}
-        {state.identity.name} is a private client that runs on hardware you control.
+        Your mail stays with your providers: Gmail, iCloud or any IMAP host. {state.identity.name}{' '}
+        is a private client that runs on hardware you control.
       </p>
 
       <h2 className="eyebrow" id="where">

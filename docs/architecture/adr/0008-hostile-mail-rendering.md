@@ -22,7 +22,13 @@ Independent layers, each tested on its own:
    replaces the output with escaped text on any violation. Links keep only
    `http`, `https` and `mailto`; remote image sources are removed and counted;
    `cid:` images become validated `data:` URIs; inline CSS is checked on a
-   parsed AST.
+   parsed AST. **Work is bounded** (added after review finding F-04, where
+   one crafted message cost about 25 s of CPU per parse): before any HTML
+   parse each tag keeps at most 256 attributes and 3 MiB of attribute bytes;
+   the number of elements created per parse is capped; the sanitizer has a
+   5 s time budget, checked before every parse and between stages, after which
+   the body is shown as truncated plain text; MIME parsing checks its 15 s
+   budget also before deriving text from HTML.
 2. **Sandboxed reader frame** (`apps/web`): every body is rendered only in
    `<iframe sandbox="allow-same-origin" srcdoc=...>` with no `allow-scripts`,
    forms, popups, modals or top navigation. `allow-same-origin` lets the
@@ -52,7 +58,11 @@ Mail HTML is never inserted into the application document.
 - `ammonia` brings two MPL-2.0 crates under a scoped exception
   ([0002](0002-license-and-dependency-policy.md)).
 - Sanitizing costs up to about 350 ms on the worst 4-5 MB hostile inputs on
-  the measuring machine; ordinary mail takes milliseconds.
+  the measuring machine; ordinary mail takes milliseconds. The review's
+  400,000-attribute reproduction now takes milliseconds instead of about 25 s
+  (`crates/offtray-mail/README.md`). Budgets are checked between steps, not
+  inside a library call, so a single step can still overrun them; the
+  verification of the F-04 fix is in the review report.
 - A same-origin sub-frame could reach the desktop bridge object; mail frames
   run no scripts, so mail cannot.
 

@@ -16,20 +16,62 @@ security invariants there are binding.
 - Optional: `cargo-deny` (`cargo install cargo-deny --locked`), Playwright
   browsers (`corepack pnpm --filter @offtray/web exec playwright install webkit chromium`).
 
-## Build
+## The front door: `make`
+
+```text
+$ make help
+Offtray make targets:
+
+  help             List the targets
+  setup            Install the pinned pnpm (via corepack) and all JavaScript dependencies
+  check            Everything CI checks: Rust fmt, clippy, tests, cargo-deny; TypeScript typecheck, lint, format, tests
+  check-rust       Rust: fmt, clippy -D warnings, tests, cargo-deny
+  check-ts         TypeScript: typecheck, eslint, prettier check, unit tests
+  check-desktop    Desktop app: Rust fmt, clippy, tests and setup-UI tests (macOS)
+  test             Run all Rust and TypeScript tests
+  fmt              Format Rust and TypeScript sources
+  e2e              Playwright end-to-end tests of the web UI (Chromium and WebKit)
+  contracts        Verify the generated API contract files are up to date
+  web              Build the web UI into apps/web/dist
+  server           Build the web UI, then offtray-server (release, build paths remapped and verified)
+  demo             Run the server on synthetic demo data in a throwaway directory (Ctrl-C stops it)
+  clean-demo       Delete the demo directory
+  desktop          Build the macOS app and DMG around the freshly built server (Apple Silicon)
+  audit            Secret and personal-data audit, cargo-deny, pnpm audit (runs all, fails if any fails)
+  secrets          Secret and personal-data audit only
+  deny             cargo-deny: advisories, licenses, bans, sources
+  pnpm-audit       pnpm audit of production dependencies (fails on high or critical)
+  notices          Regenerate THIRD_PARTY_NOTICES.md (fails on a license outside deny.toml)
+  notices-check    Fail if THIRD_PARTY_NOTICES.md is out of date
+  links            Check relative links and anchors in all Markdown files
+```
+
+The usual sequence: `make setup` once, then `make check` before you push,
+`make server` or `make demo` to try the result. `make server` writes
+`target/release-dist/release/offtray-server` through
+`scripts/build-release.sh`, which remaps build-machine paths (home directory,
+user name, repository path) and fails if any remain in the binary;
+`make desktop` does the same for the app bundle. `make e2e` runs the web UI's
+Playwright suite against the in-memory fake API; the suite against the real
+server binary is `corepack pnpm --filter @offtray/e2e test` (see
+[testing](testing.md)).
+
+## The commands underneath
+
+The raw commands, for one crate or package at a time:
 
 ```sh
-corepack enable                    # once
+corepack enable                    # once (or let `make setup` install a shim)
 pnpm install
 corepack pnpm --filter @offtray/web build   # web UI -> apps/web/dist
-cargo build --release -p offtray-server     # embeds apps/web/dist
+cargo build --release -p offtray-server     # embeds apps/web/dist (paths not remapped)
 ```
 
 `cargo build` works without Node: the server then embeds a placeholder page.
 The desktop app has its own Cargo workspace (`apps/desktop/src-tauri`) and its
 own instructions in [`apps/desktop/README.md`](../../apps/desktop/README.md).
 
-## Checks (from `AGENTS.md`)
+Checks (from `AGENTS.md`):
 
 ```sh
 # Rust (server and libraries)
@@ -44,9 +86,9 @@ pnpm test
 pnpm --filter @offtray/<pkg> test  # one package
 
 # Repository
-node scripts/check-links.mjs       # relative links in every Markdown file
-bash scripts/secret-audit.sh       # secrets and personal data (see the script header)
-cargo deny check                   # licenses, advisories, sources (needs cargo-deny)
+node scripts/check-links.mjs       # relative links in every Markdown file (make links)
+bash scripts/secret-audit.sh       # secrets and personal data (make secrets)
+cargo deny check                   # licenses, advisories, sources (make deny; needs cargo-deny)
 ```
 
 When several people or agents share one checkout, use
@@ -70,6 +112,7 @@ Origin guards reject by design. Two loops work:
 
 ```sh
 # 1. Against the real server (all guards intact): rebuild on change, serve from a directory
+offtray-server init --data-dir /tmp/offtray-demo --key-files --demo   # once
 corepack pnpm --filter @offtray/web exec vite build --watch --outDir /tmp/offtray-web &
 offtray-server run --data-dir /tmp/offtray-demo --web-root /tmp/offtray-web
 

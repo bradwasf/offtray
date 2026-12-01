@@ -47,12 +47,13 @@ IMAP access works either way.
 Apple's [settings page](https://support.apple.com/en-us/102525) (read
 2026-11-30) gives different user names for the two servers:
 
-- IMAP: "This is usually the name of your iCloud Mail email address (for
-  example, johnappleseed, not johnappleseed@icloud.com). If your email client
-  app can't connect to iCloud Mail using just the name of your email address,
-  try using the full address."
-- SMTP: "Your full iCloud Mail email address (for example,
-  johnappleseed@icloud.com, not johnappleseed)."
+- IMAP: usually just the name part of your iCloud Mail address (for
+  `name@example.com` that would be `name`); if that does not work, the full
+  address.
+- SMTP: the full iCloud Mail address.
+
+(Apple's page illustrates this with an example address; it is paraphrased
+here because the repository uses reserved example domains only.)
 
 Offtray follows that without guessing which form your account needs:
 

@@ -6,7 +6,14 @@ credentials. It is the fastest way to see Offtray and the basis of most tests.
 
 ## Start it
 
-Either at `init`:
+The quickest way, from a checkout after `make setup`:
+
+```sh
+make demo          # throwaway installation under target/demo; Ctrl-C stops it
+make clean-demo    # deletes it
+```
+
+With the binary directly, either at `init`:
 
 ```sh
 offtray-server init --data-dir /tmp/offtray-demo --key-files --demo
@@ -42,6 +49,12 @@ domain such as `example.com` or `.example`.
 Dates are moved to the present by whole weeks when an account is created, so
 weekday names stay right. Some dates written inside message bodies (quoted
 reply headers, travel and calendar text) are not rebased and can look stale.
+
+![The demo newsletter with its four remote images blocked and the "Load images" button, dark theme](../assets/screenshots/newsletter-images-blocked-dark.png)
+
+![The composer with a new message from the personal demo account, dark theme](../assets/screenshots/composer-dark.png)
+
+![The command palette listing actions and their keyboard shortcuts, light theme](../assets/screenshots/command-palette-light.png)
 
 ## What works in demo mode
 

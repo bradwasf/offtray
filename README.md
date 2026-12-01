@@ -14,20 +14,28 @@ no OAuth broker and no telemetry. You bring your own hosting.
 >
 > - Nothing has been tested against a live mail provider. The IMAP/SMTP and
 >   Gmail adapters are `fixture-tested` (against in-process protocol fakes and
->   a shared conformance suite); the provider presets are `implemented`.
-> - The Gmail adapter exists but is not yet composed into `offtray-server`,
->   so Gmail accounts cannot be added through the server yet.
+>   a shared conformance suite); the provider presets are `implemented`. Gmail
+>   is part of the server, tested end to end against a fake Gmail API, never
+>   against Google.
 > - There are no releases and no downloads. The only desktop builds are
 >   ad hoc signed local development builds you make yourself (there is no
 >   Apple Developer ID yet). Linux builds have not been run.
-> - Integration work is in progress: an end-to-end suite against real
->   servers, the desktop app with the real server, and an independent security
->   review. See [`docs/implementation-status.md`](docs/implementation-status.md)
->   and [`docs/acceptance-matrix.md`](docs/acceptance-matrix.md).
+> - An independent security review found 0 Critical, 0 High, 4 Medium and
+>   5 Low issues; all nine have been addressed, and an independent
+>   verification of the fixes is in progress
+>   ([report](docs/security/review-2026-12.md)).
+> - GitHub Actions workflows exist but have never run: Actions is disabled on
+>   the private repository. The test evidence comes from local runs
+>   ([acceptance matrix](docs/acceptance-matrix.md)).
 > - The mobile web app (PWA), the public website, a container image, Microsoft
 >   accounts, local AI features and push notifications are planned, not built.
+>   See [`docs/implementation-status.md`](docs/implementation-status.md).
 
-<!-- TODO(owner): add synthetic screenshots here (demo mode only, reserved domains). -->
+![The Offtray inbox with a conversation open, synthetic demo data, dark theme](docs/assets/screenshots/inbox-dark.png)
+
+<sub>Screenshots use the built-in synthetic demo data; every name and address
+is invented and uses reserved domains. More in the
+[guides](docs/getting-started/quickstart.md).</sub>
 
 ## What it is, and what it is not
 
@@ -49,7 +57,7 @@ runs is your choice:
    while that Mac is on and you are logged in.
 2. **On any machine you control, headless.** `offtray-server run` on a Mac
    mini, a home server or a NAS keeps mail syncing around the clock. You use
-   it from a browser or from the desktop app.
+   it from a browser or from the desktop app in client mode.
 3. **Desktop app as a client only (client mode).** The app connects to a
    server you host elsewhere and runs no mail engine itself.
 
@@ -68,7 +76,7 @@ with your certificate. Never expose the server to the public internet. See
 ## How it fits together
 
 ```text
- Mail providers (IMAP + SMTP; Gmail API adapter fixture-tested, not yet composed)
+ Mail providers (IMAP + SMTP, Gmail API)
             ^  outbound TLS only; hybrid post-quantum key exchange when the provider offers it
             |
  +----------+--------------------------------------------------+
@@ -78,7 +86,7 @@ with your certificate. Never expose the server to the public internet. See
  |   HTTP API /api/v1 + event stream, embedded web UI           |
  +----------^------------------------^-------------------------+
             |                        |
-   stdio pipe (host mode)     HTTP(S) + session cookie
+   stdio pipe (host mode)     HTTP(S): session cookie + session token
             |                        |
  +----------+-----------+   +--------+---------------------------+
  | Offtray desktop app  |   | Browsers on your devices, over     |
@@ -98,35 +106,41 @@ against the real service), `fixture-tested` (passes the conformance suite
 against in-process fakes), `live-tested` (verified against the real service;
 nothing is, yet). Details: [`docs/providers/`](docs/providers/README.md).
 
-| Provider                               | How                                                  | Sign-in                     | Status                                                           |
-| -------------------------------------- | ---------------------------------------------------- | --------------------------- | ---------------------------------------------------------------- |
-| iCloud Mail                            | IMAP/SMTP preset `icloud`                            | app-specific password       | `implemented`                                                    |
-| Fastmail                               | IMAP/SMTP preset `fastmail`                          | app password                | `implemented`                                                    |
-| Yahoo Mail                             | IMAP/SMTP preset `yahoo`                             | app password                | `implemented`                                                    |
-| Zoho Mail (two presets)                | IMAP/SMTP presets `zoho`, `zoho-pro`                 | app password or password    | `implemented` (zoho.com data center only)                        |
-| GMX (gmx.com), mail.com                | IMAP/SMTP presets `gmx`, `mail-com`                  | password                    | `implemented`                                                    |
-| Any other IMAP + SMTP server           | Custom                                               | password or app password    | `fixture-tested`                                                 |
-| Gmail / Google Workspace               | Gmail API, bring your own OAuth client               | OAuth (`gmail.modify` only) | adapter `fixture-tested`; not yet composed into `offtray-server` |
-| Demo mailbox                           | built-in mock provider                               | none                        | `fixture-tested`                                                 |
-| Microsoft (Outlook.com, Microsoft 365) | Microsoft Graph                                      |                             | planned, not built                                               |
-| POP3-only accounts, AOL preset, Proton | see [not supported](docs/providers/not-supported.md) |                             |                                                                  |
+| Provider                               | How                                                  | Sign-in                                                                                 | Status                                    |
+| -------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------- |
+| iCloud Mail                            | IMAP/SMTP preset `icloud`                            | app-specific password; user names derived from the address (IMAP tries two forms, once) | `implemented`                             |
+| Fastmail                               | IMAP/SMTP preset `fastmail`                          | app password                                                                            | `implemented`                             |
+| Yahoo Mail                             | IMAP/SMTP preset `yahoo`                             | app password                                                                            | `implemented`                             |
+| Zoho Mail (two presets)                | IMAP/SMTP presets `zoho`, `zoho-pro`                 | app password or password                                                                | `implemented` (zoho.com data center only) |
+| GMX (gmx.com), mail.com                | IMAP/SMTP presets `gmx`, `mail-com`                  | password                                                                                | `implemented`                             |
+| Any other IMAP + SMTP server           | Custom (optional separate SMTP user name)            | password or app password                                                                | `fixture-tested`                          |
+| Gmail / Google Workspace               | Gmail API, bring your own OAuth client               | OAuth (`gmail.modify` only)                                                             | `fixture-tested`                          |
+| Demo mailbox                           | built-in mock provider                               | none                                                                                    | `fixture-tested`                          |
+| Microsoft (Outlook.com, Microsoft 365) | Microsoft Graph                                      |                                                                                         | planned, not built                        |
+| POP3-only accounts, AOL preset, Proton | see [not supported](docs/providers/not-supported.md) |                                                                                         |                                           |
 
 ## Security and privacy
 
 Summary; the full model is in [`docs/security/`](docs/security/README.md) and
 [`SECURITY.md`](SECURITY.md).
 
-- **No default password, no first-visitor takeover.** A new server prints a
-  one-time setup code on its own console. Further devices sign in with a
-  passkey (on an HTTPS origin), a short-lived pairing code, or a recovery
-  code.
-- **Every request is checked**, on loopback too: Host allowlist
-  (DNS-rebinding defence), exact `Origin` on writes, CSRF token, session
-  cookie (`HttpOnly`, `SameSite=Strict`), rate limits. No CORS.
+- **No default password, no first-visitor takeover.** A new server writes a
+  one-time setup code to its own console only (a terminal, or a private file
+  in the data directory when there is no terminal). Further devices sign in
+  with a passkey (on an HTTPS origin), a short-lived pairing code, or a
+  recovery code.
+- **The cookie alone never authenticates.** Every session request, reads
+  included, needs the `HttpOnly` session cookie **and** a per-session token
+  that only a sign-in returns. Requests are also checked for Host
+  (DNS-rebinding defence), exact `Origin` on writes, rate limits and
+  connection limits. No CORS. Sensitive changes, minting a pairing code and
+  registering a passkey also need a sign-in from the last 60 minutes.
 - **Mail is treated as hostile.** HTML is sanitized on the server by two
-  independent allowlist passes and rendered only in a sandboxed frame with no
-  scripts and a `default-src 'none'` policy. Remote images load only when you
-  ask, per message. Attachments are never opened automatically.
+  independent allowlist passes under size, attribute and time limits, and
+  rendered only in a sandboxed frame with no scripts and a
+  `default-src 'none'` policy. Remote images load only when you ask, per
+  message.
+  Attachments are never opened automatically.
 - **Encryption at rest.** The database (SQLCipher, AES-256 with per-page
   HMAC) and the attachment store (AES-256-GCM, separate key) are encrypted
   with random 256-bit keys kept in the macOS Keychain or in key files outside
@@ -153,7 +167,9 @@ Summary; the full model is in [`docs/security/`](docs/security/README.md) and
   (and Google's OAuth and Gmail endpoints for Gmail accounts). Update checks
   are off and no update-check code exists. See
   [`docs/security/network-destinations.md`](docs/security/network-destinations.md).
-- No security audit has been completed. An independent review is in progress.
+- An independent security review is published in
+  [`docs/security/review-2026-12.md`](docs/security/review-2026-12.md); the
+  verification of its fixes is still in progress.
 
 Report vulnerabilities privately: [`SECURITY.md`](SECURITY.md).
 
@@ -163,75 +179,83 @@ Measured on an Apple M5 Pro, macOS 27, release builds, synthetic demo data
 (2026-11-30 and 2026-12-01). These are measurements on that machine, not
 guarantees.
 
-| What                                                  | Measured                                                                                |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `offtray-server` binary, stripped, web UI embedded    | about 19.8 MB                                                                           |
-| Idle server, two demo accounts, one open event stream | 0.0 % CPU, 0 idle wakeups, about 12 MB memory footprint (about 26-29 MB RSS), 2 threads |
-| Storage benchmark, 100 000 messages: inbox page       | about 0.15 ms p95                                                                       |
-| Storage benchmark, 100 000 messages: search           | 0.07 to 6.7 ms depending on the query                                                   |
-| Desktop app bundle (before the real server is added)  | about 12 MB                                                                             |
+| What                                                          | Measured                                                                                |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `offtray-server` binary, stripped, web UI embedded            | about 20 MB (19.8 MB measured earlier; 20,859,216 bytes for the build of 2026-11-30)    |
+| Idle server, two demo accounts, one open event stream         | 0.0 % CPU, 0 idle wakeups, about 12 MB memory footprint (about 26-29 MB RSS), 2 threads |
+| Storage benchmark, 100 000 messages: inbox page               | about 0.15 ms p95                                                                       |
+| Storage benchmark, 100 000 messages: search                   | 0.07 to 6.7 ms depending on the query                                                   |
+| Desktop app with the real server bundled: `Offtray.app` / DMG | 31 MB / 15 MB                                                                           |
+
+The desktop app's idle footprint per process is in
+[`apps/desktop/README.md`](apps/desktop/README.md).
 
 ## Quickstart
 
 Prerequisites: macOS on Apple Silicon (the only platform built so far), the
 Rust toolchain from [rustup](https://rustup.rs) (the version is pinned in
-`rust-toolchain.toml`), Node.js 24, and Git. Linux is untested; see
-[`docs/self-hosting/linux.md`](docs/self-hosting/linux.md).
+`rust-toolchain.toml`), Node.js 24 with Corepack, and Git. Linux is untested;
+see [`docs/self-hosting/linux.md`](docs/self-hosting/linux.md).
+
+The `Makefile` is the front door (`make help` lists every target):
+
+```text
+  setup            Install the pinned pnpm (via corepack) and all JavaScript dependencies
+  check            Everything CI checks: Rust fmt, clippy, tests, cargo-deny; TypeScript typecheck, lint, format, tests
+  server           Build the web UI, then offtray-server (release, build paths remapped and verified)
+  demo             Run the server on synthetic demo data in a throwaway directory (Ctrl-C stops it)
+  desktop          Build the macOS app and DMG around the freshly built server (Apple Silicon)
+  audit            Secret and personal-data audit, cargo-deny, pnpm audit (runs all, fails if any fails)
+  notices          Regenerate THIRD_PARTY_NOTICES.md (fails on a license outside deny.toml)
+  links            Check relative links and anchors in all Markdown files
+```
 
 ### a) Five-minute demo, no secrets
-
-Two synthetic accounts, no real provider, keys in throwaway files.
 
 ```sh
 git clone https://github.com/bradwasf/offtray.git
 cd offtray
-corepack enable
-pnpm install
-corepack pnpm --filter @offtray/web build      # the web UI, embedded at build time
-cargo build --release -p offtray-server
-
-./target/release/offtray-server init --data-dir /tmp/offtray-demo --key-files --demo
-./target/release/offtray-server run --data-dir /tmp/offtray-demo
+make setup
+make demo
 ```
 
-`run` prints `Owner setup code: XXXX-XXXX-XXXX-XXXX-XXXX`. Open
-<http://127.0.0.1:8484> on the same machine and enter it. Stop with Ctrl-C;
-remove the demo with `rm -rf /tmp/offtray-demo /tmp/offtray-demo.keys`.
-More: [`docs/getting-started/demo-mode.md`](docs/getting-started/demo-mode.md).
+`make demo` builds the UI and the server, creates a throwaway installation
+under `target/demo` with two synthetic accounts and keys in plain files
+(never the Keychain), and runs it on `127.0.0.1:8484`. On a terminal it
+prints `Owner setup code: XXXX-XXXX-XXXX-XXXX-XXXX`. Open
+<http://127.0.0.1:8484> on the same machine and enter it. Ctrl-C stops it;
+`make clean-demo` deletes it. More:
+[`docs/getting-started/demo-mode.md`](docs/getting-started/demo-mode.md).
 
 ### b) Self-host on your own machine
 
 ```sh
-./target/release/offtray-server init     # macOS: keys in the login Keychain
-./target/release/offtray-server run      # loopback only, prints the setup code
+make server                                        # -> target/release-dist/release/offtray-server
+target/release-dist/release/offtray-server init    # macOS: keys in the login Keychain
+target/release-dist/release/offtray-server run     # loopback only; prints the setup code
 ```
 
-Then claim the server at <http://127.0.0.1:8484>, save your recovery codes, and
+Claim the server at <http://127.0.0.1:8484>, save your recovery codes, and
 make it reachable from your other devices privately, for example with
-Tailscale Serve:
-
-```sh
-tailscale serve --bg http://127.0.0.1:8484
-```
-
-and register the HTTPS address Tailscale shows under Settings > Hosting.
-Step by step: [`docs/self-hosting/`](docs/self-hosting/README.md),
+Tailscale Serve (`tailscale serve --bg http://127.0.0.1:8484`), then register
+the HTTPS address Tailscale shows under Settings > Hosting. Step by step:
+[`docs/self-hosting/`](docs/self-hosting/README.md),
 [`docs/self-hosting/first-run.md`](docs/self-hosting/first-run.md),
 [`docs/self-hosting/remote-access.md`](docs/self-hosting/remote-access.md).
+
+![First-run setup: the step for reaching the server from other devices, light theme](docs/assets/screenshots/setup-remote-access-light.png)
 
 ### c) Build the desktop app (local development build)
 
 ```sh
-corepack pnpm --filter @offtray/web build
-cargo build --release -p offtray-server
-apps/desktop/scripts/build.sh --server target/release/offtray-server
+make desktop
 ```
 
-This produces an ad hoc signed `Offtray.app` and DMG under
+This builds the server, bundles it into an ad hoc signed `Offtray.app`, runs
+the app's smoke test and writes the app and a DMG under
 `apps/desktop/artifacts/`, labelled **local development build**. It runs only
 on the Mac that built it; do not distribute it and do not work around
-Gatekeeper to run it elsewhere. Running the app with the real server is still
-being integrated. Details:
+Gatekeeper to run it elsewhere. Details:
 [`docs/getting-started/desktop-app.md`](docs/getting-started/desktop-app.md).
 
 ## Repository layout
@@ -241,7 +265,7 @@ being integrated. Details:
 | `crates/offtray-server`                          | The `offtray-server` executable: CLI, HTTP API, embedded UI, desktop stdio protocol |
 | `crates/offtray-engine`                          | Sync workers, durable mutation outbox, send pipeline, schedulers                    |
 | `crates/offtray-storage`                         | SQLCipher database, migrations, FTS5 search, encrypted blob store                   |
-| `crates/offtray-security`                        | Sessions, CSRF, guards, passkeys, codes, secret stores, cryptographic helpers       |
+| `crates/offtray-security`                        | Sessions, guards, passkeys, codes, secret stores, cryptographic helpers             |
 | `crates/offtray-mail`                            | MIME parsing, HTML sanitizer, threading, search parsing, MIME construction          |
 | `crates/offtray-tls`                             | TLS policy (Rustls + AWS-LC)                                                        |
 | `crates/offtray-provider-*`                      | Provider adapters: IMAP/SMTP, Gmail, mock (demo)                                    |
@@ -251,7 +275,9 @@ being integrated. Details:
 | `apps/desktop`                                   | Tauri desktop app for macOS                                                         |
 | `packages/contracts`                             | Zod schemas and route table: the source of truth for the HTTP contract              |
 | `packages/ui`, `packages/testing*`               | Design tokens and primitives; synthetic mail generator and protocol fakes           |
+| `tests/e2e`                                      | End-to-end suite: the real server binary in Chromium and WebKit                     |
 | `fixtures/`                                      | Generated synthetic fixture packs                                                   |
+| `scripts/`, `Makefile`                           | Release build, audits, notices, link check                                          |
 | `docs/`                                          | Documentation (start at [`docs/README.md`](docs/README.md))                         |
 
 ## Documentation
@@ -282,5 +308,6 @@ addresses, credentials or hostnames.
 
 ## License
 
-Apache License 2.0; see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). "Offtray"
-was chosen by the project owner; no trademark clearance is implied.
+Apache License 2.0; see [`LICENSE`](LICENSE), [`NOTICE`](NOTICE) and
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). "Offtray" was chosen by
+the project owner; no trademark clearance is implied.

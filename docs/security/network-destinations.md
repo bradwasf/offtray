@@ -15,8 +15,11 @@ connection that is not on this list, that is a bug: please report it
 
 Notes:
 
-- The Gmail adapter is not yet composed into `offtray-server`; today a server
-  build contacts no Google endpoint.
+- Google endpoints are contacted only when a Gmail account exists or is being
+  added. Removing a Gmail account revokes its token at
+  `oauth2.googleapis.com` (best effort). A build cannot point the adapter
+  anywhere else: test endpoints exist only in test builds
+  (`crates/offtray-server/tests/gmail.rs` checks this).
 - `accounts.google.com` is the consent page. Offtray builds the link; **your
   browser** opens it, the server does not connect to it.
 - Gmail endpoints are constants in the code; no URL from a response is ever
@@ -34,7 +37,7 @@ Notes:
 | Your Offtray server's origin        | Always: same-origin `/api/v1` and the event stream                                   |
 | Hosts of remote images in a message | Only after you choose "Load images" for that message                                 |
 | A link's destination                | Only after you click it and confirm the destination dialog; it opens in your browser |
-| `accounts.google.com`               | Only when you click the sign-in link while adding a Gmail account (once composed)    |
+| `accounts.google.com`               | Only when you click the sign-in link while adding a Gmail account                    |
 
 The UI uses system fonts and bundled assets: no CDN, no remote fonts, no
 analytics. The desktop app enforces this with a content rule list that blocks

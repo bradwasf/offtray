@@ -5,21 +5,24 @@ Honest phases, not dates. Status is tracked in
 [`docs/acceptance-matrix.md`](docs/acceptance-matrix.md); this page says what
 comes next and why.
 
-## Now: finish the first slice
+## Done in the first slice
 
-- **Real-server end-to-end suite** (in progress): the real binary against real
-  protocol servers, beyond the in-process fakes.
-- **Desktop app with the real server** (in progress): host mode supervising
-  `offtray-server desktop-host` instead of the stub.
-- **Independent security review** (in progress): report to be published as
-  `docs/security/review-2026-12.md`; findings fixed or explicitly accepted.
-- **Compose the Gmail adapter into the server**: the adapter is
-  fixture-tested but `offtray-server` does not offer it yet. In the desktop
-  sandbox, opening the consent page also needs a shell-side flow that the
-  contract does not have yet.
-- **Release hygiene before the repository goes public**: CI running the
-  checks in `AGENTS.md`, `cargo deny`, the secret audit and the link check;
-  `THIRD_PARTY_NOTICES.md`.
+The real-server end-to-end suite, the desktop app with the real server, the
+Gmail adapter inside the server, the `Makefile` front door with path-clean
+release builds, audits and `THIRD_PARTY_NOTICES.md`, and an independent
+security review with all nine findings addressed. Details in
+[`docs/implementation-status.md`](docs/implementation-status.md).
+
+## Now
+
+- **Verification of the review fixes** (in progress): being appended to
+  [`docs/security/review-2026-12.md`](docs/security/review-2026-12.md) by the
+  reviewer; anything it finds gets fixed or explicitly accepted.
+- **First CI runs**: the workflows in `.github/workflows/` have never run
+  (Actions is disabled on the private repository); expect small fixes on the
+  first runs.
+- **Gmail from the desktop app**: opening Google's consent page from the
+  sandboxed server needs a shell-side flow the contract does not have yet.
 
 ## Next: earn the statuses
 
@@ -31,8 +34,8 @@ comes next and why.
   [`docs/self-hosting/linux.md`](docs/self-hosting/linux.md).
 - **Signed, notarized macOS builds** once an Apple Developer ID exists (owner
   prerequisite). Until then, local development builds only.
-- **Trusted-proxy configuration**, so per-client rate limits work behind a
-  reverse proxy.
+- **Desktop checks that need a person**: client mode over HTTPS in the
+  webview, real window drags, native menus, notifications, launch at login.
 - **Provider drafts**: drafts are local today.
 
 ## Later: planned, not started
@@ -60,20 +63,18 @@ broker or telemetry.
 Small, real tasks found while writing the documentation. Each is
 self-contained; open an issue to claim one.
 
-1. `offtray-server version --help` prints the top-level help instead of
-   help for `version` (`crates/offtray-server/src/cli.rs`).
-2. `offtray-server backup` reports "1 files"; pluralise the message
-   (`crates/offtray-server/src/commands/backup.rs`).
-3. `packages/contracts` has no README; write one (purpose, layout, the
+1. `packages/contracts` has no README; write one (purpose, layout, the
    `openapi` and `openapi:check` scripts, the mirror rule).
-4. `crates/offtray-storage/README.md` says `SCHEMA_VERSION` is 2; the engine
-   adds migration 3 and `doctor` reports schema 3. Reconcile the README.
-5. Several READMEs still point at `legacy/...` paths that were removed
-   (`crates/offtray-security`, `crates/offtray-mail`, `apps/desktop`); reword
-   them to refer to git history.
-6. The add-account screen describes `fixture-tested` as "Tested against
-   recorded protocol fixtures"; the fakes are live in-process servers, not
-   recordings (`apps/web/src/features/settings/AddAccount.tsx`).
-7. Add an automated test for the manual restore procedure in
+2. `crates/offtray-mail/README.md` and `apps/desktop/README.md` still point at
+   `legacy/...` paths that were removed; reword them to refer to git history.
+3. The first-run claim screen says the setup code is "printed in the terminal";
+   without a terminal it is in `setup-code.txt` in the data directory. Mention
+   the file (`apps/web/src/features/setup/Setup.tsx`).
+4. `offtray-server run --help` and the "Next steps" text of `init` say the
+   setup code is printed; add the `setup-code.txt` case
+   (`crates/offtray-server/src/cli.rs`, `src/commands/init.rs`).
+5. The desktop welcome screen lists Outlook among the providers; Microsoft
+   accounts are planned, not built (`apps/desktop/ui/src/screens/Welcome.tsx`).
+6. Add an automated test for the manual restore procedure in
    [`docs/self-hosting/server.md`](docs/self-hosting/server.md), or a
    `restore` command.

@@ -31,13 +31,51 @@ once it makes releases. There are no releases yet.
 - Generic IMAP/SMTP adapter with presets for iCloud Mail, Fastmail, Yahoo
   Mail, Zoho Mail, GMX and mail.com (fixture-tested adapter, presets
   implemented, not live-tested).
-- Gmail API adapter with bring-your-own OAuth client (fixture-tested, not
-  live-tested, not yet composed into the server).
+- Gmail API adapter with bring-your-own OAuth client, composed into the
+  server (OAuth start, redirect and callback, account creation, token
+  revocation on removal); fixture-tested, never tested against Google.
+- Optional separate SMTP user name; for iCloud the add-account form derives
+  the user names and setup tries the IMAP sign-in at most once more with the
+  full address.
+- Outbox decisions: "delivery uncertain" sends offer It was sent / Restore
+  draft, overdue scheduled sends offer Send now / Restore draft.
+- `offtray-server doctor --backup DIR` verifies a backup; `backup` states what
+  it does not contain.
+- `access.trusted_proxies`: forwarded client addresses from listed proxies key
+  the rate limits (rate limiting only).
+- `Makefile` front door (`setup`, `server`, `demo`, `check`, `desktop`,
+  `audit`, `notices`, `links`), release builds with build paths remapped and
+  verified, `THIRD_PARTY_NOTICES.md`, GitHub Actions workflows (not yet run).
+- End-to-end suite against the real server binary in Chromium and WebKit
+  (`tests/e2e`).
+- The desktop app bundles the real server by default; client mode signs in
+  with a pairing code.
 - Mock provider and synthetic demo mode.
 - React web UI and a Tauri desktop app for macOS (local development builds
   only).
 - Documentation: README, self-hosting, providers, security, architecture
   decision records, development guides, acceptance matrix.
+
+### Security
+
+Fixes for the independent review of December 2026
+([report](docs/security/review-2026-12.md)):
+
+- F-01: minting a pairing code and registering a passkey need a recent
+  sign-in; a paired session inherits the minting session's sign-in time.
+- F-02: the session cookie alone never authenticates; every session route
+  also needs the per-session token.
+- F-03: per-client connection cap, header, idle and body deadlines, anonymous
+  in-flight cap, eviction of the oldest anonymous connection.
+- F-04: per-tag attribute caps, per-parse element caps and a time budget in
+  the HTML sanitizer.
+- F-05: trusted proxies for rate limiting.
+- F-06: wrong guesses no longer burn setup or pairing codes or lock the
+  desktop bootstrap secret.
+- F-07: without a terminal, the setup code goes to a 0600 file instead of the
+  log.
+- F-08: the mock provider's data module is tracked.
+- F-09: release binaries and the desktop bundle carry no build-machine paths.
 
 ### Removed
 

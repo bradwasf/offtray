@@ -23,12 +23,12 @@ your mail providers; it needs **no** inbound access from the internet.
 
 ## Decide how your devices reach it
 
-| Option                            | Good for                                                         | Notes                                                                         |
-| --------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Same machine only                 | A desktop, or trying it out                                      | `http://127.0.0.1:8484`, nothing to configure                                 |
-| **Tailscale Serve** (recommended) | Phones, laptops and other computers, anywhere                    | Private tailnet, valid HTTPS certificate, nothing exposed to the internet     |
-| Your own HTTPS reverse proxy      | A home network or VPN you already run                            | No trusted-proxy support yet: all clients share the proxy's rate-limit bucket |
-| Built-in HTTPS listener           | A private network where you already have certificates for a name | TLS 1.3 only, your certificate and key                                        |
+| Option                            | Good for                                                         | Notes                                                                                      |
+| --------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Same machine only                 | A desktop, or trying it out                                      | `http://127.0.0.1:8484`, nothing to configure                                              |
+| **Tailscale Serve** (recommended) | Phones, laptops and other computers, anywhere                    | Private tailnet, valid HTTPS certificate, nothing exposed to the internet                  |
+| Your own HTTPS reverse proxy      | A home network or VPN you already run                            | List the proxy in `access.trusted_proxies` for per-client rate limits (rate limiting only) |
+| Built-in HTTPS listener           | A private network where you already have certificates for a name | TLS 1.3 only, your certificate and key                                                     |
 
 Details and the security model: [remote access](remote-access.md). Never
 expose the server to the public internet, and never use Tailscale Funnel for

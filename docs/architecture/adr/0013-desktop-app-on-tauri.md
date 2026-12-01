@@ -1,9 +1,10 @@
 # 0013. Desktop app on Tauri
 
-**Status:** accepted, implementation in progress. The app, its policies and
-its smoke test exist and run against a stub server; integration with the real
-`offtray-server` is in progress. Only ad hoc signed local development builds
-exist (no Apple Developer ID).
+**Status:** accepted. The app bundles the real `offtray-server` by default,
+runs in the App Sandbox, and its smoke test (46 checks in a sandboxed build)
+drives the real server and UI. Only ad hoc signed local development builds
+exist (no Apple Developer ID), and some behaviour can only be verified by a
+person (see Consequences).
 
 ## Context
 
@@ -23,10 +24,16 @@ the server's web UI while giving remote content as little power as possible.
   exactly `app-sandbox` + `inherit`.
 - **Capabilities pinned to the server origin.** The main window gets, per
   launch of an origin, a runtime capability whose `remote.urls` is exactly
-  that origin with two permissions (`allow-shell-post`, `allow-shell-window`).
-  No core or plugin permission is granted to remote content.
+  that origin with three permissions: `allow-shell-post` and Tauri's own
+  `core:window:allow-start-dragging` and
+  `core:window:allow-internal-toggle-maximize` (for its drag-region handler).
+  No other core or plugin permission is granted to remote content.
 - **Bridge.** A frozen `window.__OFFTRAY_SHELL__` exists only in the main frame
-  at the active origin and accepts four validated messages. `open_external`
+  at the active origin and accepts four validated messages. In host mode it
+  also carries the session token of the app's desktop session (the server
+  requires it next to the cookie, [0007](0007-request-origin-model.md)); in
+  client mode it carries none and the owner signs in through the server's own
+  sign-in screen. `open_external`
   accepts `http`, `https` and `mailto` only after a real key or mouse press in
   the app. There is no file, process, shell or network bridge.
 - **Navigation, requests, downloads**: URL-only navigation policy (active
@@ -49,7 +56,16 @@ What Tauri cannot enforce, compared with the Swift shell:
 
 Passkeys in the webview are not expected to work for self-hosted domains
 (WebAuthn in `WKWebView` needs Associated Domains bound to a Developer ID
-team) and are untested; pairing codes work. The Keychain items use the login
+team) and are untested; pairing codes work (client mode with pairing-code
+sign-in is verified by an automated test over loopback HTTP). Loading an
+`https://` server with a private CA in the webview is not verified: the
+webview trusts only the system trust store. Real mouse drags, clicks on the
+native menus, the save panel, notifications on screen and launch at login need
+a person and have not been verified.
+
+Measured for the build of 2026-11-30: `Offtray.app` 31 MB, DMG 15 MB; idle
+with the window hidden, the app about 27 MB footprint and WebKit's page
+process about 98 MB, both at 0.0 % CPU (`apps/desktop/README.md`). The Keychain items use the login
 keychain (the data-protection keychain needs an entitlement an ad hoc build
 cannot have), so a rebuilt app asks once for access to existing keys.
 

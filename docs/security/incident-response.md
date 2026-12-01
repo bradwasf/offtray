@@ -39,8 +39,15 @@ export.
 4. If recovery codes were stored on the device, regenerate them (this
    invalidates the old set).
 5. The device's own operating-system protections (passcode, disk encryption,
-   remote wipe) matter too: a browser session survives until it is revoked or
+   remote wipe) matter too: a browser session (its cookie plus the session
+   token the browser stores for that origin) survives until it is revoked or
    expires (7 days idle, 30 days at most).
+
+Revoking a session works from any signed-in device. Deleting a passkey,
+regenerating recovery codes and creating a pairing code need a sign-in from
+the last 60 minutes on the device you use; if you are asked to
+sign out and sign in again, do that first (a console pairing code counts as a
+fresh sign-in).
 
 ## The server host is compromised
 
@@ -62,23 +69,27 @@ the host.
    (local drafts, pins, snoozes), but the backup opens only with the old keys,
    which you must now treat as exposed. Prefer a fresh installation; if you do
    restore, do it on a clean host and replace credentials anyway.
-6. If the compromise came through Offtray itself, please report it
+6. If `setup-code.txt` existed in the data directory, treat the code in it as
+   known; on a fresh installation it does not matter.
+7. If the compromise came through Offtray itself, please report it
    ([`SECURITY.md`](../../SECURITY.md)).
 
 ## The server host fails (disk, hardware) without compromise
 
 1. Your mail is at your providers; nothing there is lost.
 2. On a new or repaired host, build and install `offtray-server`.
-3. If you have a backup **and** its keys: restore it as described in
+3. If you have a backup **and** its keys: check it with
+   `offtray-server doctor --backup DIR`, restore it as described in
    [`server.md`](../self-hosting/server.md) (restore section), then re-enter
-   provider credentials if they were not restored (backups do not contain
-   them).
+   provider credentials if you did not back them up separately (backups do
+   not contain them).
 4. Without a backup or without the keys: create a new installation and add
    your accounts again. App-local data (unsent local drafts, pins, snoozes,
    priorities) is lost.
-5. Sends that were in flight when the host failed may be in an `unknown`
-   state after a restore; check your provider's Sent folder before sending
-   again. Offtray never retries them automatically.
+5. Sends that were in flight when the host failed may show as "delivery
+   uncertain" after a restore; check your provider's Sent folder, then choose
+   **It was sent** or **Restore draft**. Offtray never retries them
+   automatically.
 
 ## Keys are lost but the host is fine
 

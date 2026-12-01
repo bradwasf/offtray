@@ -7,10 +7,17 @@ is opt-in and should always stay on a private network.
 ## The security model
 
 - **Loopback is not a trust boundary, and neither is a private network or a
-  reverse proxy.** Every request on every listener needs a valid session and
-  passes the same checks: Host allowlist (DNS-rebinding defence), exact
-  `Origin` on every write and on the event stream, CSRF token on every write,
-  rate limits. CORS is never enabled.
+  reverse proxy.** Every request on every listener passes the same checks:
+  Host allowlist (DNS-rebinding defence), exact `Origin` on every write and on
+  the event stream, rate limits and connection limits. CORS is never enabled.
+- **A session is two credentials.** Every session request, reads, attachment
+  downloads and the event stream included, needs the `HttpOnly` session
+  cookie **and** the session token (sent as `X-CSRF-Token`) that only a
+  sign-in returns. The cookie alone never authenticates. This matters on
+  loopback: browsers do not isolate cookies by port, so any other service on
+  `127.0.0.1` that your browser visits can see Offtray's loopback cookie. On a
+  registered HTTPS origin the cookie is a `__Host-` cookie shared with nothing
+  else, which is one more reason to use one for other devices.
 - **Other devices must use an origin you registered.** The server accepts
   `Host` and `Origin` only for its loopback address and for the exact HTTPS
   origins you registered (at most 8, `https://host[:port]`, no paths). A
@@ -18,11 +25,13 @@ is opt-in and should always stay on a private network.
 - **HTTPS is required for other devices.** Registered origins are always
   `https://`. Session cookies on them carry the `__Host-` prefix and `Secure`,
   and the server sends HSTS for them.
-- **Forwarded headers are ignored.** `X-Forwarded-*`, `Forwarded`,
-  `X-Real-IP`, `Remote-User` and similar proxy identity headers are never used
-  for authentication, and in this version there is no trusted-proxy setting
-  at all. Identity headers that Tailscale Serve adds are ignored too: being on
-  your tailnet does not sign anyone in.
+- **Forwarded headers never authenticate.** `X-Forwarded-*`, `Forwarded`,
+  `X-Real-IP`, `Remote-User` and similar proxy identity headers are ignored,
+  with one exception: for requests from an address you list in
+  `access.trusted_proxies`, the client address in `X-Forwarded-For` is used
+  as the **rate-limit key**, and for nothing else (see
+  [trusted proxies](#trusted-proxies)). Identity headers that Tailscale Serve
+  adds are ignored too: being on your tailnet does not sign anyone in.
 - **Passkeys need a relying-party ID** registered together with the origins.
 
 ## Option 1: Tailscale Serve (recommended)
@@ -68,9 +77,14 @@ and the certificate. Its WireGuard transport is not post-quantum; the HTTPS
 session inside it is terminated by Tailscale on the server machine and
 forwarded to Offtray over loopback.
 
-Limitation: Tailscale Serve connects to Offtray from `127.0.0.1`, so all
-remote clients share one rate-limit bucket. Someone on your tailnet who
-guesses codes can burn your active pairing code (a nuisance, not a bypass).
+Rate limits: Tailscale Serve connects to Offtray from `127.0.0.1`, so unless
+you list it as a trusted proxy, all remote clients share one rate-limit
+bucket, and someone on your tailnet who guesses codes can make the sign-in
+rate limit apply to you as well (a nuisance, not a bypass: wrong guesses do
+not burn codes). Whether Serve sets `X-Forwarded-For` is not stated in
+Tailscale's Serve documentation (checked 2026-11-30) and has not been
+verified; if it does not, listing `127.0.0.1` changes nothing. See
+[trusted proxies](#trusted-proxies).
 
 ## Option 2: your own HTTPS reverse proxy
 
@@ -85,11 +99,36 @@ network behind its router, or a VPN):
    server sends a keep-alive every 50 seconds).
 4. Register the exact address, for example `https://mail.example.com`.
 
-**Trusted-proxy limitation.** This version has no trusted-proxy
-configuration. The server ignores `X-Forwarded-For`, so every client appears
-to come from the proxy's address: per-client rate limits become one shared
-limit, and logs show the proxy. Do not put an authentication scheme in the
-proxy and expect Offtray to trust it; Offtray always requires its own session.
+Without further configuration every client appears to come from the proxy's
+address, so per-client rate limits become one shared limit. If your proxy sets
+`X-Forwarded-For`, list the proxy's address in `access.trusted_proxies` (next
+section). Do not put an authentication scheme in the proxy and expect Offtray
+to trust it; Offtray always requires its own session.
+
+## Trusted proxies
+
+`access.trusted_proxies` in `offtray.toml` is a list of exact IP addresses,
+for example `["127.0.0.1"]` for a proxy on the same machine:
+
+```toml
+[access]
+trusted_proxies = ["127.0.0.1"]
+```
+
+What it does: for a request whose TCP peer is one of these addresses, the
+server takes the client address from `X-Forwarded-For` (the right-most entry
+that is not itself a trusted proxy) and uses it as the key for **rate
+limiting**, so each client behind the proxy gets its own limits.
+
+What it does not do: it never affects sign-in or sessions, the scheme, the
+Host and Origin checks, or which origins are allowed. A forged
+`X-Forwarded-For` from an untrusted address is ignored. Only `X-Forwarded-*`
+is read, not RFC 7239 `Forwarded`.
+
+List a proxy only if it is the sole path to the server and it overwrites or
+appends `X-Forwarded-For` itself; otherwise a client could choose its own
+rate-limit key. Leave the list empty when nothing sits in front of the
+server.
 
 ## Option 3: the built-in HTTPS listener
 
@@ -128,6 +167,8 @@ Two ways:
   on `run`, or `access.origins` / `access.relying_party_id` in `offtray.toml`.
   These are used only until origins are set in the web UI; this is how the
   very first enrolment can happen through Tailscale Serve or a proxy.
+
+![Settings > Hosting: the listening address, registered addresses and the passkey domain, dark theme](../assets/screenshots/settings-hosting-dark.png)
 
 Rules (enforced by `validate_host_config` in `offtray-security`):
 
