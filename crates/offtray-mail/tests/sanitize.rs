@@ -740,3 +740,41 @@ fn builds_a_forward_header_block() {
     assert!(q.text.contains("Subject: Plans\nTo: owner@example.org"));
     assert!(find_violations(&q.html, false).is_empty());
 }
+
+/// The escaped-text fallback (taken when the output would exceed the cap)
+/// is safe, stays under the cap and is a fixed point; placeholder code
+/// points in the input cannot forge escapes (finding F-10).
+#[test]
+fn the_escaped_text_fallback_is_safe_bounded_and_idempotent() {
+    let options = SanitizeEmailOptions {
+        limits: SanitizeLimits {
+            max_output_bytes: 4_000,
+            ..SanitizeLimits::default()
+        },
+        ..SanitizeEmailOptions::default()
+    };
+    let inputs = [
+        "&".repeat(2_000),
+        "\u{a0}x".repeat(1_000),
+        format!(
+            "<p title=\"{}\">a&amp;b &lt;c&gt; \u{a9}\u{100026}\u{1000a0}</p>",
+            "&".repeat(900)
+        )
+        .repeat(5),
+        "<script>alert(1)</script>&lt;img src=x onerror=alert(1)&gt;\r\n\u{1}".repeat(200),
+    ];
+    for input in &inputs {
+        let first = sanitize_email_html(input, &options);
+        assert!(first.html.len() <= 4_000, "{}", first.html.len());
+        assert!(first.degraded_to_text && first.truncated);
+        assert!(
+            find_violations(&first.html, false).is_empty(),
+            "{}",
+            first.html
+        );
+        assert!(!first.html.contains(['\u{1}', '\u{100026}', '\u{1000a0}']));
+        assert!(is_parse_stable(&first.html), "{}", first.html);
+        let second = sanitize_email_html(&first.html, &options);
+        assert_eq!(second.html, first.html);
+    }
+}

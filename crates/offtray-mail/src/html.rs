@@ -11,14 +11,13 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use html5ever::interface::{ElementFlags, NodeOrText, QuirksMode, TreeSink};
-use html5ever::serialize::{SerializeOpts, TraversalScope, serialize};
 use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::{
     BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
 };
 use html5ever::tree_builder::{TreeBuilder, TreeBuilderOpts};
 use html5ever::{Attribute, LocalName, QualName, TokenizerResult, local_name, ns};
-use markup5ever_rcdom::{Handle, Node, NodeData, RcDom, SerializableHandle};
+use markup5ever_rcdom::{Handle, Node, NodeData, RcDom};
 
 pub(crate) mod guard;
 pub(crate) mod quote;
@@ -486,20 +485,222 @@ fn empty_body() -> Handle {
 }
 
 /// Serializes the children of `node` with the HTML fragment serialization
-/// algorithm.
+/// algorithm, byte for byte as html5ever's serializer (scripting disabled)
+/// writes it, in one linear pass.
+///
+/// html5ever's own `write_escaped` searches for the next `<`, `>` (or `"`)
+/// over the rest of the text before every `&` or `0xC2` byte, which is
+/// quadratic for text full of `&`, U+00A0 or any U+0080-U+00BF character
+/// (security review F-10: 3.9 million `&` took 212 s).
 pub(crate) fn serialize_children(node: &Handle) -> String {
-    let mut out = Vec::new();
-    let handle = SerializableHandle::from(node.clone());
-    let opts = SerializeOpts {
-        scripting_enabled: false,
-        traversal_scope: TraversalScope::ChildrenOnly(None),
-        create_missing_parent: true,
-    };
-    if serialize(&mut out, &handle, opts).is_err() {
-        return String::new();
+    serialize_with(node, TextMode::Escaped)
+}
+
+/// [`serialize_children`], but text nodes carry placeholders instead of `&`
+/// and U+0080-U+00BF (see [`PLACEHOLDER_BASE`]), so that a serializer with
+/// html5ever's escaping routine (ammonia's) has nothing quadratic to do.
+/// Undo with [`restore_placeholders`].
+pub(crate) fn serialize_children_with_placeholders(node: &Handle) -> String {
+    serialize_with(node, TextMode::Placeholders)
+}
+
+/// Text placeholders live at `PLACEHOLDER_BASE + c` for `c` = `&` and
+/// U+0080-U+00BF (plane-16 private use). Input that contains these 65 code
+/// points has them replaced by U+FFFD first ([`neutralize_placeholders`]).
+pub(crate) const PLACEHOLDER_BASE: u32 = 0x10_0000;
+
+fn placeholder_source(c: char) -> Option<char> {
+    let code = u32::from(c).checked_sub(PLACEHOLDER_BASE)?;
+    (code == u32::from(b'&') || (0x80..=0xbf).contains(&code))
+        .then(|| char::from_u32(code))
+        .flatten()
+}
+
+/// Replaces the placeholder code points (if a sender used them) with U+FFFD.
+pub(crate) fn neutralize_placeholders(input: &str) -> std::borrow::Cow<'_, str> {
+    if input.chars().any(|c| placeholder_source(c).is_some()) {
+        std::borrow::Cow::Owned(
+            input
+                .chars()
+                .map(|c| {
+                    if placeholder_source(c).is_some() {
+                        '\u{fffd}'
+                    } else {
+                        c
+                    }
+                })
+                .collect(),
+        )
+    } else {
+        std::borrow::Cow::Borrowed(input)
     }
-    // The serializer only writes the UTF-8 of `&str` values it is given.
-    String::from_utf8(out).unwrap_or_default()
+}
+
+/// Turns the placeholders back into what the serializer writes for them:
+/// `&amp;`, `&nbsp;`, or the character itself.
+pub(crate) fn restore_placeholders(serialized: &str) -> String {
+    let mut out = String::with_capacity(serialized.len());
+    for c in serialized.chars() {
+        match placeholder_source(c) {
+            Some('&') => out.push_str("&amp;"),
+            Some('\u{a0}') => out.push_str("&nbsp;"),
+            Some(original) => out.push(original),
+            None => out.push(c),
+        }
+    }
+    out
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TextMode {
+    Escaped,
+    Placeholders,
+}
+
+fn push_escaped(out: &mut String, text: &str, attribute: bool, mode: TextMode) {
+    for c in text.chars() {
+        match c {
+            '&' if mode == TextMode::Placeholders && !attribute => {
+                out.push(char::from_u32(PLACEHOLDER_BASE + 0x26).unwrap_or('\u{fffd}'));
+            }
+            '\u{80}'..='\u{bf}' if mode == TextMode::Placeholders && !attribute => {
+                out.push(char::from_u32(PLACEHOLDER_BASE + u32::from(c)).unwrap_or('\u{fffd}'));
+            }
+            '&' => out.push_str("&amp;"),
+            '\u{a0}' => out.push_str("&nbsp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' if attribute => out.push_str("&quot;"),
+            other => out.push(other),
+        }
+    }
+}
+
+/// HTML elements whose children the serializer never writes.
+fn is_void(name: &LocalName) -> bool {
+    matches!(
+        &**name,
+        "area"
+            | "base"
+            | "basefont"
+            | "bgsound"
+            | "br"
+            | "col"
+            | "embed"
+            | "frame"
+            | "hr"
+            | "img"
+            | "input"
+            | "keygen"
+            | "link"
+            | "meta"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
+    )
+}
+
+/// HTML elements whose text is written unescaped (scripting disabled, so
+/// `noscript` is not one of them).
+fn is_raw_text(name: &LocalName) -> bool {
+    matches!(
+        &**name,
+        "style" | "script" | "xmp" | "iframe" | "noembed" | "noframes" | "plaintext"
+    )
+}
+
+enum Op {
+    Open(Handle, bool),
+    Close(LocalName),
+}
+
+fn serialize_with(node: &Handle, mode: TextMode) -> String {
+    let mut out = String::new();
+    // (node, parent is a raw-text element)
+    let mut stack: Vec<Op> = node
+        .children
+        .borrow()
+        .iter()
+        .rev()
+        .map(|c| Op::Open(c.clone(), false))
+        .collect();
+    while let Some(op) = stack.pop() {
+        let (handle, raw_parent) = match op {
+            Op::Close(name) => {
+                out.push_str("</");
+                out.push_str(&name);
+                out.push('>');
+                continue;
+            }
+            Op::Open(handle, raw_parent) => (handle, raw_parent),
+        };
+        match &handle.data {
+            NodeData::Element { name, attrs, .. } => {
+                out.push('<');
+                out.push_str(&name.local);
+                for attr in attrs.borrow().iter() {
+                    out.push(' ');
+                    match &attr.name.ns {
+                        ns if *ns == ns!() => {}
+                        ns if *ns == ns!(xml) => out.push_str("xml:"),
+                        ns if *ns == ns!(xmlns) => {
+                            if attr.name.local != local_name!("xmlns") {
+                                out.push_str("xmlns:");
+                            }
+                        }
+                        ns if *ns == ns!(xlink) => out.push_str("xlink:"),
+                        _ => out.push_str("unknown_namespace:"),
+                    }
+                    out.push_str(&attr.name.local);
+                    out.push_str("=\"");
+                    push_escaped(&mut out, &attr.value, true, mode);
+                    out.push('"');
+                }
+                out.push('>');
+                let html = name.ns == ns!(html);
+                if html && is_void(&name.local) {
+                    continue;
+                }
+                let raw = html && is_raw_text(&name.local);
+                stack.push(Op::Close(name.local.clone()));
+                stack.extend(
+                    handle
+                        .children
+                        .borrow()
+                        .iter()
+                        .rev()
+                        .map(|c| Op::Open(c.clone(), raw)),
+                );
+            }
+            NodeData::Text { contents } => {
+                if raw_parent {
+                    out.push_str(&contents.borrow());
+                } else {
+                    push_escaped(&mut out, &contents.borrow(), false, mode);
+                }
+            }
+            NodeData::Comment { contents } => {
+                out.push_str("<!--");
+                out.push_str(contents);
+                out.push_str("-->");
+            }
+            NodeData::Doctype { name, .. } => {
+                out.push_str("<!DOCTYPE ");
+                out.push_str(name);
+                out.push('>');
+            }
+            NodeData::ProcessingInstruction { target, contents } => {
+                out.push_str("<?");
+                out.push_str(target);
+                out.push(' ');
+                out.push_str(contents);
+                out.push('>');
+            }
+            NodeData::Document => {}
+        }
+    }
+    out
 }
 
 /// Local name of an element in the HTML namespace.
@@ -653,6 +854,103 @@ pub(crate) fn walk(root: &Handle, mut visit: impl FnMut(&Handle, usize) -> bool)
     while let Some((node, depth)) = stack.pop() {
         if visit(&node, depth) {
             stack.extend(children(&node).into_iter().rev().map(|c| (c, depth + 1)));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use html5ever::serialize::{SerializeOpts, TraversalScope, serialize};
+    use markup5ever_rcdom::SerializableHandle;
+
+    use super::*;
+
+    fn library_serialization(node: &Handle) -> String {
+        let mut out = Vec::new();
+        let opts = SerializeOpts {
+            scripting_enabled: false,
+            traversal_scope: TraversalScope::ChildrenOnly(None),
+            create_missing_parent: true,
+        };
+        assert!(serialize(&mut out, &SerializableHandle::from(node.clone()), opts).is_ok());
+        String::from_utf8(out).unwrap_or_default()
+    }
+
+    /// The linear serializer writes exactly what html5ever's does, on every
+    /// fixture HTML body and corpus sample parsed raw (comments, foreign
+    /// content, raw text and all) and on escaping-heavy markup.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn the_serializer_matches_html5ever_byte_for_byte() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+        let pack: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("hostile-html.json")).unwrap())
+                .unwrap();
+        let mut inputs: Vec<String> = pack["sanitizerCorpus"]["samples"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["html"].as_str().unwrap().to_owned())
+            .collect();
+        inputs.extend(
+            pack["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|m| m["html"].as_str().map(str::to_owned)),
+        );
+        inputs.extend(
+            [
+                "a &amp; b \u{a0} \u{a9} \u{bf}\u{c0} &lt;&gt; \"q\" 'q'",
+                "<p title=\"&amp;&quot;\u{a0}<>\u{a9}\" lang=en>x</p><br><img alt=\"\u{a0}\">",
+                "<svg><a xlink:href=\"#x\" xml:lang=\"en\" xmlns:foo=\"u\"></a></svg>",
+                "<style>a&b<c</style><script>&amp;</script><xmp>&</xmp><noscript>&amp;</noscript>",
+                "<!-- c --><?pi x?><table>x<tr><td>&nbsp;</td></tr></table>",
+                "<pre>\n\nx</pre><textarea>\nt&amp;</textarea><template><b>t</b></template>",
+            ]
+            .map(str::to_owned),
+        );
+        for html in inputs {
+            let body = parse_body(&html, DEFAULT_CAPS);
+            assert_eq!(
+                serialize_children(&body),
+                library_serialization(&body),
+                "{html:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn placeholders_round_trip_and_cannot_be_forged() {
+        let body = parse_body(
+            "<p title=\"&amp;\">a &amp; \u{a0} \u{a9} \u{bf} \u{c0}</p>",
+            DEFAULT_CAPS,
+        );
+        let with = serialize_children_with_placeholders(&body);
+        assert!(!with.contains("&amp; ") && !with.contains('\u{a0}') && !with.contains('\u{a9}'));
+        assert!(with.contains("title=\"&amp;\""));
+        assert_eq!(restore_placeholders(&with), serialize_children(&body));
+        let forged = "\u{100026}\u{1000a0}x\u{100041}";
+        assert_eq!(
+            neutralize_placeholders(forged),
+            "\u{fffd}\u{fffd}x\u{100041}"
+        );
+    }
+
+    #[test]
+    fn serialization_is_linear_in_escaping_heavy_text() {
+        for text in [
+            "&".repeat(2_000_000),
+            "\u{a0}".repeat(1_000_000),
+            "\u{a9}".repeat(1_000_000),
+        ] {
+            let body = make_text(&text);
+            let parent = empty_body();
+            set_children(&parent, vec![body]);
+            let started = std::time::Instant::now();
+            let _ = serialize_children(&parent);
+            let _ = serialize_children_with_placeholders(&parent);
+            assert!(started.elapsed() < std::time::Duration::from_secs(5));
         }
     }
 }

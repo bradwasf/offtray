@@ -21,6 +21,12 @@ use common::{Rng, find_violations, is_parse_stable, load_fixture};
 use offtray_mail::sanitize::{SanitizeEmailOptions, sanitize_compose_html, sanitize_email_html};
 
 const TOKENS: &[&str] = &[
+    "\u{a0}",
+    "\u{a9}",
+    "&nbsp;",
+    "&copy;&amp;&#xa0;",
+    "\u{100026}",
+    "\u{1000a0}\u{1000a9}",
     "<",
     ">",
     "\"",

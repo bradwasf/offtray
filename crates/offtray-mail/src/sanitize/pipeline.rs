@@ -37,11 +37,12 @@ use crate::html::quote::{
     starts_trailing_quote,
 };
 use crate::html::{
-    ParseCaps, attrs_of, children, has_attr, html_name, is_element, make_text, parse_body_with,
-    replace_attrs, serialize_children, set_attr, set_children, walk,
+    ParseCaps, attrs_of, children, has_attr, html_name, is_element, make_text,
+    neutralize_placeholders, parse_body_with, replace_attrs, restore_placeholders,
+    serialize_children, serialize_children_with_placeholders, set_attr, set_children, walk,
 };
 use crate::mime::{HtmlToTextOptions, html_to_text};
-use crate::text::{escape_html, truncate_chars};
+use crate::text::truncate_chars;
 
 pub(crate) struct Context<'c, 'a> {
     pub allow_remote_images: bool,
@@ -87,7 +88,30 @@ fn out_of_time(blocked_remote_images: u64) -> SanitizedHtml {
 struct Counters {
     blocked_remote_images: u64,
     inline_bytes: usize,
+    /// Sum of [`escape_cost`] over the attribute values kept so far.
+    attribute_escape_cost: usize,
     truncated: bool,
+}
+
+/// Budget of [`escape_cost`] over all attribute values of one document.
+///
+/// ammonia serializes with html5ever's escaping routine, which rescans the
+/// rest of an attribute value (up to the next `"`, `<` or `>`) for every `&`
+/// and every U+0080-U+00BF character, so one value costs up to `escapes x
+/// length` bytes of scanning. Validated values are short (links 4,096
+/// bytes, `title`/`alt` 1,024 characters, styles 4,096), but there can be
+/// many. Real mail stays orders of magnitude below 64 MiB (a few
+/// milliseconds of scanning); values past the budget are dropped.
+const ATTRIBUTE_ESCAPE_BUDGET: usize = 64 * 1024 * 1024;
+
+/// Upper bound of the bytes html5ever's escaping routine scans for one
+/// attribute value.
+fn escape_cost(value: &str) -> usize {
+    let escapes = value
+        .chars()
+        .filter(|&c| c == '&' || ('\u{80}'..='\u{bf}').contains(&c))
+        .count();
+    escapes.saturating_mul(value.len())
 }
 
 fn addr(node: &Handle) -> usize {
@@ -284,6 +308,16 @@ fn sanitize_attributes(
             Some(ImageSrcDecision::Dropped) | None => {}
         }
     }
+    out.retain(|(_, value)| {
+        let cost = escape_cost(value);
+        if counters.attribute_escape_cost.saturating_add(cost) > ATTRIBUTE_ESCAPE_BUDGET {
+            counters.truncated = true;
+            false
+        } else {
+            counters.attribute_escape_cost += cost;
+            true
+        }
+    });
     replace_attrs(el, out);
 }
 
@@ -420,33 +454,64 @@ fn text_fallback(source: &str, max_output_bytes: usize, deadline: Deadline) -> (
     if deadline.expired() {
         return (String::new(), true);
     }
-    let mut text = html_to_text(
+    let text = html_to_text(
         source,
         HtmlToTextOptions {
-            max_chars: max_output_bytes / 2,
+            max_chars: max_output_bytes,
             ..HtmlToTextOptions::default()
         },
     );
+    // Same as the main path: the reserved placeholder code points never
+    // reach the output (so the result is also a fixed point there).
+    let text = neutralize_placeholders(&text);
+    // The longest prefix whose canonical escaped form fits: computed
+    // directly instead of serializing and halving.
+    let mut size = 0usize;
+    let mut end = text.len();
     let mut truncated = false;
-    loop {
-        let escaped = text
-            .split('\n')
-            .map(escape_html)
-            .collect::<Vec<_>>()
-            .join("<br>");
-        let html = canonicalize(&escaped, deadline).map_or_else(String::new, |(html, _)| html);
-        if html.len() <= max_output_bytes || deadline.expired() {
-            return (html, truncated);
+    for (i, c) in text.char_indices() {
+        let add = match c {
+            '&' => 5,
+            '<' | '>' | '\n' | '\r' => 4,
+            '\u{a0}' => 6,
+            c if crate::text::is_control(c) && c != '\t' => 0,
+            other => other.len_utf8(),
+        };
+        if size + add > max_output_bytes {
+            end = i;
+            truncated = true;
+            break;
         }
-        let chars = text.chars().count();
-        text = truncate_chars(&text, chars / 2).to_owned();
-        truncated = true;
+        size += add;
     }
+    (escaped_text_html(&text[..end]), truncated)
+}
+
+/// Plain text as canonical HTML (a fixed point of parse + serialize as the
+/// reader frame's body): `&`, `<`, `>` and U+00A0 escaped exactly as the
+/// serializer writes them, line breaks as `<br>`, other controls dropped.
+/// Built in one pass, without a parse.
+fn escaped_text_html(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + text.len() / 4);
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '\u{a0}' => out.push_str("&nbsp;"),
+            '\n' | '\r' => out.push_str("<br>"),
+            c if crate::text::is_control(c) && c != '\t' => {}
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 struct Run {
     result: SanitizedHtml,
     too_large: bool,
+    /// Bytes of embedded images in `result`.
+    inline_bytes: usize,
 }
 
 fn run_once(input: &str, policy: &Policy, ctx: &Context<'_, '_>) -> Run {
@@ -456,12 +521,15 @@ fn run_once(input: &str, policy: &Policy, ctx: &Context<'_, '_>) -> Run {
         source = truncate_chars(source, ctx.limits.max_input_chars);
         counters.truncated = true;
     }
-    let source = source.replace('\0', "");
+    // NUL is dropped; the code points used as text placeholders for the
+    // ammonia stage become U+FFFD.
+    let source = neutralize_placeholders(source).replace('\0', "");
 
     if ctx.deadline.expired() {
         return Run {
             result: out_of_time(0),
             too_large: false,
+            inline_bytes: 0,
         };
     }
     let (body, report) = parse_body_with(
@@ -475,15 +543,34 @@ fn run_once(input: &str, policy: &Policy, ctx: &Context<'_, '_>) -> Run {
     prepare(&body, policy, &ctx.limits, &mut counters);
     allowlist(&body, policy, ctx, &mut counters);
     let allowlisted = serialize_children(&body);
+    if allowlisted.len() > ctx.limits.max_output_bytes {
+        // The canonical form is the same size: too large either way, so the
+        // remaining stages are skipped.
+        return Run {
+            result: out_of_time(counters.blocked_remote_images),
+            too_large: true,
+            inline_bytes: counters.inline_bytes,
+        };
+    }
+    // Stage 2b input: text carries placeholders so that ammonia's
+    // serializer (html5ever's escaping routine, quadratic for `&` and
+    // U+0080-U+00BF) has nothing to escape in text; restored below.
+    let for_ammonia = serialize_children_with_placeholders(&body);
     drop(body);
     if ctx.deadline.expired() {
         return Run {
             result: out_of_time(counters.blocked_remote_images),
             too_large: false,
+            inline_bytes: 0,
         };
     }
     // Stage 2b: the same allowlist again, enforced by ammonia.
-    let cleaned = allowlist::clean(&allowlisted, policy, ctx.allow_remote_images);
+    let cleaned = restore_placeholders(&allowlist::clean(
+        &for_ammonia,
+        policy,
+        ctx.allow_remote_images,
+    ));
+    drop(for_ammonia);
 
     let verified = canonicalize(&cleaned, ctx.deadline).and_then(|(html, body)| {
         verify_tree(&body, policy, ctx.allow_remote_images).map(|quoted| (html, quoted))
@@ -500,6 +587,7 @@ fn run_once(input: &str, policy: &Policy, ctx: &Context<'_, '_>) -> Run {
                     degraded_to_text: false,
                 },
                 too_large,
+                inline_bytes: counters.inline_bytes,
             }
         }
         _ => {
@@ -507,6 +595,7 @@ fn run_once(input: &str, policy: &Policy, ctx: &Context<'_, '_>) -> Run {
                 return Run {
                     result: out_of_time(counters.blocked_remote_images),
                     too_large: false,
+                    inline_bytes: 0,
                 };
             }
             let (html, cut) =
@@ -520,6 +609,7 @@ fn run_once(input: &str, policy: &Policy, ctx: &Context<'_, '_>) -> Run {
                     degraded_to_text: true,
                 },
                 too_large: false,
+                inline_bytes: 0,
             }
         }
     }
@@ -535,6 +625,17 @@ pub(crate) fn run_pipeline(html: &str, policy: &Policy, ctx: &Context<'_, '_>) -
     }
     if ctx.deadline.expired() {
         return out_of_time(first.result.blocked_remote_images);
+    }
+    if first.inline_bytes == 0 {
+        // Nothing to gain from a second run without images.
+        let (html, _) = text_fallback(html, ctx.limits.max_output_bytes, ctx.deadline);
+        return SanitizedHtml {
+            html,
+            blocked_remote_images: first.result.blocked_remote_images,
+            has_quoted_history: false,
+            truncated: true,
+            degraded_to_text: true,
+        };
     }
     // Too large: retry without embedded images, then fall back to bounded text.
     let no_images = InlineImages::new();
@@ -555,11 +656,7 @@ pub(crate) fn run_pipeline(html: &str, policy: &Policy, ctx: &Context<'_, '_>) -
             ..second.result
         };
     }
-    let (html, _) = text_fallback(
-        &second.result.html,
-        ctx.limits.max_output_bytes,
-        ctx.deadline,
-    );
+    let (html, _) = text_fallback(html, ctx.limits.max_output_bytes, ctx.deadline);
     SanitizedHtml {
         html,
         blocked_remote_images: second.result.blocked_remote_images,

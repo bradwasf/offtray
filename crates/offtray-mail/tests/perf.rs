@@ -421,3 +421,160 @@ fn the_sanitizer_time_budget_stops_work() {
     assert_eq!(out.html, "");
     assert!(out.truncated && out.degraded_to_text);
 }
+
+/* ---------------------------------------------- text-heavy serialization */
+
+fn text_message(content_type: &str, body: &str) -> Vec<u8> {
+    format!(
+        "From: a@example.com\r\nMessage-ID: <x@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: {content_type}\r\n\r\n{body}\r\n"
+    )
+    .into_bytes()
+}
+
+/// Text that html5ever's serializer escapes with a rescan per character
+/// (`&`, U+0080-U+00BF) and other escaping-heavy inputs (review F-10).
+#[allow(clippy::too_many_lines)]
+fn text_amplifiers() -> Vec<(&'static str, &'static str, String)> {
+    let html = "text/html; charset=utf-8";
+    let plain = "text/plain; charset=utf-8";
+    let latin: String = (0x80u32..=0xbf).filter_map(char::from_u32).collect();
+    vec![
+        ("3.9 million `&` (F-10)", html, "&".repeat(3_900_000)),
+        ("1.5 million U+00A0 (F-10)", html, "\u{a0}".repeat(1_500_000)),
+        ("800,000 `&nbsp;`", html, "&nbsp;".repeat(800_000)),
+        ("1.5 million `< `", html, "< ".repeat(1_500_000)),
+        ("3 million `>`", html, ">".repeat(3_000_000)),
+        ("3 million `\"`", html, "\"".repeat(3_000_000)),
+        ("mixed entities", html, "&amp;&lt;&gt;&quot;&#169;&nbsp;&copy;x".repeat(100_000)),
+        ("1.5 million U+0080-U+00BF", html, latin.repeat(25_000)),
+        ("one 4 MB text node, `a&` alternating", html, "a&".repeat(2_000_000)),
+        ("800,000 tiny text nodes", html, "&<br>".repeat(800_000)),
+        ("4,000 `alt` of 1,024 `&`", html, format!("<img alt=\"{}\">", "&".repeat(1_024)).repeat(4_000)),
+        ("3,000 `title` of 1,024 U+00A0", html, format!("<p title=\"{}\">x</p>", "\u{a0}".repeat(1_024)).repeat(3_000)),
+        ("1,000 links with 2,000 `&` in the query", html, format!("<a href=\"https://e.test/?{}\">x</a>", "a&".repeat(2_000)).repeat(1_000)),
+        ("20,000 styles with `&` in font names", html, "<p style=\"font-family:'a&a&a&a&a&a&a&a&a&a&a&a&a&a&a&a&a&a&a&a&a&a&a&a&a&a&a'\">x</p>".repeat(20_000)),
+        ("plain text: 3.9 million `&`", plain, "&".repeat(3_900_000)),
+        ("plain text: 1.5 million U+00A0", plain, "\u{a0}".repeat(1_500_000)),
+        ("plain text: 1.5 million U+0080-U+00BF", plain, latin.repeat(25_000)),
+        ("plain text: 2 million `<>` lines", plain, "<>\n".repeat(1_000_000)),
+    ]
+}
+
+fn quote_source<'a>(
+    parsed: &'a offtray_mail::mime::ParsedMessage<'_>,
+) -> offtray_mail::sanitize::QuoteSource<'a> {
+    offtray_mail::sanitize::QuoteSource {
+        from: parsed.headers.from.first(),
+        date: None,
+        subject: &parsed.headers.subject,
+        to: &parsed.headers.to,
+        cc: &parsed.headers.cc,
+        text: parsed.text.as_deref(),
+        html: parsed.html.as_deref(),
+    }
+}
+
+/// Release builds must finish each step within 2 s: parse (text derived from
+/// HTML), snippet, reader sanitizer, compose sanitizer and reply quoting.
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    ignore = "release-only timing: cargo test --release -p offtray-mail --test perf -- --nocapture"
+)]
+fn text_heavy_amplifiers_finish_in_bounded_time() {
+    let bound = Duration::from_secs(2);
+    let limits = MimeLimits::default();
+    let mut worst = Duration::ZERO;
+    for (name, content_type, body) in text_amplifiers() {
+        let raw = text_message(content_type, &body);
+        let started = Instant::now();
+        let parsed = parse_message(&raw, &limits).unwrap();
+        let parse = started.elapsed();
+        let started = Instant::now();
+        let _ =
+            offtray_mail::mime::make_snippet(parsed.text.as_deref(), parsed.html.as_deref(), 200);
+        let snippet = started.elapsed();
+        let started = Instant::now();
+        let safe = sanitize_email_html(
+            parsed.html.as_deref().unwrap_or(&body),
+            &SanitizeEmailOptions::default(),
+        );
+        let sanitize = started.elapsed();
+        let started = Instant::now();
+        let _ = offtray_mail::sanitize::sanitize_compose_html(&body);
+        let compose = started.elapsed();
+        let started = Instant::now();
+        let quoted = offtray_mail::sanitize::quote_for_reply(
+            &quote_source(&parsed),
+            offtray_mail::sanitize::QuoteKind::Reply,
+            "UTC",
+            500_000,
+        );
+        let quote = started.elapsed();
+        eprintln!(
+            "{name}: {} bytes; parse {parse:?}, snippet {snippet:?}, sanitize {sanitize:?}, compose {compose:?}, quote {quote:?} (out {} bytes, truncated {}, degraded {})",
+            body.len(),
+            safe.html.len(),
+            safe.truncated,
+            safe.degraded_to_text
+        );
+        assert!(
+            !safe.html.is_empty() || body.trim().is_empty(),
+            "{name}: out of time"
+        );
+        assert!(find_violations(&quoted.html, false).is_empty(), "{name}");
+        for (step, took) in [
+            ("parse", parse),
+            ("snippet", snippet),
+            ("sanitize", sanitize),
+            ("compose", compose),
+            ("quote", quote),
+        ] {
+            assert!(took < bound, "{name}: {step} took {took:?}");
+            worst = worst.max(took);
+        }
+    }
+    eprintln!("text amplifiers worst case: {worst:?}");
+}
+
+/// The review's two F-10 cases in every build (debug bound 30 s, release
+/// 2 s; before the fix: 212 s and 63 s).
+#[test]
+fn the_serializer_cases_of_finding_f10_are_bounded() {
+    let bound = if cfg!(debug_assertions) {
+        Duration::from_secs(30)
+    } else {
+        Duration::from_secs(2)
+    };
+    let amps = "&".repeat(3_900_000);
+    let started = Instant::now();
+    let safe = sanitize_email_html(&amps, &SanitizeEmailOptions::default());
+    let elapsed = started.elapsed();
+    eprintln!("F-10 3.9 million `&`: sanitize {elapsed:?}");
+    assert!(elapsed < bound, "{elapsed:?}");
+    // 19.5 MB escaped is over the 8 MiB output cap: bounded escaped text.
+    assert!(!safe.html.is_empty() && safe.html.len() <= 8 * 1024 * 1024);
+    assert!(safe.html.starts_with("&amp;&amp;"));
+    let raw = text_message("text/html; charset=utf-8", &"\u{a0}".repeat(1_500_000));
+    let started = Instant::now();
+    let parsed = parse_message(&raw, &MimeLimits::default()).unwrap();
+    let safe = sanitize_email_html(
+        parsed.html.as_deref().unwrap(),
+        &SanitizeEmailOptions::default(),
+    );
+    let elapsed = started.elapsed();
+    eprintln!("F-10 1.5 million U+00A0 message: parse + sanitize {elapsed:?}");
+    assert!(elapsed < bound, "{elapsed:?}");
+    // 9 MB as `&nbsp;` is over the 8 MiB output cap: the fallback keeps
+    // the text, which is only white space here.
+    assert!(safe.html.len() <= 8 * 1024 * 1024);
+    // Under the cap the same text survives the full pipeline unchanged.
+    let nbsp = format!("x{}x", "\u{a0}".repeat(1_000_000));
+    let started = Instant::now();
+    let safe = sanitize_email_html(&nbsp, &SanitizeEmailOptions::default());
+    let elapsed = started.elapsed();
+    eprintln!("F-10 1 million U+00A0 under the cap: sanitize {elapsed:?}");
+    assert!(elapsed < bound, "{elapsed:?}");
+    assert!(!safe.degraded_to_text && !safe.truncated);
+    assert_eq!(safe.html.len(), 2 + 1_000_000 * 6);
+}
