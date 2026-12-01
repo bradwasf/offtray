@@ -31,9 +31,25 @@ All nine findings have been addressed in the code since:
 | F-08    | Release build depended on an untracked directory                  | The directory is tracked                                                                                               |
 | F-09    | Release binary embedded the builder's home directory              | `scripts/build-release.sh` (behind `make server`) and the desktop build remap and verify build paths                   |
 
-An independent verification of these fixes is being appended to the report
-by the reviewer. Read the report itself for its current state; this page does
-not summarise the verification.
+The reviewer then verified the fixes in two further passes, recorded in the
+report:
+
+- At `bdfbe5e`: seven of the nine fixed, F-03 and F-04 partly fixed, and two
+  new findings: F-10 (Medium, quadratic HTML serialization, multiplied by
+  repeated opens) and F-11 (Low, one anonymous client could block sign-in).
+- At `07b6ce9`: F-03, F-04 and F-10 fixed, with no finding at Medium or above
+  open. F-11 was fixed for a single address and re-filed as F-12 (Low) for an
+  attacker with many addresses.
+
+Changes made after the last verified commit, and therefore **not
+independently re-verified**: F-12 (clients keyed by network, IPv6 by /64;
+eviction instead of refusal at the connection cap; part of the anonymous
+budget reserved) and I-11 (reserved sanitizer code points neutralized after
+decoding). I-12 (a message can be marked "too expensive to display" on a
+heavily loaded host) is an accepted limitation.
+
+This was a review by an independent reviewer, not a formal audit or
+certification.
 
 Everything else in this section is the project's own analysis.
 

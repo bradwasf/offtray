@@ -15,9 +15,11 @@ security review with all nine findings addressed. Details in
 
 ## Now
 
-- **Verification of the review fixes** (in progress): being appended to
-  [`docs/security/review-2026-12.md`](docs/security/review-2026-12.md) by the
-  reviewer; anything it finds gets fixed or explicitly accepted.
+- **Re-verification of the last review fixes**: the reviewer verified the
+  fixes twice (see
+  [`docs/security/review-2026-12.md`](docs/security/review-2026-12.md)); the
+  changes for F-12 and I-11 landed after its last pass and still need an
+  independent look.
 - **First CI runs**: the workflows in `.github/workflows/` have never run
   (Actions is disabled on the private repository); expect small fixes on the
   first runs.

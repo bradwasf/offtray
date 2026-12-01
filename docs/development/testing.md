@@ -10,13 +10,13 @@ not mocked away.
 All on the development Mac, 2026-12-01, reported by the project lead (the
 first row by the engineer who made the last change):
 
-| Suite                                           | Command                                            | Result                                                                                                       |
-| ----------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Rust workspace                                  | `cargo test --workspace`                           | 1040 passed, 0 failed, 56 ignored (the lead's own last full run, before the user-name change: 1031 / 0 / 56) |
-| Web UI against the fake API (Chromium + WebKit) | `make e2e` (`pnpm --filter @offtray/web test:e2e`) | 147 passed, 1 skipped                                                                                        |
-| Real server, end to end (Chromium + WebKit)     | `corepack pnpm --filter @offtray/e2e test`         | 86 passed                                                                                                    |
-| Secret and personal-data audit                  | `bash scripts/secret-audit.sh`                     | no findings (a later run found one; see the acceptance matrix)                                               |
-| Dependency policy, both Cargo workspaces        | `cargo deny check`                                 | ok                                                                                                           |
+| Suite                                           | Command                                            | Result                            |
+| ----------------------------------------------- | -------------------------------------------------- | --------------------------------- |
+| Rust workspace                                  | `cargo test --workspace`                           | 1069 passed, 0 failed, 57 ignored |
+| Web UI against the fake API (Chromium + WebKit) | `make e2e` (`pnpm --filter @offtray/web test:e2e`) | 149 passed, 1 skipped             |
+| Real server, end to end (Chromium + WebKit)     | `corepack pnpm --filter @offtray/e2e test`         | 86 passed                         |
+| Secret and personal-data audit                  | `bash scripts/secret-audit.sh`                     | no findings                       |
+| Dependency policy, both Cargo workspaces        | `cargo deny check`                                 | ok                                |
 
 Ignored Rust tests include conformance cases that do not apply to an
 adapter's capabilities (each reported with its reason) and opt-in

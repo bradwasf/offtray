@@ -21,9 +21,12 @@ no OAuth broker and no telemetry. You bring your own hosting.
 >   ad hoc signed local development builds you make yourself (there is no
 >   Apple Developer ID yet). Linux builds have not been run.
 > - An independent security review found 0 Critical, 0 High, 4 Medium and
->   5 Low issues; all nine have been addressed, and an independent
->   verification of the fixes is in progress
->   ([report](docs/security/review-2026-12.md)).
+>   5 Low issues. They were fixed, and the reviewer verified the fixes in two
+>   further passes, which turned up one more Medium and two Low issues; at the
+>   last verified commit nothing at Medium or above was open. One Low issue
+>   fixed afterwards has not been re-verified
+>   ([report](docs/security/review-2026-12.md)). This is a review, not a
+>   formal audit.
 > - GitHub Actions workflows exist but have never run: Actions is disabled on
 >   the private repository. The test evidence comes from local runs
 >   ([acceptance matrix](docs/acceptance-matrix.md)).
@@ -167,9 +170,9 @@ Summary; the full model is in [`docs/security/`](docs/security/README.md) and
   (and Google's OAuth and Gmail endpoints for Gmail accounts). Update checks
   are off and no update-check code exists. See
   [`docs/security/network-destinations.md`](docs/security/network-destinations.md).
-- An independent security review is published in
-  [`docs/security/review-2026-12.md`](docs/security/review-2026-12.md); the
-  verification of its fixes is still in progress.
+- An independent security review, with two rounds of fix verification, is
+  published in
+  [`docs/security/review-2026-12.md`](docs/security/review-2026-12.md).
 
 Report vulnerabilities privately: [`SECURITY.md`](SECURITY.md).
 

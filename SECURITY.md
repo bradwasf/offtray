@@ -100,9 +100,10 @@ private network (Tailscale Serve recommended). Never on the public internet.
 WireGuard transport and providers without hybrid TLS.
 
 **Review status.** An independent review of commit `0e3a44c` found
-0 Critical, 0 High, 4 Medium and 5 Low issues; all nine have been addressed,
-and an independent verification of the fixes is being appended to the
-[report](docs/security/review-2026-12.md). No formal audit or certification
+0 Critical, 0 High, 4 Medium and 5 Low issues. They were fixed and the
+reviewer verified the fixes in two further passes; at the last verified
+commit nothing at Medium or above was open (see the
+[report](docs/security/review-2026-12.md)). No formal audit or certification
 has been done.
 
 Full details: [`docs/security/`](docs/security/README.md).
