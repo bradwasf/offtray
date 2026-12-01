@@ -1,0 +1,16 @@
+# CodeQL scans the code that ships. Tests, examples, fixtures, the protocol
+# fakes and the in-browser fake API are left out: they hold synthetic keys,
+# print values on purpose and are never part of a build people run.
+name: offtray
+paths-ignore:
+  - '**/tests/**'
+  - '**/test/**'
+  - '**/examples/**'
+  - '**/e2e/**'
+  - 'fixtures/**'
+  - 'packages/testing/**'
+  - 'packages/testing-protocols/**'
+  - 'crates/offtray-testkit/**'
+  - 'crates/offtray-testkit-protocols/**'
+  - 'crates/offtray-testkit-gmail/**'
+  - 'apps/web/src/dev/**'

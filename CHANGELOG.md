@@ -68,6 +68,8 @@ once it makes releases. There are no releases yet.
 - IMAP: mail that arrived between a sync and the IDLE connection being ready
   could go unnoticed until the next change or the keepalive. A newly opened
   IDLE connection now reports one change, so the engine syncs once more.
+- Avatar initials no longer use a pattern that takes quadratic time on a
+  hostile sender name (found by CodeQL).
 - Demo fixture packs are byte-identical on every platform (the PNG writer no
   longer depends on zlib's architecture-specific match finder).
 

@@ -128,8 +128,25 @@ export function AccountDot({
 
 /* ------------------------------------------------------------------ Avatar */
 
+/**
+ * Removes every `<...>` part (the address in "Name <address>"). A scan, not
+ * a regular expression: names come from mail, and `/<[^>]*>/` takes
+ * quadratic time on a long run of "<" with no ">".
+ */
+function withoutAngleParts(text: string): string {
+  let out = '';
+  let at = 0;
+  for (;;) {
+    const open = text.indexOf('<', at);
+    const close = open < 0 ? -1 : text.indexOf('>', open + 1);
+    if (close < 0) return out + text.slice(at);
+    out += text.slice(at, open);
+    at = close + 1;
+  }
+}
+
 export function initialsOf(nameOrAddress: string): string {
-  const cleaned = nameOrAddress.replace(/<[^>]*>/g, '').trim();
+  const cleaned = withoutAngleParts(nameOrAddress).trim();
   const local =
     cleaned.includes('@') && !cleaned.includes(' ') ? (cleaned.split('@')[0] ?? '') : cleaned;
   const words = local.split(/[\s._-]+/u).filter(Boolean);

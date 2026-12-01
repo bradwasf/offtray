@@ -288,6 +288,7 @@ if (violations.length > 0) {
 // ------------------------------------------------------------------ render
 const cell = (s) =>
   String(s ?? '')
+    .replace(/\\/g, '\\\\')
     .replace(/\|/g, '\\|')
     .replace(/\n/g, ' ');
 const link = (u) => (u ? `<${u}>` : '');

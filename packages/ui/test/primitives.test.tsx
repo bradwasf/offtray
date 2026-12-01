@@ -8,6 +8,10 @@ afterEach(cleanup);
 describe('primitives', () => {
   it('derives initials from names and bare addresses, including non-Latin scripts', () => {
     expect(initialsOf('Ada Example')).toBe('AE');
+    expect(initialsOf('Ada Example <ada@example.com>')).toBe('AE');
+    expect(initialsOf('<ada@example.com> Ada <x> Example')).toBe('AE');
+    // Linear in the length of a hostile name (the old pattern was quadratic).
+    expect(initialsOf(`${'<'.repeat(300_000)}Ada Example`).length).toBeGreaterThan(0);
     expect(initialsOf('noreply@example.com')).toBe('N');
     expect(initialsOf('first.last@example.org')).toBe('FL');
     expect(initialsOf('سارة أحمد')).toBe('سأ');
