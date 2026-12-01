@@ -33,7 +33,7 @@ percent-encoding = "2.3.2"
 idna = "1.1.0"
 unicode-normalization = "0.1.26"
 unicode-segmentation = "1.13.3"
-base64 = "0.22.1"
+base64 = "0.23.1"
 regex = "1.13.2"
 thiserror = "2.0.21"
 

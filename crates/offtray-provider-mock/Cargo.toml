@@ -15,7 +15,7 @@ workspace = true
 [dependencies]
 offtray-contracts = { path = "../offtray-contracts" }
 async-trait = "0.1.92"
-base64 = "0.22.1"
+base64 = "0.23.1"
 bytes = "1.12.2"
 # Pure Rust inflate for the embedded demo packs (MIT/Zlib/Apache-2.0).
 miniz_oxide = "0.8.9"
@@ -26,7 +26,7 @@ tokio-util = { version = "0.7.20", default-features = false }
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 
 [build-dependencies]
-base64 = "0.22.1"
+base64 = "0.23.1"
 miniz_oxide = "0.8.9"
 serde_json = "1.0.154"
 

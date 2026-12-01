@@ -24,7 +24,7 @@ async-trait = "0.1.92"
 # Randomness (PKCE verifier, state) and SHA-256 (PKCE S256): AWS-LC, already
 # in the tree through Rustls. No new primitives.
 aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "alloc"] }
-base64 = "0.22.1"
+base64 = "0.23.1"
 bytes = "1.12.2"
 form_urlencoded = "1.2.3"
 http-body-util = "0.1.5"

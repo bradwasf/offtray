@@ -42,7 +42,7 @@ async-trait = "0.1.92"
 # hyper-util directly so header-read and TLS-handshake timeouts, connection
 # caps and graceful shutdown are under our control.
 axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "matched-path"] }
-base64 = "0.22.1"
+base64 = "0.23.1"
 bytes = "1.12.2"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 http = "1.5.0"
