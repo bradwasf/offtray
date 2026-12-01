@@ -3,7 +3,7 @@
  * inputs alone (no clock, no randomness unless a seeded `Random` is passed),
  * so the same call always returns the same bytes.
  */
-import { crc32, deflateSync } from 'node:zlib';
+import { constants, crc32, deflateSync } from 'node:zlib';
 import { formatIcsDate } from './time';
 
 /* ---------------------------------------------------------------------- PDF */
@@ -68,17 +68,28 @@ function pngChunk(type: string, data: Uint8Array): Buffer {
   return Buffer.concat([len, typeAndData, crc]);
 }
 
-/** A real 8-bit RGB PNG whose pixels come from `pixel(x, y)`. */
+/**
+ * A real 8-bit RGB PNG whose pixels come from `pixel(x, y)`.
+ *
+ * The bytes must be identical on every platform, because the fixture packs
+ * are committed and checked against the generator. zlib's default strategy
+ * is not: its match finder differs between CPU architectures in Node's
+ * bundled zlib. So each row uses the Sub filter (flat areas and gradients
+ * become runs) and the stream is compressed with `Z_RLE`, which only encodes
+ * runs and Huffman codes and never consults the match finder.
+ */
 export function makePng(width: number, height: number, pixel: PixelFn): Uint8Array {
   const raw = Buffer.alloc((width * 3 + 1) * height);
   let o = 0;
   for (let y = 0; y < height; y++) {
-    raw[o++] = 0; // filter: none
+    raw[o++] = 1; // filter: Sub
+    let left: [number, number, number] = [0, 0, 0];
     for (let x = 0; x < width; x++) {
       const [r, g, b] = pixel(x, y);
-      raw[o++] = r & 0xff;
-      raw[o++] = g & 0xff;
-      raw[o++] = b & 0xff;
+      raw[o++] = (r - left[0]) & 0xff;
+      raw[o++] = (g - left[1]) & 0xff;
+      raw[o++] = (b - left[2]) & 0xff;
+      left = [r & 0xff, g & 0xff, b & 0xff];
     }
   }
   const ihdr = Buffer.alloc(13);
@@ -93,7 +104,7 @@ export function makePng(width: number, height: number, pixel: PixelFn): Uint8Arr
     Buffer.concat([
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
       pngChunk('IHDR', ihdr),
-      pngChunk('IDAT', deflateSync(raw, { level: 9 })),
+      pngChunk('IDAT', deflateSync(raw, { level: 9, strategy: constants.Z_RLE })),
       pngChunk('IEND', new Uint8Array(0)),
     ]),
   );

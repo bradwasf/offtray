@@ -10,7 +10,9 @@ pub mod setup_code;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use offtray_contracts::provider::{Clock, SecretKey};
+use offtray_contracts::provider::Clock;
+#[cfg(target_os = "macos")]
+use offtray_contracts::provider::SecretKey;
 use offtray_security::keys::{BLOB_KEY_FILE, DATABASE_KEY_FILE, KeyMaterial};
 use offtray_security::secret_store::{FileSecretStore, SecretStore};
 use offtray_storage::{Key256, OpenOptions, Store, StoreKeys};

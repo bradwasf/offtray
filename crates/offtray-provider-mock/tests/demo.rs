@@ -377,7 +377,7 @@ async fn every_served_message_uses_reserved_domains_only() {
 #[test]
 fn embedded_packs_are_compressed() {
     let sizes = embedded_pack_sizes();
-    assert_eq!(sizes.source_json, 314_841 + 1_298_857);
+    assert_eq!(sizes.source_json, 327_374 + 1_328_923);
     assert!(sizes.compressed < sizes.source_json / 2, "{sizes:?}");
     assert!(sizes.compressed < sizes.inflated, "{sizes:?}");
 }

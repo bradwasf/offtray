@@ -46,6 +46,17 @@ for arg in "$@"; do
 done
 
 cd "$ROOT" || exit 2
+
+# Byte-wise matching: every pattern below is ASCII, and regular expression
+# matching in a UTF-8 locale is many times slower with GNU grep and glibc
+# (the first run on a Linux runner did not finish in 20 minutes).
+export LC_ALL=C
+
+# Progress with timestamps, on runners only: shows which phase is slow.
+phase() {
+  [[ -n "${CI:-}" ]] && echo "secret-audit: [$(date -u +%H:%M:%S)] $1" >&2
+  return 0
+}
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
   echo "secret-audit: not a git work tree" >&2
   exit 2
@@ -132,6 +143,7 @@ PUBLISH_LIST="$TMP/publish.list"
 git ls-files -co --exclude-standard >"$PUBLISH_LIST"
 
 # ---------------------------------------------------------- 1. gitleaks
+phase "gitleaks"
 GITLEAKS_STATUS="skipped (gitleaks not installed; https://github.com/gitleaks/gitleaks)"
 if command -v gitleaks >/dev/null 2>&1; then
   GITLEAKS_STATUS="ok"
@@ -160,6 +172,7 @@ if command -v gitleaks >/dev/null 2>&1; then
 fi
 
 # ------------------------------------------------- 2a. sensitive file names
+phase "file names"
 while IFS= read -r f; do
   reason="$(sensitive_kind "$f")"
   [[ -n "$reason" ]] && record sensitive-file "$f" "$f" "$reason (would be published)"
@@ -194,24 +207,33 @@ grep_tree() { # check regex redact(0|1) [extra pathspec...]
     done
 }
 
+phase "tree: content patterns"
 grep_tree home-path "$RE_HOME" 0
 grep_tree private-ip "$RE_PRIVATE_IP" 0 ':(exclude)pnpm-lock.yaml'
 grep_tree tailnet-host "$RE_TAILNET" 0
 grep_tree key-material "$RE_KEY" 1
 grep_tree vendor-token "$RE_TOKEN" 1
 
-git grep --untracked -nIoE -e "$RE_EMAIL" -- . ':(exclude).private' ':(exclude)pnpm-lock.yaml' 2>/dev/null |
+# Two steps: a fixed-string search finds the lines with an "@" (cheap, also on
+# the megabyte-long lines of the fixture packs), then the address pattern runs
+# on those lines only.
+phase "tree: e-mail addresses"
+git grep --untracked -nIF -e '@' -- . ':(exclude).private' ':(exclude)pnpm-lock.yaml' 2>/dev/null |
   while IFS= read -r hit; do
     path="${hit%%:*}"
     rest="${hit#*:}"
     ln="${rest%%:*}"
-    addr="${rest#*:}"
-    if ! printf '%s\n' "$addr" | grep -qiE -e "$RE_EMAIL_OK"; then
-      record personal-email "$path:$ln" "$path" "$addr"
-    fi
+    text="${rest#*:}"
+    while IFS= read -r addr; do
+      [[ -z "$addr" ]] && continue
+      if ! printf '%s\n' "$addr" | grep -qiE -e "$RE_EMAIL_OK"; then
+        record personal-email "$path:$ln" "$path" "$addr"
+      fi
+    done < <(printf '%s\n' "$text" | grep -oE -e "$RE_EMAIL" | sort -u)
   done
 
 # ------------------------------------------------ 2c. lines added in history
+phase "history: added lines"
 if [[ "$HISTORY" == 1 ]]; then
   git log --all -p --no-color --no-ext-diff --format='@@COMMIT %h' 2>/dev/null |
     awk '
@@ -242,6 +264,7 @@ if [[ "$HISTORY" == 1 ]]; then
 fi
 
 # ------------------------------------------- 2d. built web UI (if present)
+phase "built web UI"
 # The published server embeds apps/web/dist: it must carry no source maps and
 # no absolute paths of the machine that built it.
 DIST="$ROOT/apps/web/dist"

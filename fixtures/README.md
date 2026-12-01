@@ -34,8 +34,8 @@ real mail, people, credentials or private hostnames; no keys or certificates.
 
 | File                    | Content                                          | Messages | Size (bytes) |
 | ----------------------- | ------------------------------------------------ | -------: | -----------: |
-| `demo-personal.json`    | Demo inbox, persona `personal`                   |       96 |      314 841 |
-| `demo-work.json`        | Demo inbox, persona `work`                       |      106 |    1 298 857 |
+| `demo-personal.json`    | Demo inbox, persona `personal`                   |       96 |      327 374 |
+| `demo-work.json`        | Demo inbox, persona `work`                       |      106 |    1 328 923 |
 | `edge.json`             | Parser edge cases                                |       56 |      422 636 |
 | `hostile-html.json`     | Hostile HTML messages + 167-sample sanitizer set |       18 |      468 038 |
 | `prompt-injection.json` | Prompt-injection messages                        |        8 |       10 544 |
