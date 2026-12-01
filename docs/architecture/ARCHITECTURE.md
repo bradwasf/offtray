@@ -72,8 +72,7 @@ Three ways to run it, one server binary:
 Dependencies point downward only: contracts, then security / storage / mail,
 then providers, then engine, then server. Provider adapters never touch
 storage, HTTP or the UI. The UI never links server code: it talks to the route
-table. `legacy/` holds the earlier TypeScript backend and Swift shell as
-porting reference and is deleted when the Rust implementation reaches parity.
+table.
 
 **The HTTP contract has one source of truth:** `packages/contracts`. An
 OpenAPI document with JSON Schemas is exported from it and committed. Rust

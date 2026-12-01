@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 # The Tauri desktop app has its own Cargo workspace under apps/desktop so that
 # server crates never pull in GUI dependencies.
-exclude = ["apps/desktop/src-tauri", "legacy"]
+exclude = ["apps/desktop/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

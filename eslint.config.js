@@ -13,7 +13,6 @@ export default tseslint.config(
       '**/coverage/**',
       '**/playwright-report/**',
       '**/test-results/**',
-      'legacy/**',
       '**/target/**',
       '**/src-tauri/**',
       'fixtures/**',
