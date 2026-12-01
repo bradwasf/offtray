@@ -7,7 +7,7 @@ use crate::html::quote::{
     is_attribution_block, is_quote_container, next_element_siblings, starts_trailing_quote,
     strip_quoted_text,
 };
-use crate::html::{DEFAULT_DEPTH_CAP, children, get_attr, html_name, is_element, parse_body};
+use crate::html::{DEFAULT_CAPS, children, get_attr, html_name, is_element, parse_body};
 use crate::text::{
     is_control, is_control_except_whitespace, is_invisible, truncate_chars, truncate_graphemes,
 };
@@ -184,10 +184,7 @@ fn child_frames(node: &Handle, pre: bool, skip_quotes: bool) -> Vec<Frame> {
 /// line breaks, list items get a `- ` prefix, `pre` keeps its whitespace,
 /// non-rendered content (scripts, styles, SVG, form controls) is dropped.
 pub fn html_to_text(html: &str, options: HtmlToTextOptions) -> String {
-    let body = parse_body(
-        truncate_chars(html, options.max_input_chars),
-        DEFAULT_DEPTH_CAP,
-    );
+    let body = parse_body(truncate_chars(html, options.max_input_chars), DEFAULT_CAPS);
     let mut out = Output {
         pieces: Vec::new(),
         chars: 0,

@@ -22,6 +22,8 @@ use std::sync::LazyLock;
 
 use ammonia::{Builder, UrlRelative};
 
+use crate::html::guard::guard_markup;
+
 use super::css::StyleProfile;
 use super::policy::{
     COMPOSE_POLICY, DROP_SUBTREE, EMAIL_POLICY, LINK_REL, Policy, validate_attribute,
@@ -107,7 +109,9 @@ pub(crate) fn clean(html: &str, policy: &Policy, allow_remote_images: bool) -> S
         (StyleProfile::Email, false) => &EMAIL_BLOCKED,
         (StyleProfile::Email, true) => &EMAIL_REMOTE,
     };
-    builder.clean(html).to_string()
+    // ammonia's parser gets the same per-tag bound as ours.
+    let (guarded, _) = guard_markup(html);
+    builder.clean(&guarded).to_string()
 }
 
 #[cfg(test)]

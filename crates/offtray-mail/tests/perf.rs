@@ -194,3 +194,230 @@ fn large_and_pathological_messages_parse_quickly() {
     }
     eprintln!("parse worst case: {worst:?}");
 }
+
+/* ------------------------------------------------ single-construct amplifiers */
+
+fn repeat_with(n: usize, f: impl Fn(usize) -> String) -> String {
+    (0..n).fold(String::new(), |mut s, i| {
+        s.push_str(&f(i));
+        s
+    })
+}
+
+fn attributes(n: usize) -> String {
+    repeat_with(n, |i| format!("a{i:x} "))
+}
+
+/// Inputs of 2-5 MB (one of 16 MB) built around one expensive construct each,
+/// including the security review's attribute flood (finding F-04).
+#[allow(clippy::too_many_lines)]
+fn amplifiers() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "400,000 attributes on one tag (F-04)",
+            format!("<p {}>x</p>", attributes(400_000)),
+        ),
+        (
+            "400,000 attributes on an end tag",
+            format!("<p>x</p {}>", attributes(400_000)),
+        ),
+        (
+            "400,000 attributes, unterminated tag",
+            format!("<p {}", attributes(400_000)),
+        ),
+        (
+            "300,000 attributes with quoted '>'",
+            format!("<p {}>x", repeat_with(300_000, |i| format!("a{i:x}='>' "))),
+        ),
+        (
+            "400,000 attributes hidden in <style>",
+            format!("<style><p {}></style>x", attributes(400_000)),
+        ),
+        (
+            "256 attributes on each of 4,000 tags",
+            repeat_with(4_000, |_| format!("<p {}>x</p>", attributes(256))),
+        ),
+        (
+            "400,000 duplicate attributes",
+            format!("<p {}>x</p>", "a ".repeat(400_000)),
+        ),
+        (
+            "one 4 MB attribute value",
+            format!("<p title=\"{}\">x</p>", "a".repeat(4_000_000)),
+        ),
+        (
+            "one 3 MB attribute name",
+            format!("<p {}=1>x</p>", "a".repeat(3_000_000)),
+        ),
+        (
+            "300,000 declarations in one style",
+            format!("<p style=\"{}\">x</p>", "color:red;".repeat(300_000)),
+        ),
+        (
+            "500,000 entities in one attribute",
+            format!("<p title=\"{}\">x</p>", "&amp;".repeat(500_000)),
+        ),
+        (
+            "3.7 MB srcset",
+            format!(
+                "<img src=x srcset=\"{}\">",
+                "https://e.test/a.png 1x, ".repeat(150_000)
+            ),
+        ),
+        (
+            "3 MB class",
+            format!("<p class=\"{}\">x</p>", "c ".repeat(1_500_000)),
+        ),
+        (
+            "adoption agency <b>x<p>y</b>",
+            "<b>x<p>y</b>z</p>".repeat(200_000),
+        ),
+        (
+            "nested <a><b><a>",
+            "<a href=\"https://e.test/\"><b><a>".repeat(150_000),
+        ),
+        (
+            "400,000 unclosed <a>",
+            "<a href=\"https://e.test/\">x".repeat(150_000),
+        ),
+        ("800,000 unclosed <b>", "<b>x".repeat(800_000)),
+        (
+            "400,000 unclosed <table> (foster parenting)",
+            "<table>x".repeat(400_000),
+        ),
+        (
+            "150,000 distinct <b> reconstructed",
+            repeat_with(150_000, |i| format!("<p><b class=c{i}>x</p>")),
+        ),
+        (
+            "120 formatting elements reconstructed 450,000 times",
+            format!(
+                "<p>{}</p>{}",
+                repeat_with(120, |i| format!("<b class=c{i}>")),
+                "<p>x</p>".repeat(450_000)
+            ),
+        ),
+        (
+            "700,000 table cells",
+            format!("<table><tr>{}", "<td>x".repeat(700_000)),
+        ),
+        (
+            "3,000 <body> tags with 250 attributes",
+            repeat_with(3_000, |i| {
+                format!("<body {}>", repeat_with(250, |j| format!("a{i}x{j} ")))
+            }),
+        ),
+        (
+            "formatting elements with 250 varying attributes (16 MB)",
+            repeat_with(10_000, |i| {
+                format!("<b {} z{i}>x", repeat_with(250, |j| format!("a{j}=1 ")))
+            }),
+        ),
+        (
+            "formatting-element churn",
+            "<b><i><u><s><font><big><small><tt><em><strong><nobr><code>".repeat(60_000),
+        ),
+    ]
+}
+
+fn html_message(html: &str) -> Vec<u8> {
+    format!(
+        "From: a@example.com\r\nMessage-ID: <x@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n{html}\r\n"
+    )
+    .into_bytes()
+}
+
+/// Release builds must finish each input (parse with text derivation +
+/// snippet + reader sanitizer + compose sanitizer, each timed) within 2 s.
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    ignore = "release-only timing: cargo test --release -p offtray-mail --test perf -- --nocapture"
+)]
+fn single_construct_amplifiers_finish_in_bounded_time() {
+    let bound = Duration::from_secs(2);
+    let limits = MimeLimits::default();
+    let mut worst = Duration::ZERO;
+    for (name, html) in amplifiers() {
+        let raw = html_message(&html);
+        let started = Instant::now();
+        let parsed = parse_message(&raw, &limits);
+        let parse = started.elapsed();
+        let started = Instant::now();
+        if let Ok(p) = &parsed {
+            let _ = offtray_mail::mime::make_snippet(p.text.as_deref(), p.html.as_deref(), 200);
+        }
+        let snippet = started.elapsed();
+        let started = Instant::now();
+        let safe = sanitize_email_html(&html, &SanitizeEmailOptions::default());
+        let sanitize = started.elapsed();
+        let started = Instant::now();
+        let _ = offtray_mail::sanitize::sanitize_compose_html(&html);
+        let compose = started.elapsed();
+        eprintln!(
+            "{name}: {} bytes; parse {parse:?}, snippet {snippet:?}, sanitize {sanitize:?}, compose {compose:?}",
+            html.len()
+        );
+        assert!(parsed.is_ok(), "{name}");
+        assert!(find_violations(&safe.html, false).is_empty(), "{name}");
+        for (step, took) in [
+            ("parse", parse),
+            ("snippet", snippet),
+            ("sanitize", sanitize),
+            ("compose", compose),
+        ] {
+            assert!(took < bound, "{name}: {step} took {took:?}");
+            worst = worst.max(took);
+        }
+    }
+    eprintln!("amplifiers worst case: {worst:?}");
+}
+
+/// The review's reproduction at all three sizes, in every build (debug
+/// bound 20 s, release 2 s; before the fix the 400,000 case took 26 s in
+/// release).
+#[test]
+fn the_attribute_flood_of_finding_f04_is_bounded() {
+    let bound = if cfg!(debug_assertions) {
+        Duration::from_secs(20)
+    } else {
+        Duration::from_secs(2)
+    };
+    for n in [100_000, 200_000, 400_000] {
+        let html = format!("<p {}>x</p>", attributes(n));
+        let raw = html_message(&html);
+        let started = Instant::now();
+        let parsed = parse_message(&raw, &MimeLimits::default()).unwrap();
+        let _ =
+            offtray_mail::mime::make_snippet(parsed.text.as_deref(), parsed.html.as_deref(), 200);
+        let parse = started.elapsed();
+        let started = Instant::now();
+        let safe = sanitize_email_html(&html, &SanitizeEmailOptions::default());
+        let sanitize = started.elapsed();
+        eprintln!("F-04 {n} attributes: parse+snippet {parse:?}, sanitize {sanitize:?}");
+        assert!(
+            parse < bound && sanitize < bound,
+            "{n}: {parse:?} / {sanitize:?}"
+        );
+        assert_eq!(safe.html, "<p>x</p>");
+        assert!(safe.truncated);
+        assert_eq!(parsed.text.as_deref(), Some("x"));
+    }
+}
+
+#[test]
+fn the_sanitizer_time_budget_stops_work() {
+    let options = SanitizeEmailOptions {
+        limits: offtray_mail::sanitize::SanitizeLimits {
+            time_budget: Duration::ZERO,
+            ..offtray_mail::sanitize::SanitizeLimits::default()
+        },
+        ..SanitizeEmailOptions::default()
+    };
+    let html = "<p>x</p>".repeat(100_000);
+    let started = Instant::now();
+    let out = sanitize_email_html(&html, &options);
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert_eq!(out.html, "");
+    assert!(out.truncated && out.degraded_to_text);
+}

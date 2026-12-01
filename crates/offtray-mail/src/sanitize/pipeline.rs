@@ -37,8 +37,8 @@ use crate::html::quote::{
     starts_trailing_quote,
 };
 use crate::html::{
-    attrs_of, children, has_attr, html_name, is_element, make_text, parse_body, replace_attrs,
-    serialize_children, set_attr, set_children, walk,
+    ParseCaps, attrs_of, children, has_attr, html_name, is_element, make_text, parse_body_with,
+    replace_attrs, serialize_children, set_attr, set_children, walk,
 };
 use crate::mime::{HtmlToTextOptions, html_to_text};
 use crate::text::{escape_html, truncate_chars};
@@ -47,6 +47,40 @@ pub(crate) struct Context<'c, 'a> {
     pub allow_remote_images: bool,
     pub inline_images: &'c InlineImages<'a>,
     pub limits: SanitizeLimits,
+    pub deadline: Deadline,
+}
+
+/// The sanitizer's time budget, checked before every parse and between
+/// stages (monotonic clock).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Deadline {
+    started: std::time::Instant,
+    budget: std::time::Duration,
+}
+
+impl Deadline {
+    pub(crate) fn start(budget: std::time::Duration) -> Self {
+        Self {
+            started: std::time::Instant::now(),
+            budget,
+        }
+    }
+
+    fn expired(self) -> bool {
+        self.started.elapsed() > self.budget
+    }
+}
+
+/// What the sanitizer returns when its time budget ran out: nothing to
+/// render (the UI falls back to the text body).
+fn out_of_time(blocked_remote_images: u64) -> SanitizedHtml {
+    SanitizedHtml {
+        html: String::new(),
+        blocked_remote_images,
+        has_quoted_history: false,
+        truncated: true,
+        degraded_to_text: true,
+    }
 }
 
 #[derive(Default)]
@@ -288,11 +322,28 @@ fn allowlist(body: &Handle, policy: &Policy, ctx: &Context<'_, '_>, counters: &m
 /// formatting elements), so the re-parse is the specification's parse.
 const CANONICAL_DEPTH_CAP: usize = 2048;
 
+/// Element cap of the canonicalizing re-parse: far above what stage 2 can
+/// emit (`max_elements` plus reconstructed formatting elements).
+const CANONICAL_ELEMENT_CAP: usize = 1_000_000;
+
 /// Re-parses as the reader frame does and re-serializes until stable.
-fn canonicalize(html: &str) -> Option<(String, Handle)> {
+/// `None` when no fixed point is reached, when a parser bound had to act
+/// (then the parse would not be the reader frame's) or when the deadline
+/// passed.
+fn canonicalize(html: &str, deadline: Deadline) -> Option<(String, Handle)> {
+    let caps = ParseCaps {
+        depth: CANONICAL_DEPTH_CAP,
+        elements: CANONICAL_ELEMENT_CAP,
+    };
     let mut current = html.to_owned();
     for _ in 0..4 {
-        let body = parse_body(&current, CANONICAL_DEPTH_CAP);
+        if deadline.expired() {
+            return None;
+        }
+        let (body, report) = parse_body_with(&current, caps);
+        if report.limited() {
+            return None;
+        }
         let next = serialize_children(&body);
         if next == current {
             return Some((current, body));
@@ -365,7 +416,10 @@ pub(crate) fn verify_tree(
 
 /// Escaped plain text with `<br>` line breaks, in canonical form, at most
 /// `max_output_bytes`.
-fn text_fallback(source: &str, max_output_bytes: usize) -> (String, bool) {
+fn text_fallback(source: &str, max_output_bytes: usize, deadline: Deadline) -> (String, bool) {
+    if deadline.expired() {
+        return (String::new(), true);
+    }
     let mut text = html_to_text(
         source,
         HtmlToTextOptions {
@@ -380,8 +434,8 @@ fn text_fallback(source: &str, max_output_bytes: usize) -> (String, bool) {
             .map(escape_html)
             .collect::<Vec<_>>()
             .join("<br>");
-        let html = canonicalize(&escaped).map_or_else(String::new, |(html, _)| html);
-        if html.len() <= max_output_bytes {
+        let html = canonicalize(&escaped, deadline).map_or_else(String::new, |(html, _)| html);
+        if html.len() <= max_output_bytes || deadline.expired() {
             return (html, truncated);
         }
         let chars = text.chars().count();
@@ -404,15 +458,34 @@ fn run_once(input: &str, policy: &Policy, ctx: &Context<'_, '_>) -> Run {
     }
     let source = source.replace('\0', "");
 
-    let body = parse_body(&source, ctx.limits.max_depth.saturating_add(8));
+    if ctx.deadline.expired() {
+        return Run {
+            result: out_of_time(0),
+            too_large: false,
+        };
+    }
+    let (body, report) = parse_body_with(
+        &source,
+        ParseCaps {
+            depth: ctx.limits.max_depth.saturating_add(8),
+            elements: ctx.limits.max_elements.saturating_mul(2).max(1_024),
+        },
+    );
+    counters.truncated |= report.limited();
     prepare(&body, policy, &ctx.limits, &mut counters);
     allowlist(&body, policy, ctx, &mut counters);
     let allowlisted = serialize_children(&body);
     drop(body);
+    if ctx.deadline.expired() {
+        return Run {
+            result: out_of_time(counters.blocked_remote_images),
+            too_large: false,
+        };
+    }
     // Stage 2b: the same allowlist again, enforced by ammonia.
     let cleaned = allowlist::clean(&allowlisted, policy, ctx.allow_remote_images);
 
-    let verified = canonicalize(&cleaned).and_then(|(html, body)| {
+    let verified = canonicalize(&cleaned, ctx.deadline).and_then(|(html, body)| {
         verify_tree(&body, policy, ctx.allow_remote_images).map(|quoted| (html, quoted))
     });
     match verified {
@@ -430,7 +503,14 @@ fn run_once(input: &str, policy: &Policy, ctx: &Context<'_, '_>) -> Run {
             }
         }
         _ => {
-            let (html, cut) = text_fallback(&allowlisted, ctx.limits.max_output_bytes);
+            if ctx.deadline.expired() {
+                return Run {
+                    result: out_of_time(counters.blocked_remote_images),
+                    too_large: false,
+                };
+            }
+            let (html, cut) =
+                text_fallback(&allowlisted, ctx.limits.max_output_bytes, ctx.deadline);
             Run {
                 result: SanitizedHtml {
                     html,
@@ -453,6 +533,9 @@ pub(crate) fn run_pipeline(html: &str, policy: &Policy, ctx: &Context<'_, '_>) -
     if !first.too_large {
         return first.result;
     }
+    if ctx.deadline.expired() {
+        return out_of_time(first.result.blocked_remote_images);
+    }
     // Too large: retry without embedded images, then fall back to bounded text.
     let no_images = InlineImages::new();
     let lean = Context {
@@ -463,6 +546,7 @@ pub(crate) fn run_pipeline(html: &str, policy: &Policy, ctx: &Context<'_, '_>) -
             max_inline_images_total_bytes: 0,
             ..ctx.limits
         },
+        deadline: ctx.deadline,
     };
     let second = run_once(html, policy, &lean);
     if !second.too_large {
@@ -471,7 +555,11 @@ pub(crate) fn run_pipeline(html: &str, policy: &Policy, ctx: &Context<'_, '_>) -
             ..second.result
         };
     }
-    let (html, _) = text_fallback(&second.result.html, ctx.limits.max_output_bytes);
+    let (html, _) = text_fallback(
+        &second.result.html,
+        ctx.limits.max_output_bytes,
+        ctx.deadline,
+    );
     SanitizedHtml {
         html,
         blocked_remote_images: second.result.blocked_remote_images,

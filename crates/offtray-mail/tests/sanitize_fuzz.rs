@@ -149,7 +149,7 @@ fn mutate(rng: &mut Rng, input: &str, others: &[String]) -> String {
     for _ in 0..steps {
         let chars = s.chars().count();
         let at = at_char(&s, rng.below(chars + 1));
-        match rng.below(7) {
+        match rng.below(10) {
             0 => s.insert_str(at, rng.pick(TOKENS)),
             1 => {
                 let end = at_char(&s[at..], rng.below(12)) + at;
@@ -184,14 +184,44 @@ fn mutate(rng: &mut Rng, input: &str, others: &[String]) -> String {
                 let c = char::from_u32(u32::try_from(rng.below(0x80)).unwrap()).unwrap();
                 s.insert(at, c);
             }
+            7 => {
+                // Attribute inflation: a tag (or a stray run inside whatever
+                // context `at` is in) with up to 1,500 attributes.
+                let count = 200 + rng.below(1_300);
+                let style = rng.below(4);
+                let mut run = if rng.below(2) == 0 {
+                    "<p".to_owned()
+                } else {
+                    String::new()
+                };
+                for i in 0..count {
+                    let _ = match style {
+                        0 => write!(run, " a{i}"),
+                        1 => write!(run, " a{i}='>'"),
+                        2 => write!(run, " a{i}=\"<x y z>\""),
+                        _ => write!(run, "/a{i}"),
+                    };
+                }
+                if rng.below(3) > 0 {
+                    run.push('>');
+                }
+                s.insert_str(at, &run);
+            }
+            8 => {
+                // Duplicate an attribute-looking piece hundreds of times.
+                let end = at_char(&s[at..], 1 + rng.below(12)) + at;
+                let piece = format!(" {}", &s[at..end]);
+                let repeated = piece.repeat(256 + rng.below(800));
+                s.insert_str(at, &repeated);
+            }
             _ => {
                 let pair = format!("{}{}", rng.pick(TOKENS), rng.pick(TOKENS));
                 s.insert_str(at, &pair);
             }
         }
     }
-    if s.len() > 20_000 {
-        s.truncate(at_char(&s, 20_000).min(s.len()));
+    if s.len() > 40_000 {
+        s.truncate(at_char(&s, 40_000).min(s.len()));
         while !s.is_char_boundary(s.len()) {
             s.pop();
         }
@@ -208,6 +238,7 @@ fn mutated_inputs_keep_every_invariant() {
     let started = Instant::now();
     let mut slowest = Duration::ZERO;
     let mut degraded = 0usize;
+    let mut truncated = 0usize;
     for i in 0..ITERATIONS {
         let base = rng.pick(&others).clone();
         let base: String = base.chars().take(5_000).collect();
@@ -235,6 +266,7 @@ fn mutated_inputs_keep_every_invariant() {
             "{context}"
         );
         degraded += usize::from(out.degraded_to_text);
+        truncated += usize::from(out.truncated);
         if i % 4 == 0 {
             let compose = sanitize_compose_html(&input);
             assert_eq!(
@@ -246,7 +278,7 @@ fn mutated_inputs_keep_every_invariant() {
         }
     }
     eprintln!(
-        "sanitizer fuzz: {ITERATIONS} mutated inputs passed in {:?} (slowest {slowest:?}, {degraded} degraded to text)",
+        "sanitizer fuzz: {ITERATIONS} mutated inputs passed in {:?} (slowest {slowest:?}, {degraded} degraded to text, {truncated} cut by a limit)",
         started.elapsed()
     );
 }

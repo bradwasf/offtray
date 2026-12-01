@@ -4,7 +4,7 @@
 //! builds is the tree a browser builds from the same string. Every walk here
 //! is iterative: hostile input can nest arbitrarily deep.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use std::borrow::Cow;
@@ -20,7 +20,10 @@ use html5ever::tree_builder::{TreeBuilder, TreeBuilderOpts};
 use html5ever::{Attribute, LocalName, QualName, TokenizerResult, local_name, ns};
 use markup5ever_rcdom::{Handle, Node, NodeData, RcDom, SerializableHandle};
 
+pub(crate) mod guard;
 pub(crate) mod quote;
+
+use guard::GuardOutcome;
 
 /// The document prefix the reader frame uses: the sanitized fragment becomes
 /// the content of `<body>`.
@@ -31,23 +34,71 @@ const BODY_PREFIX: &str = "<!DOCTYPE html><html><head></head><body>";
 /// parser at 512; for text the structure below 256 levels does not matter.
 pub(crate) const DEFAULT_DEPTH_CAP: usize = 256;
 
+/// Bounds of one [`parse_body`] call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ParseCaps {
+    /// Start tags nested deeper than this are dropped before tree building.
+    pub depth: usize,
+    /// Once the tree builder has created this many elements, the rest of
+    /// the input is ignored.
+    pub elements: usize,
+}
+
+/// Caps for callers without limits of their own (text extraction).
+pub(crate) const DEFAULT_CAPS: ParseCaps = ParseCaps {
+    depth: DEFAULT_DEPTH_CAP,
+    elements: 200_000,
+};
+
+/// What bounded a parse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ParseReport {
+    pub guard: GuardOutcome,
+    /// The element cap stopped the parse.
+    pub element_cap_hit: bool,
+}
+
+impl ParseReport {
+    /// True when anything was cut or escaped.
+    pub(crate) fn limited(self) -> bool {
+        self.element_cap_hit || self.guard != GuardOutcome::Unchanged
+    }
+}
+
+/// [`parse_body_with`] without the report.
+pub(crate) fn parse_body(html: &str, caps: ParseCaps) -> Handle {
+    parse_body_with(html, caps).0
+}
+
 /// Parses `html` the way the reader frame parses its document (doctype, empty
 /// head, `html` as the body content, scripting disabled because the frame is
 /// sandboxed without scripts) and returns the `<body>` element, detached from
 /// its document. A frameset document has no body: an empty detached `<body>`
 /// is returned instead.
 ///
-/// Start tags that would open an element nested deeper than `depth_cap` are
-/// dropped before they reach the tree builder (their text is kept; raw-text
-/// elements and void elements still pass), together with their matching end
-/// tags. html5ever's scope checks scan the stack of open elements, so without
-/// the cap hostile nesting costs quadratic time (80,000 nested `<div>` take
-/// several seconds). Documents nested less deeply than the cap parse exactly
-/// as the specification says.
-pub(crate) fn parse_body(html: &str, depth_cap: usize) -> Handle {
-    let mut input = String::with_capacity(BODY_PREFIX.len() + html.len());
+/// Every parse is bounded (all linear in the input):
+/// - [`guard::guard_markup`] first caps the attributes per tag (html5ever's
+///   duplicate check is quadratic in them);
+/// - start tags that would open an element nested deeper than `caps.depth`
+///   are dropped before they reach the tree builder (their text is kept;
+///   raw-text and void elements still pass), with their matching end tags:
+///   html5ever's scope checks scan the stack of open elements, so hostile
+///   nesting is quadratic otherwise (80,000 nested `<div>`: 6 s);
+/// - after `caps.elements` elements the rest of the input is ignored
+///   (reconstruction of active formatting elements can multiply elements);
+/// - insertions before a sibling and removals find the node from the end of
+///   its parent's children (rcdom searches from the start, which made
+///   foster parenting quadratic: 400,000 unclosed `<table>`: 69 s);
+/// - attributes of repeated `<html>`/`<body>` tags are not merged (quadratic
+///   in rcdom, and never used: only the body's children are serialized).
+///
+/// Documents within the caps parse exactly as the specification says.
+pub(crate) fn parse_body_with(html: &str, caps: ParseCaps) -> (Handle, ParseReport) {
+    let (guarded, guard) = guard::guard_markup(html);
+    let mut input = String::with_capacity(BODY_PREFIX.len() + guarded.len());
     input.push_str(BODY_PREFIX);
-    input.push_str(html);
+    input.push_str(&guarded);
+    drop(guarded);
     let tree_builder = TreeBuilder::new(
         DepthSink::default(),
         TreeBuilderOpts {
@@ -58,8 +109,10 @@ pub(crate) fn parse_body(html: &str, depth_cap: usize) -> Handle {
     let limiter = DepthLimiter {
         inner: tree_builder,
         // The prefix opens html and body.
-        cap: depth_cap.saturating_add(2),
+        cap: caps.depth.saturating_add(2),
+        element_cap: caps.elements.saturating_add(3),
         suppressed: RefCell::new(HashMap::new()),
+        stopped: Cell::new(false),
     };
     let tokenizer = Tokenizer::new(limiter, TokenizerOpts::default());
     let queue = BufferQueue::default();
@@ -67,9 +120,16 @@ pub(crate) fn parse_body(html: &str, depth_cap: usize) -> Handle {
     while !matches!(tokenizer.feed(&queue), TokenizerResult::Done) {}
     tokenizer.end();
     let document = tokenizer.sink.inner.sink.dom.document.clone();
+    let element_cap_hit = tokenizer.sink.stopped.get();
     let body = find_body(&document).unwrap_or_else(empty_body);
     drop(tokenizer);
-    body
+    (
+        body,
+        ParseReport {
+            guard,
+            element_cap_hit,
+        },
+    )
 }
 
 /// `RcDom` that remembers where the tree builder inserted last, so the
@@ -78,6 +138,7 @@ pub(crate) fn parse_body(html: &str, depth_cap: usize) -> Handle {
 struct DepthSink {
     dom: RcDom,
     last_parent: RefCell<Option<Handle>>,
+    elements: Cell<usize>,
 }
 
 impl DepthSink {
@@ -97,6 +158,26 @@ impl DepthSink {
             current = parent_of(&node);
         }
         depth
+    }
+}
+
+/// The parent of `node` and its index among the parent's children, searched
+/// from the end.
+fn parent_and_index(node: &Handle) -> Option<(Handle, usize)> {
+    let parent = parent_of(node)?;
+    let index = parent
+        .children
+        .borrow()
+        .iter()
+        .rposition(|c| Rc::ptr_eq(c, node))?;
+    Some((parent, index))
+}
+
+/// Removes `node` from its parent (no-op without one).
+fn detach(node: &Handle) {
+    if let Some((parent, i)) = parent_and_index(node) {
+        parent.children.borrow_mut().remove(i);
+        node.parent.set(None);
     }
 }
 
@@ -132,6 +213,7 @@ impl TreeSink for DepthSink {
     }
 
     fn create_element(&self, name: QualName, attrs: Vec<Attribute>, flags: ElementFlags) -> Handle {
+        self.elements.set(self.elements.get().saturating_add(1));
         self.dom.create_element(name, attrs, flags)
     }
 
@@ -154,9 +236,12 @@ impl TreeSink for DepthSink {
         prev_element: &Handle,
         child: NodeOrText<Handle>,
     ) {
-        self.note_parent(parent_of(element).or_else(|| Some(prev_element.clone())));
-        self.dom
-            .append_based_on_parent_node(element, prev_element, child);
+        // rcdom's logic, but through this sink's `append_before_sibling`.
+        if parent_of(element).is_some() {
+            self.append_before_sibling(element, child);
+        } else {
+            self.append(prev_element, child);
+        }
     }
 
     fn append_doctype_to_document(
@@ -190,14 +275,42 @@ impl TreeSink for DepthSink {
         self.dom.set_quirks_mode(mode);
     }
 
+    /// rcdom's version, finding the sibling from the end of its parent's
+    /// children (the tree builder inserts before the last child in practice:
+    /// foster parenting before the open table).
     fn append_before_sibling(&self, sibling: &Handle, new_node: NodeOrText<Handle>) {
-        self.note_parent(parent_of(sibling));
-        self.dom.append_before_sibling(sibling, new_node);
+        let Some((parent, i)) = parent_and_index(sibling) else {
+            return;
+        };
+        self.note_parent(Some(parent.clone()));
+        let child = match new_node {
+            NodeOrText::AppendText(text) => {
+                if i > 0
+                    && let Some(NodeData::Text { contents }) =
+                        parent.children.borrow().get(i - 1).map(|n| &n.data)
+                {
+                    contents.borrow_mut().push_tendril(&text);
+                    return;
+                }
+                Node::new(NodeData::Text {
+                    contents: RefCell::new(text),
+                })
+            }
+            NodeOrText::AppendNode(node) => node,
+        };
+        detach(&child);
+        // The sibling may have moved if `child` was its earlier sibling.
+        let Some((parent, i)) = parent_and_index(sibling) else {
+            return;
+        };
+        child.parent.set(Some(Rc::downgrade(&parent)));
+        parent.children.borrow_mut().insert(i, child);
     }
 
-    fn add_attrs_if_missing(&self, target: &Handle, attrs: Vec<Attribute>) {
-        self.dom.add_attrs_if_missing(target, attrs);
-    }
+    /// Not merged: only `<html>` and `<body>` receive attributes this way,
+    /// the sanitizer never reads them, and rcdom's merge is quadratic in the
+    /// number of repeated tags.
+    fn add_attrs_if_missing(&self, _target: &Handle, _attrs: Vec<Attribute>) {}
 
     fn associate_with_form(
         &self,
@@ -209,7 +322,7 @@ impl TreeSink for DepthSink {
     }
 
     fn remove_from_parent(&self, target: &Handle) {
-        self.dom.remove_from_parent(target);
+        detach(target);
     }
 
     fn reparent_children(&self, node: &Handle, new_parent: &Handle) {
@@ -284,13 +397,26 @@ fn passes_depth_cap(name: &LocalName) -> bool {
 struct DepthLimiter {
     inner: TreeBuilder<Handle, DepthSink>,
     cap: usize,
+    element_cap: usize,
     suppressed: RefCell<HashMap<LocalName, usize>>,
+    /// Set once the element cap is reached; every later token but the end
+    /// of input is ignored.
+    stopped: Cell<bool>,
 }
 
 impl TokenSink for DepthLimiter {
     type Handle = Handle;
 
     fn process_token(&self, token: Token, line_number: u64) -> TokenSinkResult<Handle> {
+        if !matches!(token, Token::EOFToken) {
+            if self.stopped.get() {
+                return TokenSinkResult::Continue;
+            }
+            if self.inner.sink.elements.get() >= self.element_cap {
+                self.stopped.set(true);
+                return TokenSinkResult::Continue;
+            }
+        }
         if let Token::TagToken(tag) = &token {
             match tag.kind {
                 TagKind::StartTag

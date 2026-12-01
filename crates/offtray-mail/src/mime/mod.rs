@@ -304,9 +304,12 @@ pub fn parse_message_with_clock<'a>(
     let (mut text, text_cut) = body_of(&message, false, limits.max_text_chars);
     truncated.text = text_cut;
     let mut text_from_html = false;
+    check_budget(elapsed, limits)?;
     if text.as_deref().is_none_or(|t| t.trim().is_empty())
         && let Some(html) = html.as_deref()
     {
+        // Bounded: the HTML parser caps attributes per tag, nesting and
+        // elements before it builds anything (see `crate::html`).
         let derived = html_to_text(
             html,
             HtmlToTextOptions {

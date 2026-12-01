@@ -144,13 +144,17 @@ and grapheme clusters, HTML escaping).
 | `max_text_chars` / `max_html_chars` | 2,000,000 / 4,000,000 | cut, `truncated.text` / `.html` |
 | `max_addresses_per_field` | 1,000 | dropped, `truncated.addresses` |
 | `max_references` | 100 (parse), 50 (threading) | root + most recent kept |
-| `time_budget` | 15 s, checked between phases | `TimeBudgetExceeded` |
+| `time_budget` | 15 s, checked between phases (also before deriving text from HTML) | `TimeBudgetExceeded` |
 | Subject | 2,000 characters | cut |
 | `SanitizeLimits::max_input_chars` | 4,000,000 | input cut, `truncated` |
 | `max_output_bytes` | 8 MiB | rebuilt without embedded images, then escaped text; `truncated` |
 | `max_depth` (clamped 4-512) | 128 | deeper content flattened to text, `truncated` |
 | `max_elements` | 50,000 | the rest dropped, `truncated` |
+| `SanitizeLimits::time_budget` | 5 s, checked before every parse and between stages | empty `html`, `truncated` and `degraded_to_text` |
+| Attributes per tag, before any HTML parse | 256 | later attributes dropped (each dropped run becomes one space); if the bound cannot be established for every interpretation, the input is escaped to text |
+| Attribute bytes per tag, before any HTML parse | 3 MiB (fits a 2 MiB `data:` image) | attributes past the budget dropped |
 | HTML parser nesting cap | `max_depth + 8` (sanitizer), 256 (text extraction) | deeper start tags dropped before tree building (text kept) |
+| Elements created per HTML parse | `2 x max_elements` (sanitizer), 200,000 (text extraction), 1,000,000 (canonical re-parse) | rest of the input ignored, `truncated` |
 | Inline image / all inline images | 2 MiB / 6 MiB | image source dropped |
 | Inline style | 4,096 characters, 64 declarations, 16 tokens per value | attribute or declaration dropped |
 | Link / remote image URL | 4,096 bytes | dropped / blocked |
@@ -164,25 +168,65 @@ offtray-mail --test perf -- --nocapture`:
 
 | Input | Time |
 | --- | --- |
-| Sanitize 800,000 nested `<div>` (4 MB) | 154 ms |
-| Sanitize misnested formatting (4 MB) | 159 ms |
-| Sanitize 90,000 styled siblings (5.5 MB, cut to 4 M characters) | 348 ms (worst case) |
-| Sanitize entity flood (5.3 MB) | 310 ms |
-| Sanitize 800,000 unclosed `<p>` (3.2 MB) | 201 ms |
-| Sanitize 200,000 nested tables (3 MB) | 120 ms |
-| Sanitize 400,000 nested anchors (12 MB, cut to 4 M characters) | 140 ms |
-| Sanitize SVG/MathML namespace churn (3.8 MB) | 125 ms |
-| Slowest of the 167 corpus samples (`many anchors`) | 8 ms |
-| Parse a 34 MB message with a 24 MiB base64 attachment | 2.4 ms |
-| Parse a message whose 4 MB HTML body is 800,000 nested `<div>` (text derived from it) | 238 ms (worst parse) |
-| Parse a 3.6 MB HTML body / 990 parts / 20,000 header fields / 3.6 MB QP flood | 100 ms / 0.3 ms / 0.6 ms / 1.8 ms |
+| Sanitize 800,000 nested `<div>` (4 MB) | 173 ms |
+| Sanitize misnested formatting (4 MB) | 116 ms |
+| Sanitize 90,000 styled siblings (5.5 MB, cut to 4 M characters) | 385 ms (worst sanitize) |
+| Sanitize entity flood (5.3 MB) | 306 ms |
+| Sanitize 200,000 nested tables (3 MB) | 130 ms |
+| Sanitize 400,000 nested anchors (12 MB, cut to 4 M characters) | 187 ms |
+| Slowest of the 167 corpus samples (`many anchors`) | 15 ms |
+| Parse a 34 MB message with a 24 MiB base64 attachment | 3 ms |
+| Parse a message whose 4 MB HTML body is 800,000 nested `<div>` (text derived from it) | 258 ms |
+| Parse a 3.6 MB HTML body / 990 parts / 20,000 header fields | 97 ms / 0.3 ms / 0.6 ms |
 
 These include the `ammonia` stage (one more parse and serialization of the
-stage-2a output); it added up to about 100 ms to the worst cases (90k
-styled siblings 251 -> 348 ms, entity flood 215 -> 310 ms).
+stage-2a output).
+
+**Single-construct amplifiers** (`single_construct_amplifiers_finish_in_bounded_time`,
+release only; each step must finish within 2 s). Each input is run through
+`parse_message` (HTML-only message, text derived from the HTML), the
+snippet, the reader sanitizer and the compose sanitizer. Before = the crate
+as committed (one combined run per input), after = with the guard and the
+parser bounds:
+
+| Input (2-7 MB unless noted) | Before: parse / sanitize | After: parse / snippet / sanitize / compose |
+| --- | --- | --- |
+| 400,000 attributes on one tag (review F-04) | 25.7 s / 28.3 s | 5 ms / 0.1 ms / 4 ms / 4 ms |
+| 400,000 attributes on an end tag; unterminated tag | (same class) | 5 ms / 2 ms / 5 ms / 4 ms |
+| 300,000 attributes with quoted `>` | (same class) | 6 ms / 0 / 5 ms / 6 ms |
+| 400,000 attributes hidden in `<style>` (escaped to text) | (same class) | 13 ms / 0.3 ms / 7 ms / 6 ms |
+| 256 attributes on each of 4,000 tags | | 90 ms / 0.1 ms / 104 ms / 98 ms |
+| 400,000 duplicate attributes | 10 ms / 10 ms | 2 ms / 0 / 1 ms / 1 ms |
+| one 4 MB attribute value | 5 ms / 3 ms | 22 ms / 5 ms / 22 ms / 21 ms |
+| one 3 MB attribute name | 22 ms / 22 ms | 37 ms / 0 / 36 ms / 35 ms |
+| 300,000 declarations in one `style` | 2 ms / 2 ms | 16 ms / 0 / 15 ms / 16 ms |
+| 500,000 entities in one attribute | 58 ms / 58 ms | 70 ms / 0 / 71 ms / 70 ms |
+| 3.7 MB `srcset`; 3 MB `class` | 3 ms / 25 ms | 21 ms / 5 ms / 38 ms / 19 ms |
+| adoption agency `<b>x<p>y</b>` | 192 ms / 185 ms | 108 ms / 1 ms / 113 ms / 110 ms |
+| nested `<a><b><a>` | 123 ms / 82 ms | 147 ms / 37 ms / 106 ms / 107 ms |
+| 400,000 unclosed `<a>` | 61 ms / 153 ms | 84 ms / 0.3 ms / 205 ms / 202 ms |
+| 800,000 unclosed `<b>` | 244 ms / 179 ms | 266 ms / 0.3 ms / 175 ms / 170 ms |
+| 400,000 unclosed `<table>` (foster parenting) | **69.4 s / 41.2 s** | 101 ms / 1 ms / 119 ms / 76 ms |
+| 150,000 distinct `<b>` reconstructed | 117 ms / 86 ms | 137 ms / 0.3 ms / 108 ms / 107 ms |
+| 120 formatting elements reconstructed 450,000 times | | 82 ms / 0.1 ms / 104 ms / 99 ms |
+| 700,000 table cells | 185 ms / 185 ms | 96 ms / 0.2 ms / 110 ms / 71 ms |
+| 3,000 `<body>` tags with 250 attributes each | **9.2 s / 14.6 s** | 87 ms / 21 ms / 84 ms / 86 ms |
+| formatting elements with 250 varying attributes (16 MB) | 428 ms / 158 ms | 427 ms (worst parse) / 0 / 175 ms / 176 ms |
+| formatting-element churn | 210 ms / 135 ms | 226 ms / 65 ms / 155 ms / 155 ms |
+
+The review's reproduction at 100,000 / 200,000 / 400,000 attributes
+(`the_attribute_flood_of_finding_f04_is_bounded`, run in every build) now
+takes 1.3 / 2.6 / 5.1 ms for parse + snippet and 1.0 / 2.1 / 4.3 ms to
+sanitize (before: 1.5 s / 6.2 s / 25.7 s and 1.5 s / 6.2 s / 27.4 s).
 
 Without the parser nesting cap, html5ever's scope checks make deep nesting
 quadratic: 40,000 nested `<div>` took 1.5 s and 80,000 took 6.3 s.
+
+**Guarantee.** Every input within the size limits finishes `parse_message`
+and each sanitizer call in bounded time: each html5ever parse is linear in
+its input thanks to the guard and the parser bounds below, and the time
+budgets are checked before every parse. The tests above assert it for each
+known amplifier.
 
 ## Crate choices
 
@@ -219,6 +263,37 @@ go through this crate's filter (inside ammonia's `attribute_filter`).
 Defence in depth inside the sanitizer (the reader frame's sandbox and CSP are
 separate, independent layers):
 
+0. **Bound the parse** (every HTML parse in this crate, the ammonia stage's
+   and the re-parses included, goes through `src/html.rs`):
+   - **Attribute guard** (`src/html/guard.rs`). html5ever checks each new
+     attribute against all earlier attributes of the tag, so one tag with
+     400,000 attributes cost 26 s (security review F-04). A linear pre-scan
+     starts the tokenizer's tag automaton at every `<`, whatever context the
+     parser will be in there (text, raw text, comment, quoted value, CDATA),
+     merges runs that reach the same state at the same byte and so computes
+     an upper bound of the attributes of every tag in every interpretation.
+     Almost every input passes unchanged (every fixture and corpus sample
+     does; a test checks it). Otherwise a tokenizer-shaped filter (quotes,
+     comments, bogus comments, raw-text and RCDATA elements, unterminated
+     tags) drops the attributes after the 256th of each tag and those past
+     3 MiB of attributes; a dropped run becomes a single space, so no kept
+     bytes are joined into new syntax and tag boundaries do not move. The
+     result is checked again; if the bound still does not hold in some
+     interpretation (the filter's idea of the context was wrong, e.g. foreign
+     content or script-data escapes), the whole input is escaped to plain
+     text.
+   - **Tree-building bounds** (a `TokenSink` and a `TreeSink` wrapped around
+     html5ever's tree builder and rcdom): the nesting cap (below); an element
+     cap after which the rest of the input is ignored (reconstruction of
+     active formatting elements can create many elements per text token);
+     insertion before a sibling and removal search the parent's children from
+     the end (rcdom searches from the start, which made foster parenting
+     quadratic: 400,000 unclosed `<table>` took 69 s); attributes of repeated
+     `<html>`/`<body>` tags are not merged (quadratic in rcdom: 9-15 s for
+     3,000 such tags; the sanitizer never reads them).
+   - **Time budget** (`SanitizeLimits::time_budget`, 5 s), checked before
+     every parse and between stages; the MIME `time_budget` is now also
+     checked before text is derived from HTML.
 1. **Parse like the browser.** html5ever parses the input as the content of
    `<body>` in a document with an empty head, with scripting disabled (the
    reader frame runs no scripts), exactly as the frame will. Start tags that
@@ -376,8 +451,9 @@ Each requirement ammonia cannot express is handled around it:
   DOM followed by `ammonia` with the same allowlist (legacy: `sanitize-html`
   on a re-serialized string, with value validation in its transform).
   Stages 1, 3 and 4 match the legacy design.
-- **Parser nesting cap** before tree building (new): legacy relied on parse5
-  and accepted the quadratic cost.
+- **Parse bounds** (new): the attribute guard, the nesting and element caps,
+  the end-first sibling search and the sanitizer time budget. Legacy relied
+  on parse5 and accepted these quadratic costs.
 - Marker attributes are `data-offtray-quote` and `data-offtray-blocked`
   (legacy `data-shm-*`).
 - CSS is checked on `raffia`'s AST (legacy `css-tree`); a declaration the
@@ -408,10 +484,15 @@ Each requirement ammonia cannot express is handled around it:
 
 ## Known limitations
 
-- `mail-parser` has no cancellation hook: the time budget is checked between
-  phases; the parser's work is bounded by the size, depth and part limits.
-  A hard wall-clock limit needs the caller to run parsing on a worker it can
-  abandon.
+- `mail-parser` has no cancellation hook and html5ever none either: the time
+  budgets are checked between phases and before every parse, and the work
+  inside a parse is bounded by the size limits, the attribute guard and the
+  parser caps (measured above), not by the clock. A hard wall-clock stop
+  needs the caller to run parsing on a worker it can abandon.
+- When the attribute guard cannot establish its bound (attribute floods
+  hidden in a context the filter reads differently from some parser
+  interpretation), the whole message HTML is shown as escaped text. No
+  fixture or corpus sample triggers this.
 - `format=flowed` text is not unwrapped (`mail-parser` does not implement RFC
   3676 and this crate does not hand-roll it).
 - A `multipart/*` part without a boundary is reported as an opaque

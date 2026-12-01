@@ -21,7 +21,9 @@ pub use url::{
 
 pub use crate::html::quote::QUOTE_ATTR;
 
-use pipeline::{Context, run_pipeline};
+use std::time::Duration;
+
+use pipeline::{Context, Deadline, run_pipeline};
 
 /// Limits of the sanitizer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +42,12 @@ pub struct SanitizeLimits {
     pub max_inline_image_bytes: usize,
     /// All embedded images together, in bytes.
     pub max_inline_images_total_bytes: usize,
+    /// Wall-clock budget, checked before every parse and between stages.
+    /// When it runs out the result has empty `html` with `truncated` and
+    /// `degraded_to_text` set. The parser bounds keep every input within
+    /// the size limits far below the default (worst case measured: about
+    /// 0.4 s).
+    pub time_budget: Duration,
 }
 
 impl Default for SanitizeLimits {
@@ -51,6 +59,7 @@ impl Default for SanitizeLimits {
             max_elements: 50_000,
             max_inline_image_bytes: 2 * 1024 * 1024,
             max_inline_images_total_bytes: 6 * 1024 * 1024,
+            time_budget: Duration::from_secs(5),
         }
     }
 }
@@ -101,6 +110,7 @@ pub fn sanitize_email_html(html: &str, options: &SanitizeEmailOptions<'_>) -> Sa
         allow_remote_images: options.allow_remote_images,
         inline_images: &options.inline_images,
         limits: options.limits.clamped(),
+        deadline: Deadline::start(options.limits.time_budget),
     };
     run_pipeline(html, &EMAIL_POLICY, &ctx)
 }
@@ -119,6 +129,7 @@ pub fn sanitize_compose_html_with(html: &str, limits: SanitizeLimits) -> String 
         allow_remote_images: false,
         inline_images: &no_images,
         limits: limits.clamped(),
+        deadline: Deadline::start(limits.time_budget),
     };
     run_pipeline(html, &COMPOSE_POLICY, &ctx).html
 }
