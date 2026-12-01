@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Builds Offtray.app and a DMG for Apple Silicon.
 #
-#   apps/desktop/scripts/build.sh [--server PATH] [--out DIR] [--no-smoke]
+#   apps/desktop/scripts/build.sh [--server PATH | --stub] [--out DIR] [--no-smoke]
 #
-#   --server PATH  a real `offtray-server` binary (arm64 Mach-O) to bundle;
-#                  without it the stub server (crates/offtray-ipc example) is
-#                  built in release mode and bundled instead.
+#   (default)      builds the real server with the web UI embedded:
+#                    corepack pnpm --filter @offtray/web build
+#                    CARGO_TARGET_DIR=<repo>/target/desktop-server \
+#                      cargo build --release -p offtray-server
+#                  and bundles <repo>/target/desktop-server/release/offtray-server.
+#   --server PATH  bundle this prebuilt real `offtray-server` (arm64 Mach-O).
+#   --stub         bundle the protocol stub (crates/offtray-ipc example)
+#                  instead; the smoke test then runs its `stub` profile.
 #   --out DIR      artifact directory (default: apps/desktop/artifacts).
 #   --no-smoke     skip the built-app smoke test.
 #
@@ -33,11 +38,13 @@ root="$(cd "$here/../.." && pwd)"
 tauri_dir="$here/src-tauri"
 triple=aarch64-apple-darwin
 server=""
+stub=0
 out="$here/artifacts"
 smoke=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --server) server="${2:?--server needs a path}"; shift ;;
+    --stub) stub=1 ;;
     --out) out="${2:?--out needs a directory}"; shift ;;
     --no-smoke) smoke=0 ;;
     *) echo "build: unknown argument $1" >&2; exit 64 ;;
@@ -64,11 +71,20 @@ fi
 artifact="$name-$version-arm64$suffix"
 echo "==> $artifact ($kind)"
 
-# 1. Sidecar: the real server, or the stub.
-if [ -n "$server" ]; then
-  "$here/scripts/prepare-sidecar.sh" --server "$server"
-else
+# 1. Sidecar: the real server (default), or the stub.
+if [ "$stub" = 1 ]; then
+  [ -z "$server" ] || { echo "build: --stub and --server exclude each other" >&2; exit 64; }
   "$here/scripts/prepare-sidecar.sh" --release
+  smoke_profile=stub
+else
+  if [ -z "$server" ]; then
+    echo "==> web UI and offtray-server (release, UI embedded)"
+    (cd "$root" && corepack pnpm --filter @offtray/web build)
+    (cd "$root" && CARGO_TARGET_DIR="$root/target/desktop-server" cargo build --release -p offtray-server)
+    server="$root/target/desktop-server/release/offtray-server"
+  fi
+  "$here/scripts/prepare-sidecar.sh" --server "$server"
+  smoke_profile=real
 fi
 
 # 2. The app (identity from project.config.json; Tauri does not sign).
@@ -139,15 +155,28 @@ if [ -n "$identity" ]; then
   fi
 fi
 
-# 5. Smoke test of the built app (temporary data, test Keychain service).
+# 5. Smoke test of the built app (temporary data, test Keychain service,
+#    demo data, no visible windows; it quits by itself).
 if [ "$smoke" = 1 ]; then
-  echo "==> smoke test"
+  echo "==> smoke test ($smoke_profile profile)"
   result="$stage/smoke-test.json"
   exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
-  if "$app/Contents/MacOS/$exe" --smoke-test > "$result"; then
-    echo "smoke test: pass"
-  else
-    echo "smoke test: FAIL (see $result)" >&2
+  set +e
+  "$app/Contents/MacOS/$exe" --smoke-test --smoke-profile "$smoke_profile" > "$result" 2>"$gen/smoke.log"
+  rc=$?
+  set -e
+  node -e '
+    const r = require(process.argv[1]);
+    console.log(`smoke test: ${r.result} (${r.passed} passed, ${r.failed} failed, ${r.durationMs} ms, sandboxed ${r.sandboxed}, development build ${r.developmentBuild})`);
+    for (const c of r.checks || []) if (!c.ok) console.log(`  FAIL ${c.name}: ${c.detail || ""}`);
+  ' "$result" || true
+  # The sandbox probe must not have created anything outside the container.
+  if ls -d /private/var/tmp/offtray-sandbox-probe-* >/dev/null 2>&1; then
+    echo "build: the sandbox probe directory exists outside the container" >&2
+    exit 1
+  fi
+  if [ "$rc" != 0 ]; then
+    echo "smoke test: FAIL (exit $rc, see $result)" >&2
     exit 1
   fi
 fi
@@ -170,6 +199,17 @@ fi
 
 echo "==> artifacts"
 du -sh "$app" "$dmg" | sed "s#$out/##"
+printf 'bytes: app %s, server %s, dmg %s\n' \
+  "$(du -sk "$app" | awk '{print $1*1024}')" \
+  "$(stat -f %z "$app/Contents/MacOS/offtray-server")" \
+  "$(stat -f %z "$dmg")"
+if [ "$kind" = local-development ]; then
+  exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+  grep -q "local development build" "$app/Contents/MacOS/$exe" \
+    && [ "$(/usr/libexec/PlistBuddy -c 'Print :OfftrayBuildKind' "$app/Contents/Info.plist")" = local-development ] \
+    || { echo "build: the development build is not labelled as such" >&2; exit 1; }
+  echo "About panel: \"$version (local development build)\"; OfftrayBuildKind local-development; artifact $artifact"
+fi
 echo "app:      $app"
 echo "dmg:      $dmg"
 echo "checksum: $dmg.sha256"

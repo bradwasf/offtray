@@ -18,12 +18,12 @@ build time, `build.sh` passes it to `tauri build`, and a test fails if
 | Path                                | What                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src-tauri/core/`                   | `offtray-desktop-core`: all policy and state-machine logic, testable without a webview: origins, navigation / download / external-link / request policies, bridge validation, menu catalog, injected scripts, the supervisor state machine and its Tokio driver, instance lock and stale-server reaper, rotating log, Keychain store and secret broker, session handshake, connection validation and `meta` checks, HTTP/TLS clients. `unsafe` forbidden. |
-| `src-tauri/macos/`                  | `offtray-desktop-macos`: the one reviewed FFI module (`src/ffi.rs`) for what Tauri does not expose: `WKContentRuleList`, an `NSEvent` input monitor, `UNUserNotificationCenter`, `SMAppService`, `NSSavePanel`, quarantine properties, Dock badge, Finder reveal, `NSAlert`.                                                                                                                                                                              |
-| `src-tauri/src/`                    | The Tauri app: windows, commands, menus, tray, host control, lifecycle, `--smoke-test`. `unsafe` forbidden.                                                                                                                                                                                                                                                                                                                                               |
+| `src-tauri/macos/`                  | `offtray-desktop-macos`: the one reviewed FFI module (`src/ffi.rs`) for what Tauri does not expose: `WKContentRuleList`, an `NSEvent` input monitor, `UNUserNotificationCenter`, `SMAppService`, `NSSavePanel`, quarantine properties, Dock badge, Finder reveal, `NSAlert`; for the app's own automated checks only, running a compiled-in script in the main frame (`callAsyncJavaScript`) and `WKWebView` snapshots.                                         |
+| `src-tauri/src/`                    | The Tauri app: windows, commands, menus, tray, host control, lifecycle, `--smoke-test` (`smoke/`: `real`, `stub`, `client` profiles and the page helpers `page.js`), `--self-check` (debug builds). `unsafe` forbidden.                                                                                                                                                                                                                                   |
 | `src-tauri/capabilities/setup.json` | The only static capability: the local setup window.                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `src-tauri/entitlements/`           | App (sandbox) and bundled-server (`inherit`) entitlements.                                                                                                                                                                                                                                                                                                                                                                                                |
 | `ui/`                               | The setup UI (Vite + React + TypeScript, `@offtray/ui` tokens and primitives, `lucide-react` icons; no remote requests).                                                                                                                                                                                                                                                                                                                                  |
-| `scripts/`                          | `prepare-sidecar.sh`, `build.sh`, `test-rust.sh`.                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `scripts/`                          | `build.sh`, `test-rust.sh`, `test-client-mode.sh`, `smoke-debug.sh`, `self-check.sh`, `footprint.sh`, `prepare-sidecar.sh`.                                                                                                                                                                                                                                                                                                                              |
 | `design/make-tray-icon.swift`       | Menu-bar template icon (from the app icon's artwork). App icons were generated from the legacy icon set (`tauri icon`).                                                                                                                                                                                                                                                                                                                                   |
 
 ## Build, run, test
@@ -33,13 +33,23 @@ with `corepack pnpm`.
 
 ```sh
 corepack pnpm install                                  # once (scripts/pnpm-locked.sh when sharing a checkout)
-apps/desktop/scripts/prepare-sidecar.sh                # stub server -> src-tauri/binaries/
+apps/desktop/scripts/prepare-sidecar.sh                # stub server -> src-tauri/binaries/ (for `dev`)
 corepack pnpm --filter @offtray/desktop dev            # tauri dev (setup UI from Vite, port 5183)
 corepack pnpm --filter @offtray/desktop test           # setup UI unit tests (Vitest)
 corepack pnpm --filter @offtray/desktop typecheck
 corepack pnpm --filter @offtray/desktop screenshots    # every screen, dark + light -> apps/desktop/screenshots/ (git-ignored)
-apps/desktop/scripts/test-rust.sh                      # offtray-ipc + desktop workspace: fmt, clippy -D warnings, tests
-apps/desktop/scripts/build.sh                          # .app + .dmg + .sha256 + smoke test
+apps/desktop/scripts/test-rust.sh                      # the three desktop crates only: rustfmt --check, clippy --no-deps -D warnings, tests
+apps/desktop/scripts/build.sh                          # web UI + real server + .app + smoke test (real profile) + .dmg + .sha256
+
+# End-to-end, after build.sh (exact commands used for the results below):
+S=$PWD/target/desktop-server/release/offtray-server
+APP=$PWD/apps/desktop/artifacts/Offtray-0.1.0-arm64-dev/Offtray.app
+apps/desktop/scripts/test-client-mode.sh --server "$S" --app "$APP"   # client mode against a headless real server
+apps/desktop/scripts/smoke-debug.sh --profile stub                     # policy matrix with the stub's test page (debug binary)
+apps/desktop/scripts/smoke-debug.sh --profile real --server "$S"       # real profile on a debug binary
+apps/desktop/scripts/self-check.sh                                     # normal-mode launch check (debug bundle, visible windows)
+apps/desktop/scripts/footprint.sh --app "$APP" [--visible]             # idle footprint
+OFFTRAY_REAL_SERVER="$S" apps/desktop/scripts/test-rust.sh             # + meta check against the real HTTPS listener
 ```
 
 `VITE_DESKTOP_MOCK=1 corepack pnpm --filter @offtray/desktop dev:ui` runs the
@@ -47,7 +57,7 @@ setup UI in a browser against an in-memory mock (`?scenario=welcome|starting|run
 The mock is not part of the production bundle.
 
 Debug builds only: `OFFTRAY_DEV_SERVER=/abs/path/offtray-server` runs another
-server binary (compiled out of release builds). Debug builds use the data
+server binary (compiled out of release builds), and `--self-check` exists. Debug builds use the data
 directory and Keychain namespace `<bundleId>.dev`, so they never touch a
 release install.
 
@@ -62,28 +72,44 @@ release install.
    `Contents/MacOS/offtray-server`) with `env_clear()` plus exactly `PATH`,
    `HOME`, `TMPDIR`, its own process group, stdin/stdout pipes, and stderr to
    `logs/server.log` (2 MiB, two rotations, 0600) on a dedicated thread.
-3. `init` carries the data directory (`server/`, 0700), both keys, a fresh
-   256-bit bootstrap secret, the preferred port from the last run and the demo
-   flag. `ready` must arrive within 30 s and its origin must be exactly
+3. `init` carries the data directory (`server/`, 0700), `webRoot:
+   "embedded"` (the UI built into the server), the database key and the
+   independent `blobKey`, a fresh 256-bit bootstrap secret, the preferred port
+   from the last run and the `demo` flag (checked against the stub's
+   self-test in `supervisor_stub.rs` and accepted by the real server in the
+   smoke test, which starts it with demo data). `ready` must arrive within 30 s and its origin must be exactly
    `http://127.0.0.1:<port>` for the reported port, otherwise the server is
    restarted. `fatal` is shown with a clear title and is not retried (one
    retry on a free port after `port_unavailable`).
 4. After `ready`: `GET /healthz` must be exactly `{"status":"ok"}`; then
    `POST /api/v1/auth/desktop/exchange` from Rust (no proxy, no redirects, no
-   cookie jar, `Origin` set, device name "This Mac"). The `offtray_session`
-   cookie (host-only, `HttpOnly`) is kept in memory only and installed into
-   the webview's cookie store with `Webview::set_cookie`; then the window
-   navigates to the origin.
+   cookie jar, `Origin: http://127.0.0.1:<port>` set, device name "This
+   Mac"). The `offtray_session` cookie (host-only, `HttpOnly`) and the
+   session token from the response (`SessionInfo.csrfToken`) are kept in
+   memory only (never logged or written). The cookie is installed into the
+   webview's cookie store with `Webview::set_cookie`; the token is given to
+   the page's main frame as `window.__OFFTRAY_SHELL__.sessionToken` (security
+   review F-02: the server is moving to require it as `x-csrf-token` on every
+   session route). The window is created per session (a server restart means
+   a new token, so a new webview), then navigates to the origin. The app makes
+   no session-route requests of its own (`/healthz` is public); the smoke test
+   does, with both credentials.
 5. `secret.get/set/delete`: keys are validated against the contract pattern;
    only the app's own service is addressable; an invalid key or value is
-   answered `ok: false`.
-6. Supervision: a pure state machine (`supervisor::state`) with states idle,
+   answered `ok: false`. The real server keeps its server secret there
+   (`server/secret`, created on first run).
+6. `activity` (`idle` / `syncing` / `attention`) updates the host status and
+   the menu-bar item ("Server running on this Mac", "Syncing…", "An account
+   needs attention"; Settings shows an Activity row while not idle). `badge`
+   sets the Dock badge, `notify` posts a notification (both skipped in
+   automated runs).
+7. Supervision: a pure state machine (`supervisor::state`) with states idle,
    starting, running, stopping, stopped, restarting, crashed. Crashes restart
    with exponential backoff (0.5 s doubling to 30 s); more than 5 crashes in 5
    minutes stop retrying and show Retry / Show Logs. Stop is `shutdown`, then
    stdin close + SIGTERM after 5 s, then SIGKILL after 3 s. Event driven: the
    only timers are one-shot.
-7. The server never outlives the app: on quit the app stops it gracefully; on
+8. The server never outlives the app: on quit the app stops it gracefully; on
    force quit the kernel closes the pipe and the server exits on stdin EOF;
    a pid + start-time record lets the next launch terminate an orphan (only if
    both match, so a reused pid is never signalled). An exclusive `flock` in
@@ -118,7 +144,45 @@ and assert that the hybrid group was negotiated.
 Each saved connection has its own webview data store
 (`profile_identifier`, a random UUID), so cookies and storage of different
 servers never mix. Removing a remote connection deletes only the saved entry
-and its data store (`remove_profile`).
+and its data store (`remove_profile`). In client mode the app signs nobody
+in: the bridge carries no `sessionToken`, the owner signs in through the
+server's own web UI (pairing code, passkey, recovery code).
+
+### Client mode end to end (`scripts/test-client-mode.sh`)
+
+A second, headless real server in a temporary directory (`init --key-files
+--demo`, `run` on `127.0.0.1:<free port>`); the harness enrols the owner with
+the console's setup code and generates recovery codes through the API (the
+first-device setup the UI asks for), then mints a pairing code with
+`offtray-server setup-code`. The app runs `--smoke-test --smoke-profile client
+--smoke-remote http://127.0.0.1:<port>` and reads the pairing code from stdin.
+It starts its own local server first (demo data, UI loaded), then:
+
+| Check | What is proven |
+| --- | --- |
+| `client.metaCheck` | the setup UI's address parsing and `GET /api/v1/meta` check: `product` offtray, `apiVersion` v1, server version, `headless`, setup `ready` |
+| `client.webviewAtRemoteOrigin` | a new main window at exactly that origin, for that connection |
+| `client.isolatedDataStore` | the local server's session cookie is **not** in the remote connection's store. Both servers are on `127.0.0.1`, where cookies ignore the port, so a shared store would send it |
+| `client.signInScreen` | the web UI shows its sign-in screen with the pairing-code method (**fails today: web UI bug, see "Known issues"**) |
+| `client.pairingCodeSignIn` | pairing-code sign-in in that webview (through the form when the UI offers it; otherwise what the form does from the page: `POST /auth/enroll`, the session token kept where the UI keeps it (`localStorage` `offtray.session.v1`), a reload), then `ui_ready` from the remote UI |
+| `client.remoteInbox` | the remote UI reaches its inbox (both demo accounts, conversation rows) |
+| `client.bridgeAtRemoteOrigin` | the bridge exists at the remote origin, without a `sessionToken` |
+| `client.cookiesNotShared` | after sign-in the remote store has exactly one session cookie, different from the local server's |
+| `client.removeDeletesWebviewData` | removing the connection deletes its data store (listed by `fetch_profile_identifiers` before, not after) |
+
+**HTTPS.** The webview trusts only the system trust store, and the app has
+no way to trust a private CA other than the owner installing it in Keychain
+Access (which tests must not do). So the webview is driven over loopback
+`http://` (the one plain-HTTP form the app accepts), and the HTTPS side is
+tested at the level the app can verify itself: `core/tests/real_server.rs`
+(run by the script, or `OFFTRAY_REAL_SERVER=... test-rust.sh`) starts the real
+server with its built-in TLS listener, a CA and certificate generated at
+runtime for `mail.offtray.test`, and `--origin https://mail.offtray.test:<port>`,
+and runs the app's meta check with that CA as an extra verifier root and the
+name resolved to 127.0.0.1 in the test client only: success, then
+`UntrustedIssuer` with the system roots only, `IncompatibleVersion`,
+`WrongName` by IP, and no meta document over plain HTTP to the TLS port.
+**Not tested: the webview loading an HTTPS origin, and sign-in there.**
 
 ### Passkeys in the webview
 
@@ -146,9 +210,12 @@ active server origin.
 every command needs an explicit permission. The main window gets, per launch
 of an origin, a fresh label `main-<n>` and a runtime capability
 `remote-main-<n>` with `remote.urls = [<exact origin>]`, `local: false`, that
-window and webview only, and exactly two permissions: `allow-shell-post` and
-`allow-shell-window`. No core or plugin permission is granted to remote
-content; capabilities of earlier labels match no live window. Tauri injects
+window and webview only, and exactly three permissions: `allow-shell-post`,
+and Tauri's `core:window:allow-start-dragging` and
+`core:window:allow-internal-toggle-maximize` (used by Tauri's own
+`data-tauri-drag-region` handler). No other core or plugin permission is
+granted to remote content (the smoke test shows `plugin:window|close`,
+`set_title`, `plugin:app|version` and setup commands denied); capabilities of earlier labels match no live window. Tauri injects
 its IPC script and the per-run invoke key into the **main frame only**; the
 smoke test proves that a same-origin sub-frame has no `__TAURI_INTERNALS__`,
 an opaque-origin sandboxed frame cannot reach the parent bridge and its
@@ -157,8 +224,10 @@ commands are refused from the page.
 
 **Bridge.** At document start, in the main frame only and only when
 `location.origin` is the active origin, a frozen, non-writable
-`window.__OFFTRAY_SHELL__ = { platform: 'macos', version, post(message) }` is
-defined. `post` forwards one argument to `shell_post`, which accepts exactly
+`window.__OFFTRAY_SHELL__ = { platform: 'macos', version, post(message) }`
+(plus `sessionToken` in host mode, see "Host mode") is defined. Tauri injects
+initialization scripts into the main frame only; the smoke test shows the
+mail frame has neither the object nor the token. `post` forwards one argument to `shell_post`, which accepts exactly
 the four `WebToShell` messages field for field (no extra keys, no coercion),
 at most 16 KiB, only from the active main webview whose URL is at the active
 origin. `open_external` accepts only `http`, `https` and `mailto` (no
@@ -168,10 +237,19 @@ fake it), rate-limited to one per second; it opens the default app with
 `NSWorkspace`. `remote_images` recompiles the request rules. There is no
 file, process, shell or network bridge.
 
-`shell_window` implements the title-bar drag strip: the web UI draws under
-the traffic lights (overlay title bar); a press in the top 28 px (or on
-`[data-tauri-drag-region]`), not on an interactive element, drags the window;
-a double press zooms.
+**Title bar.** The web UI draws under the traffic lights (overlay title bar)
+and marks its pane headers with `data-tauri-drag-region`; Tauri's own handler
+(the window plugin's init script) starts the drag on a press on such an
+element (not on a button, link, input or other interactive element inside
+it) and zooms on a double press. The earlier native 28 px strip emulation
+(`shell_window` and a mousedown handler in the bridge script) is removed. The
+smoke test presses the top 28 px of the real UI with synthetic events and
+observes Tauri's handler (it cancels and stops the press when it drags): the
+sidebar and list headers drag; header controls (4) and pane separators (2)
+are never taken; no control sits in the top 28 px; a double press zooms and
+a second one restores. The empty reader pane is **not** draggable (web UI
+bug, see "Known issues"). A real mouse drag cannot be automated without
+Accessibility permission and was not performed.
 
 **Navigation.** Tauri's navigation handler sees only a URL (not the frame,
 the navigation type or a user gesture), so the policy is URL-only: the
@@ -220,14 +298,15 @@ that already has it; stderr of a GUI app is not persisted.
 
 Release builds run in the App Sandbox and the bundled server inherits it.
 
-| Need                  | How                                                                           | Evidence (`--smoke-test` of the built app)                                                                                  |
-| --------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Spawn the server      | `Contents/MacOS/offtray-server` signed with exactly `app-sandbox` + `inherit` | server starts; `sandbox.inheritedByServer`: its attempt to create a file in `/private/var/tmp` fails with permission denied |
-| Loopback listener     | `network.server` (inherited)                                                  | `server.ready`, `/healthz`, exchange, page load                                                                             |
-| Outbound HTTPS / mail | `network.client`                                                              | not exercised by the stub                                                                                                   |
-| Data                  | the container's Application Support                                           | `dataDir.mode0700`, `ipc.initPayload`                                                                                       |
-| Keychain              | login keychain items owned by the app                                         | `keychain.databaseAndBlobKeys`, `ipc.secretsRoundTrip`, `cleanup.keychain`                                                  |
-| Attachments           | `files.user-selected.read-write` via the save panel                           | `download.savedQuarantinedNeverOpened`                                                                                      |
+| Need                  | How                                                                           | Evidence (`--smoke-test` of the built app, real server)                                                                                                                         |
+| --------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Spawn the server      | `Contents/MacOS/offtray-server` signed with exactly `app-sandbox` + `inherit` | `server.ready`; `sandbox.serverCannotWriteOutsideContainer`: the bundled server started again with `dataDir` `/private/var/tmp/…` answers `fatal internal` and creates nothing |
+| Loopback listener     | `network.server` (inherited)                                                  | `server.ready` (origin `http://127.0.0.1:<port>`), `http.healthz`, exchange, page load, `server.portReleased`                                                                    |
+| Database, sync        | the container's Application Support                                           | `sandbox.serverWorksInsideContainer`: `mail.db` in the container, both demo accounts synced from the mock provider, `ipc.activity` (sync requests answered `204`)               |
+| Outbound HTTPS / mail | `network.client`                                                              | not exercised (the mock provider needs no network); the app's own meta check runs unsandboxed in `real_server.rs`                                                               |
+| Data                  | the container's Application Support                                           | `dataDir.mode0700`                                                                                                                                                              |
+| Keychain              | login keychain items owned by the app                                         | `keychain.databaseAndBlobKeys`, `ipc.secretBrokerRoundTrip`, `cleanup.keychain`                                                                                                 |
+| Attachments           | `files.user-selected.read-write` via the save panel                           | `download.savedQuarantinedNeverOpened` (the panel itself is skipped in automated runs)                                                                                           |
 
 Tauri signs sidecars with the app's own entitlements, which would give the
 server `app-sandbox` without `inherit`. `build.sh` therefore runs
@@ -246,17 +325,43 @@ OAuth consent page needs a contract message that does not exist yet).
 
 ## Packaging and signing
 
-`scripts/build.sh [--server PATH] [--out DIR] [--no-smoke]`:
+`scripts/build.sh [--server PATH | --stub] [--out DIR] [--no-smoke]`:
 
-1. sidecar: `--server PATH` (a real `offtray-server`) or the stub, built in
-   release mode (this is the one switch);
+1. sidecar: by default the **real server**, built first with the web UI
+   embedded (`corepack pnpm --filter @offtray/web build`, then
+   `CARGO_TARGET_DIR=<repo>/target/desktop-server cargo build --release -p
+   offtray-server`); `--server PATH` bundles a prebuilt one; `--stub` bundles
+   the protocol stub instead (its smoke profile then runs). The script sets no
+   `RUSTFLAGS` and no custom profile for the server, so the workspace's
+   release profile (including path trimming) applies;
 2. `tauri build --target aarch64-apple-darwin --bundles app --no-sign` with
    identity from `project.config.json`, setup UI built first;
 3. stamps `OfftrayBuildKind`, signs the server then the app with the hardened
    runtime, `codesign --verify --deep --strict`;
 4. notarizes and staples when credentials are present;
-5. runs the smoke test of the built app;
-6. DMG (`hdiutil`, UDZO, with an Applications link) and a `.sha256`, checked.
+5. runs the smoke test of the built app (`real` profile with the real
+   server) and checks that the sandbox probe left nothing in `/private/var/tmp`;
+6. DMG (`hdiutil`, UDZO, with an Applications link) and a `.sha256`, checked;
+7. prints sizes and checks that a development build is labelled as such
+   (About panel string in the binary, `OfftrayBuildKind`, `-dev` name).
+
+Exact commands of the last verified build (2026-11-30). `build.sh` without
+arguments runs the first two itself; an earlier run that day used
+`--server` with the prebuilt binary while the server crate was briefly
+mid-edit:
+
+```sh
+corepack pnpm --filter @offtray/web build
+CARGO_TARGET_DIR="$PWD/target/desktop-server" cargo build --release -p offtray-server
+apps/desktop/scripts/build.sh            # or: --server "$PWD/target/desktop-server/release/offtray-server"
+```
+
+Result: `codesign --verify --deep --strict` valid, entitlements app
+`app-sandbox`, `network.client`, `network.server`,
+`files.user-selected.read-write`; server `app-sandbox`, `inherit`; smoke test
+pass (sandboxed, development build); `Offtray-0.1.0-arm64-dev.dmg: OK`.
+Sizes: `Offtray.app` 31 MB (32,313,344 bytes on disk; the bundled server
+19,901,984 bytes), DMG 15 MB (15,364,612 bytes).
 
 Artifacts: `artifacts/Offtray-<version>-arm64[-dev]/Offtray.app`,
 `artifacts/Offtray-<version>-arm64[-dev].dmg` and `.dmg.sha256`.
@@ -281,25 +386,91 @@ Developer ID on the build machine.
 
 ## Smoke test
 
-`Offtray.app/Contents/MacOS/Offtray --smoke-test [--smoke-output FILE] [--smoke-hold SECONDS]`
+`Offtray.app/Contents/MacOS/Offtray --smoke-test [--smoke-profile real|stub|client] [--smoke-remote ORIGIN] [--smoke-output FILE] [--smoke-hold SECONDS [--smoke-visible]]`
 runs without visible windows or a Dock icon and quits by itself (0 pass, 1 a
-check failed, 2 watchdog after 90 s). Temporary data directory, Keychain
-service `<bundleId>.tests.smoke-<random>`, no notifications, panels, browser
-or login items; everything it created is deleted. It checks: server ready,
-handshake, both keys, data directory mode, rule list applied, page loaded at
-the origin, session cookie in the webview store, `ui_ready`, init payload,
-argv and the minimal environment, secret round trip and the invalid-key
-reply, the frozen bridge global (main frame only), sub-frame and
-sandboxed-frame isolation, refused setup/plugin commands, blocked foreign
-image/fetch/iframe, allowed `data:` image, `remote_images` scope,
-`window.open` denied, 17 invalid bridge payloads refused, `open_external`
-refused without input, zero hits on a second loopback origin, cancelled
-navigations, two downloads saved and quarantined, a `shell-command` round
-trip, badge and notify, unknown message types ignored, sandbox inheritance
-(sandboxed builds), graceful stop, process gone and cleanup. In a sandboxed
-build `--smoke-output` must point into the container; stdout is the default.
-`--smoke-hold` keeps the app idle (server and page up) for a footprint
-measurement before stopping.
+check failed, 2 watchdog after 150 s plus the hold; the watchdog stops the
+server and deletes the test Keychain items and data before exiting).
+Temporary data directory, Keychain service
+`<bundleId>.tests.smoke-<random>`, demo data, no notifications, Dock badge,
+save panels, browser or login items; everything it created is deleted,
+including each connection's webview data store. In a sandboxed build
+`--smoke-output` must point into the container; stdout is the default. The
+result JSON has `result`, `profile`, `passed`, `failed`, `sandboxed`,
+`developmentBuild`, the `activity` and `badge` sequences and every check.
+
+The checks drive the real UI through compiled-in page helpers
+(`src/smoke/page.js`, run in the main frame with `callAsyncJavaScript`):
+clicks, the native menu command, "Load images", an attachment download.
+
+**`real`** (default; what `build.sh` runs), 46 checks in a sandboxed build
+(44 unsandboxed, without the two sandbox checks): server ready, handshake
+(`/healthz`, exchange with `Origin`), both keys, data dir 0700, `/healthz`
+exact body, session routes with cookie + `x-csrf-token` (and whether the
+cookie alone is still accepted: records which side of the F-02 server change
+the run met), rule list, page at the origin, one `HttpOnly` session cookie,
+hidden window, `ui_ready`, the bridge global (keys `platform`, `post`,
+`sessionToken`, `version`; frozen, non-writable, non-configurable, tamper
+resistant; the token is the app's session token), the UI's Mac layout, the
+inbox with both demo accounts in the sidebar and conversation rows, a
+desktop session, `command_palette` from the native side opens and closes the
+palette, title-bar drag regions / no controls in the top strip / double-click
+zoom, only the drag commands of the window plugin allowed, a conversation
+with blocked remote images opened: the mail frame is an `srcdoc` frame
+sandboxed without `allow-scripts` and with a `default-src 'none'` CSP, has
+no bridge, token or IPC global, and a script inserted into it does not run
+(so its post to the parent bridge never arrives); an `https:` image probe to
+a local TCP listener gets **0** connections before "Load images", connections
+after the UI posted `remote_images {enabled:true}`, and none after leaving
+the message (`enabled:false`); an attachment downloaded through the UI's
+`blob:` + `<a download>` path is saved (automated runs skip the panel),
+quarantined and never opened; `open_external` without a user gesture refused;
+`window.open` denied; a foreign navigation cancelled; the secret broker
+(server secret stored under the test service); `activity` syncing → idle after
+the page requests a sync of both accounts; `badge`; no protocol anomalies;
+sandbox probe (sandboxed builds); graceful stop, process gone, port released;
+cleanup.
+
+**`stub`** (`scripts/smoke-debug.sh --profile stub`, debug binary with
+`OFFTRAY_DEV_SERVER` = the stub), 46 checks: the stub's test page probes what
+needs a cooperating page: exact `init` payload, argv and environment, secret
+round trip and invalid-key reply, same-origin sub-frame and opaque sandboxed
+frame isolation with guessed IPC keys, refused setup/plugin commands, foreign
+image/fetch/iframe blocked, `data:` image allowed, `remote_images` scope
+(`http:` stays blocked), 17 invalid bridge payloads refused, zero hits on a
+second loopback origin, cancelled navigations, two downloads, unknown message
+types ignored.
+
+**`client`**: see "Client mode end to end".
+
+`--smoke-hold` keeps the app idle (server and page up) after the checks for a
+footprint measurement; `--smoke-visible` shows the main window meanwhile.
+
+## Normal-mode launch check (`--self-check`, debug builds)
+
+`scripts/self-check.sh` builds a debug bundle (`tauri build --debug`, the
+sidecar in `src-tauri/binaries`, normally the real server) and runs
+`Offtray --self-check --self-check-output FILE --self-check-screenshots DIR`:
+the normal start path (`lifecycle::start_normal`) with visible windows,
+temporary data and a test Keychain service, no notifications, badge, login
+item, browser or notices. It records:
+
+1. first launch, nothing saved: one window (`home`, the welcome screen), the
+   menu bar (8 menus with every item and its id), the menu-bar item and its
+   menu;
+2. launch with a saved local server: the status screen first, then the main
+   window with the real UI (inbox, both demo accounts) and the setup window
+   closed; the menu-bar item's status ("Server running on this Mac") and menu;
+   the `command_palette` menu action reaches the page;
+3. Host Settings… and Servers… (menu actions) open the setup window on those
+   screens;
+4. server stopped, Keychain items and data deleted, exit.
+
+Screenshots are `WKWebView` snapshots (no screen-recording permission):
+`selfcheck-01-welcome.png`, `-02-inbox.png`, `-03-settings.png`,
+`-04-servers.png` in `apps/desktop/test-results/self-check/` (git-ignored).
+Menu actions are invoked through the app's menu handler, not by clicking the
+menu bar (that would need Accessibility permission). The second phase runs
+in the same process as the first rather than as a fresh launch.
 
 ## Settings, lifecycle, uninstall
 
@@ -309,7 +480,9 @@ measurement before stopping.
   window quits. Quitting always stops the server.
 - Menu bar item: status (running / starting / restarting / stopped /
   connected to …), Open, Start / Stop / Restart (host mode), Servers…,
-  Settings…, Quit. The protocol has no "syncing" state, so none is shown.
+  Settings…, Quit. While the local server runs, the status line follows its
+  `activity`: "Server running on this Mac", "Syncing…" or "An account needs
+  attention".
 - Settings: server state, address, version, uptime, Show in Finder, Show
   Logs, Start / Stop / Restart, keep running, open at login
   (`SMAppService.mainApp`; only an explicit toggle changes it), demo data
@@ -324,23 +497,98 @@ measurement before stopping.
 
 ## Footprint
 
-Measured on the built, sandboxed local development build with the stub
-server (Apple Silicon, macOS 27), using `--smoke-test --smoke-hold 260`: all
-smoke checks pass, then the app idles with the server running and the page
-loaded. After 3 min 36 s, `top -l 3 -s 30 -stats pid,command,cpu,rsize,mem,idlew`
-(three samples 30 s apart) and `ps -o rss`:
+Measured 2026-11-30 on the built, sandboxed local development build with the
+**real** server (built at 18:57 that day, before the server's F-02 session
+token change; the app side was final except for smoke-test wording) and demo data (both mock accounts synced), Apple Silicon,
+macOS 27, with `scripts/footprint.sh --app <Offtray.app> [--visible]`: the
+`real` smoke profile runs first (UI loaded on the inbox, a conversation
+opened, a sync of both accounts), then the app idles with `--smoke-hold`;
+after **300 s idle**, `top -l 4 -s 30 -stats pid,command,cpu,mem,idlew`
+(MEM is the physical footprint; IDLEW per 30 s sample) and
+`ps -o rss,time`. WebKit helpers are the WebKit processes that appeared
+after the launch.
 
-| Process               | CPU (each 30 s sample) | Memory footprint (`top` MEM) | RSS (`ps`) | Idle wakeups per 30 s |
-| --------------------- | ---------------------- | ---------------------------- | ---------- | --------------------- |
-| Offtray (app)         | 0.0 %                  | 27 MB                        | 103 MB     | 1                     |
-| offtray-server (stub) | 0.0 %                  | 1.9 MB                       | 2.9 MB     | 0                     |
-| WebKit WebContent     | 0.0 %                  | 18 MB                        | 37 MB      | 0                     |
-| WebKit GPU            | 0.0 %                  | 11 MB                        | 24 MB      | 0                     |
-| WebKit Networking     | 0.0 %                  | 5.6 MB                       | 13 MB      | 0                     |
+Window hidden (smoke mode; WebKit background throttling disabled for the
+checks, so this overstates the page's idle cost):
 
-Total memory footprint about 64 MB (RSS counts shared framework pages and
-overstates it). Caveats: the window is hidden in smoke mode with WebKit
-background throttling disabled; the page is the stub's test page, not the
-real web UI; the stub server does no sync. The app itself runs no periodic
-timers: supervisor timers are one-shot, the tray updates on status changes,
-and the Settings screen refreshes uptime once a minute only while it is open.
+| Process                        | CPU (each 30 s sample) | Footprint (`top` MEM) | RSS (`ps`) | Idle wakeups / 30 s | CPU time since start |
+| ------------------------------ | ---------------------- | --------------------- | ---------- | ------------------- | -------------------- |
+| Offtray (app)                  | 0.0 %                  | 27 MB                 | 105 MB     | 8                   | 0.30 s               |
+| offtray-server (real, 2 demo accounts) | 0.0 %          | 12 MB                 | 29 MB      | 0                   | 0.19 s               |
+| WebKit WebContent (real UI)    | 0.0 %                  | 101 MB                | 139 MB     | 1                   | 1.05 s               |
+| WebKit GPU                     | 0.0 %                  | 17 MB                 | 33 MB      | 2                   | 0.25 s               |
+| WebKit Networking              | 0.0 %                  | 5.9 MB                | 18 MB      | 0                   | 0.21 s               |
+
+Window visible on the inbox (`--smoke-visible`):
+
+| Process           | CPU (each 30 s sample) | Footprint | RSS    | Idle wakeups / 30 s | CPU time since start |
+| ----------------- | ---------------------- | --------- | ------ | ------------------- | -------------------- |
+| Offtray (app)     | 0.0 %                  | 28 MB     | 106 MB | 13                  | 0.31 s               |
+| offtray-server    | 0.0 %                  | 12 MB     | 29 MB  | 1                   | 0.19 s               |
+| WebKit WebContent | 0.0–0.1 %              | 98 MB     | 138 MB | 4                   | 1.07 s               |
+| WebKit GPU        | 0.0 %                  | 17 MB     | 29 MB  | 0                   | 0.21 s               |
+| WebKit Networking | 0.0 %                  | 6.0 MB    | 15 MB  | 2                   | 0.20 s               |
+
+Total footprint about 160 MB, almost two thirds of it the WebContent process
+running the real UI (the stub's test page needed 18 MB). RSS counts shared
+framework pages and overstates. The app runs no periodic timers of its own
+(supervisor timers are one-shot, the menu-bar item updates on status
+changes, Settings refreshes the uptime once a minute only while open; the
+automated-run helpers poll only while a check waits). The app's 8–13 idle
+wakeups per 30 s were not attributed further: `powermetrics` and `spindump`
+need root, and `sample`/`vmmap` cannot attach to a hardened-runtime process;
+they were 1 per 30 s with the stub's static page, so they follow the page's
+activity in WebKit (IPC to the UI process), not a timer in the app.
+
+## Known issues found in other components
+
+1. **Web UI: no sign-in screen in client mode.** `apps/web/src/app/boot.ts`
+   `resolveBoot`, `case 'none'`: inside the shell (`env.inShell`) it returns
+   `desktop-signed-out` for every server, so a window of the desktop app
+   connected to a **headless** server shows "This window isn't signed in …
+   Quit and reopen the app" instead of the sign-in screen, and the owner
+   cannot sign in from the app at all. Reproduction:
+   `scripts/test-client-mode.sh` (check `client.signInScreen`), or any page
+   with `window.__OFFTRAY_SHELL__` defined on a headless server with an owner
+   and no session. Expected: `sign-in` (or `setup` for `needs_owner`) when
+   `meta.mode === 'headless'`; `desktop-signed-out` only for `desktop-host`.
+   The test signs in through the page instead (the same `POST /auth/enroll`
+   the form makes, keeping the session token where the UI keeps it) so the
+   rest of client mode is covered; no workaround in the app. Since the
+   server requires the session token on every route (F-02), an owner has no
+   way to sign in to a headless server from the app until this is fixed.
+2. **Web UI: empty reader pane is not a drag region.**
+   `apps/web/src/features/reader/Reader.tsx` (the `.pane-header.reader-empty`
+   element) has the CSS drag class but no `data-tauri-drag-region`, so in the
+   app the title bar over the reader pane does not move the window while no
+   conversation is open (22 of 40 sampled presses in the top 28 px, all over
+   the separator or that pane). The sidebar and list headers, and the reader
+   toolbar when a conversation is open, work. No workaround in the app (it
+   would bring back the custom strip).
+
+## What automation verifies, and what it does not
+
+Verified by automation (commands above): everything listed under "Smoke
+test" (built, sandboxed app with the real server and real UI), "Client mode
+end to end" (except the sign-in form, see Known issues), "Normal-mode launch
+check" and the Rust and UI test suites.
+
+Not verified without a person, or not at all:
+
+- a real mouse drag of the window and a real double click on the title bar
+  (synthetic events prove Tauri's handler takes the press and that zoom
+  toggles; moving the window needs a real `NSEvent`);
+- clicking the native menu bar and the menu-bar item (the menu handlers are
+  invoked directly);
+- the save panel (automated runs save into their temporary directory) and
+  opening a link in the browser after a real click (`open_external` is
+  proven refused without one, never opened);
+- notifications and the Dock badge on screen (messages received, display
+  skipped), launch at login (never toggled), the first-close notice;
+- client mode over HTTPS in the webview (needs the CA in the system trust
+  store); passkeys in the webview;
+- the visible appearance beyond the `--self-check` snapshots;
+- a Developer ID signed, notarized build (no identity on this machine);
+- the webview data store of a `--smoke-test` that hits the watchdog (the
+  watchdog stops the server and deletes Keychain items and data, but cannot
+  remove the data store; it is inside the container or `~/Library/WebKit`).

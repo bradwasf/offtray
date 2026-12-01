@@ -103,6 +103,11 @@ export function SettingsScreen({ state }: { state: SetupState }) {
           <Row label="Status">
             <StatusPill status={host} />
           </Row>
+          {host?.state === 'running' && host.activity && host.activity !== 'idle' ? (
+            <Row label="Activity">
+              {host.activity === 'syncing' ? 'Syncing' : 'An account needs attention'}
+            </Row>
+          ) : null}
           {host?.failure ? (
             <Row label="Last error">
               <span className="row__wrap">

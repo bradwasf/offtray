@@ -1,8 +1,8 @@
 //! Tauri commands.
 //!
 //! Remote (main webview, active origin only, via a runtime capability):
-//! `shell_post`, `shell_window`. Everything else is reachable only from the
-//! local setup window (`capabilities/setup.json`).
+//! `shell_post`. Everything else is reachable only from the local setup
+//! window (`capabilities/setup.json`).
 
 // Tauri hands command arguments (state, handles, deserialized values) over
 // by value; borrowing is not an option for its extractors.
@@ -100,7 +100,7 @@ pub async fn shell_post(
             match verdict {
                 GateVerdict::Permit => {
                     shared.count("external.opened");
-                    Ok(!shared.is_smoke() && offtray_desktop_macos::open_url(url.as_str()))
+                    Ok(!shared.is_automated() && offtray_desktop_macos::open_url(url.as_str()))
                 }
                 GateVerdict::NoUserActivation => {
                     shared.count("external.refused.no_user_activation");
@@ -110,35 +110,6 @@ pub async fn shell_post(
                     shared.count("external.refused.rate_limited");
                     Ok(false)
                 }
-            }
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WindowAction {
-    Drag,
-    Zoom,
-}
-
-/// Title-bar emulation: drag the window, or zoom on double click.
-#[tauri::command]
-pub fn shell_window(webview: Webview, shared: State<'_, Shared>, action: WindowAction) -> bool {
-    let Some(view) = shared.main_view_for(webview.label()) else {
-        return false;
-    };
-    if !webview.url().is_ok_and(|u| view.origin.matches(&u)) {
-        return false;
-    }
-    let window = webview.window();
-    match action {
-        WindowAction::Drag => window.start_dragging().is_ok(),
-        WindowAction::Zoom => {
-            if window.is_maximized().unwrap_or(false) {
-                window.unmaximize().is_ok()
-            } else {
-                window.maximize().is_ok()
             }
         }
     }
@@ -452,10 +423,10 @@ pub fn settings_update(
 /// Wired to the Settings toggle. Never called by tests or the smoke test.
 #[tauri::command]
 pub fn login_item_set(shared: State<'_, Shared>, enabled: bool) -> Result<&'static str, CmdError> {
-    if shared.is_smoke() {
+    if shared.is_automated() {
         return Err(CmdError::new(
             "login_item",
-            "not available in the smoke test",
+            "not available in automated checks",
         ));
     }
     offtray_desktop_macos::set_login_item(enabled).map_err(|e| CmdError::new("login_item", e))?;
@@ -499,7 +470,7 @@ pub async fn uninstall_stop(
 ) -> Result<&'static str, CmdError> {
     let shared = shared.inner().clone();
     hostctl::shutdown(&shared).await;
-    if !shared.is_smoke()
+    if !shared.is_automated()
         && matches!(
             offtray_desktop_macos::login_item_status(),
             offtray_desktop_macos::LoginItemStatus::Enabled

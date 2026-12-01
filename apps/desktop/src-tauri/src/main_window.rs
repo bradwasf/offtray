@@ -2,7 +2,9 @@
 //!
 //! Every launch of a server origin gets a fresh window label and a runtime
 //! capability scoped to exactly that origin and label, granting only
-//! `shell_post` and `shell_window`. The window is created at `about:blank`;
+//! `shell_post` plus the two window-plugin commands Tauri's own
+//! `data-tauri-drag-region` handler uses (`start_dragging`,
+//! `internal_toggle_maximize`). The window is created at `about:blank`;
 //! the content rule list is compiled and attached, the session cookie (host
 //! mode) is installed, and only then does it navigate to the origin.
 
@@ -23,7 +25,7 @@ use tauri::ipc::CapabilityBuilder;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-use crate::state::{MainView, Shared, lock};
+use crate::state::{HostSession, MainView, Shared, lock};
 
 /// `#0B0C0E`: the UI's dark background, to avoid white flashes.
 pub const BACKGROUND: tauri::window::Color = tauri::window::Color(0x0B, 0x0C, 0x0E, 0xFF);
@@ -34,17 +36,21 @@ pub async fn open(
     shared: &Shared,
     connection: &Connection,
     origin: Origin,
-    cookie: Option<SessionCookie>,
+    session: Option<HostSession>,
 ) -> Result<(), String> {
+    let token = session.as_ref().map(|s| s.token.clone());
     let current = lock(&shared.main).clone();
+    // Reuse the window only while its bridge script carries the same session
+    // token (a server restart means a new session and a new webview).
     if let Some(current) = current
         && current.connection_id == connection.id
         && current.origin == origin
+        && current.session_token == token
         && let Some(w) = app.get_webview_window(&current.label)
     {
         {
-            if let Some(c) = &cookie {
-                install_cookie(&w, c).map_err(|e| e.to_string())?;
+            if let Some(s) = &session {
+                install_cookie(&w, &s.cookie).map_err(|e| e.to_string())?;
             }
             w.navigate(origin.root_url()).map_err(|e| e.to_string())?;
             if !shared.is_smoke() {
@@ -63,7 +69,11 @@ pub async fn open(
             .window(label.clone())
             .webview(label.clone())
             .permission("allow-shell-post")
-            .permission("allow-shell-window"),
+            // Title-bar dragging and double-click zoom through Tauri's
+            // `data-tauri-drag-region` handler. Nothing else of the window
+            // plugin (no close, no create, no size or position setters).
+            .permission("core:window:allow-start-dragging")
+            .permission("core:window:allow-internal-toggle-maximize"),
     )
     .map_err(|e| format!("capability: {e}"))?;
 
@@ -76,9 +86,18 @@ pub async fn open(
         remote_images: false,
         ui_ready: false,
         content_rules_active: false,
+        session_token: token.clone(),
     });
 
-    let window = build(app, shared, &label, connection, &origin, policy)?;
+    let window = build(
+        app,
+        shared,
+        &label,
+        connection,
+        &origin,
+        policy,
+        token.as_ref(),
+    )?;
 
     // Default-deny request rules first; fail closed if they cannot be set.
     if let Err(e) = apply_rules(&window, &origin, false).await {
@@ -92,8 +111,8 @@ pub async fn open(
         m.content_rules_active = true;
     }
     shared.count("contentRules.applied");
-    if let Some(c) = &cookie {
-        install_cookie(&window, c).map_err(|e| e.to_string())?;
+    if let Some(s) = &session {
+        install_cookie(&window, &s.cookie).map_err(|e| e.to_string())?;
     }
     window
         .navigate(origin.root_url())
@@ -108,6 +127,7 @@ fn build(
     connection: &Connection,
     origin: &Origin,
     policy: NavigationPolicy,
+    token: Option<&offtray_desktop_core::handshake::SessionToken>,
 ) -> Result<WebviewWindow, String> {
     let blank: tauri::Url = "about:blank".parse().map_err(|_| "url".to_owned())?;
     let nav_shared = shared.clone();
@@ -130,7 +150,11 @@ fn build(
         .allow_link_preview(false)
         .disable_drag_drop_handler()
         .zoom_hotkeys_enabled(false)
-        .initialization_script(scripts::bridge(identity::VERSION, origin))
+        .initialization_script(scripts::bridge(
+            identity::VERSION,
+            origin,
+            token.map(offtray_desktop_core::handshake::SessionToken::as_str),
+        ))
         .on_navigation(move |url| match nav_policy.decide(url.as_str()) {
             NavDecision::Allow => true,
             NavDecision::Cancel(reason) => {
@@ -200,8 +224,8 @@ fn on_download(shared: &Shared, policy: &NavigationPolicy, event: DownloadEvent<
                 .and_then(|n| n.to_str())
                 .map(str::to_owned);
             let name = sanitize(suggested.as_deref());
-            let chosen = if shared.is_smoke() {
-                // The smoke test never shows panels: save into its temp dir.
+            let chosen = if shared.is_automated() {
+                // Automated checks never show panels: save into their temp dir.
                 let dir = shared.layout.root().join("downloads");
                 let _ = std::fs::create_dir_all(&dir);
                 Some(dir.join(format!("{}-{name}", shared.next_seq())))
@@ -332,7 +356,7 @@ pub fn remember_frame(window: &WebviewWindow, shared: &Shared) {
         height: size.height,
         maximized: window.is_maximized().unwrap_or(false),
     };
-    if frame.sane() && !shared.is_smoke() {
+    if frame.sane() && !shared.is_automated() {
         lock(&shared.settings).window = Some(frame);
         shared.save_settings();
     }

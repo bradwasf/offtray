@@ -13,7 +13,7 @@ use offtray_desktop_core::supervisor::{
 };
 use tauri::{AppHandle, Emitter};
 
-use crate::state::{Host, Shared, lock};
+use crate::state::{Host, HostSession, Shared, lock};
 use crate::{home, main_window, tray};
 
 /// Graceful stop budget: `shutdown`, then SIGTERM, then SIGKILL, plus slack.
@@ -54,7 +54,7 @@ pub fn ensure_started(app: &AppHandle, shared: &Shared) -> Result<(), String> {
     handle.start();
     *lock(&shared.host) = Some(Host {
         handle,
-        cookie: None,
+        session: None,
         origin: None,
     });
 
@@ -82,13 +82,20 @@ async fn on_event(app: &AppHandle, shared: &Shared, event: HostEvent) {
     match event {
         HostEvent::Running { origin, grant, .. } => {
             if let Some(h) = lock(&shared.host).as_mut() {
-                h.cookie = Some(grant.cookie.clone());
+                h.session = Some(HostSession {
+                    cookie: grant.cookie.clone(),
+                    token: grant.token.clone(),
+                });
                 h.origin = Some(origin.clone());
             }
             shared.count("host.running");
             let active = shared.active_connection();
             if let Some(conn) = active.filter(|c| c.kind == ConnectionKind::Local) {
-                match main_window::open(app, shared, &conn, origin, Some(grant.cookie)).await {
+                let session = HostSession {
+                    cookie: grant.cookie,
+                    token: grant.token,
+                };
+                match main_window::open(app, shared, &conn, origin, Some(session)).await {
                     Ok(()) => {
                         if !shared.is_smoke() {
                             home::hide(app);
@@ -105,7 +112,7 @@ async fn on_event(app: &AppHandle, shared: &Shared, event: HostEvent) {
         }
         HostEvent::Down => {
             if let Some(h) = lock(&shared.host).as_mut() {
-                h.cookie = None;
+                h.session = None;
             }
             let local_shown = main_window::current(app, shared).is_some_and(|(_, v)| {
                 lock(&shared.connections)
@@ -119,16 +126,21 @@ async fn on_event(app: &AppHandle, shared: &Shared, event: HostEvent) {
             home::emit_state(app, shared);
         }
         HostEvent::Badge(count) => {
-            lock(&shared.badges).push(count);
-            if !shared.is_smoke() {
+            crate::state::push_capped(&mut lock(&shared.badges), count);
+            if !shared.is_automated() {
                 let _ = app.run_on_main_thread(move || {
                     offtray_desktop_macos::set_dock_badge(count);
                 });
             }
         }
+        HostEvent::Activity(state) => {
+            shared.count(&format!("activity.{}", state.as_str()));
+            crate::state::push_capped(&mut lock(&shared.activity), state.as_str().to_owned());
+            // The status watcher refreshes the tray (the status carries it).
+        }
         HostEvent::Notify { title, body } => {
             shared.count("notify.requested");
-            if !shared.is_smoke() {
+            if !shared.is_automated() {
                 offtray_desktop_macos::notify(&title, &body);
             }
         }

@@ -7,11 +7,6 @@ use crate::origin::Origin;
 
 /// Name of the one bridge command (see `capabilities` and `commands.rs`).
 pub const BRIDGE_COMMAND: &str = "shell_post";
-/// Name of the window-drag command used by the title-bar emulation.
-pub const WINDOW_COMMAND: &str = "shell_window";
-/// Height of the top strip that drags the window (the UI keeps it free of
-/// drag-sensitive controls; see the README).
-pub const DRAG_STRIP_PX: u32 = 28;
 
 /// A JavaScript string literal for `value` (JSON, plus U+2028/2029 escaped).
 pub fn js_string(value: &str) -> String {
@@ -24,13 +19,18 @@ pub fn js_string(value: &str) -> String {
 /// Document-start script for the main frame of the main webview.
 ///
 /// Defines a frozen, non-writable, non-configurable
-/// `window.__OFFTRAY_SHELL__ = { platform, version, post }` only when the
-/// document is the top frame at the active origin. `post` forwards exactly
+/// `window.__OFFTRAY_SHELL__ = { platform, version, post[, sessionToken] }`
+/// only when the document is the top frame at the active origin.
+/// `sessionToken` (host mode only) is the per-session token of the desktop
+/// session the app signed in with; the web UI sends it as `x-csrf-token`.
+/// Tauri injects this script into the main frame only, so sub-frames never
+/// receive it (a same-origin sub-frame can read its parent, as in any
+/// browser; mail frames run no script). `post` forwards exactly
 /// one argument to the single bridge command; validation happens in Rust.
 /// A reference to Tauri's `invoke` is captured here, before any page script
-/// runs. It also emulates a title-bar drag strip (`WKWebView` has no
-/// `-webkit-app-region`).
-pub fn bridge(version: &str, origin: &Origin) -> String {
+/// runs. Window dragging is Tauri's own `data-tauri-drag-region` handler
+/// (the window plugin's init script), not this script.
+pub fn bridge(version: &str, origin: &Origin, session_token: Option<&str>) -> String {
     format!(
         r"(function () {{
   'use strict';
@@ -45,26 +45,16 @@ pub fn bridge(version: &str, origin: &Origin) -> String {
       function (accepted) {{ return accepted === true; }},
       function () {{ return false; }});
   }}
-  var info = Object.freeze({{ platform: 'macos', version: {version}, post: post }});
+  var info = {{ platform: 'macos', version: {version}, post: post }};
+  var token = {token};
+  if (typeof token === 'string' && token.length > 0) {{ info.sessionToken = token; }}
+  Object.freeze(info);
   Object.defineProperty(window, '__OFFTRAY_SHELL__', {{ value: info, writable: false, configurable: false, enumerable: false }});
-
-  var NO_DRAG = 'button,input,select,textarea,a,label,summary,[role=button],[role=link],[role=search],[role=textbox],[role=menuitem],[role=tab],[contenteditable],[draggable=true],.no-drag,[data-no-drag]';
-  function draggable(target, y) {{
-    if (!(target instanceof Element)) {{ return false; }}
-    if (target.closest(NO_DRAG)) {{ return false; }}
-    if (target.closest('[data-tauri-drag-region]')) {{ return true; }}
-    return y <= {strip};
-  }}
-  window.addEventListener('mousedown', function (e) {{
-    if (e.button !== 0 || e.defaultPrevented || !draggable(e.target, e.clientY)) {{ return; }}
-    invoke({window_cmd}, {{ action: e.detail === 2 ? 'zoom' : 'drag' }}).catch(function () {{}});
-  }}, false);
 }})();",
         origin = js_string(&origin.serialized()),
         bridge = js_string(BRIDGE_COMMAND),
-        window_cmd = js_string(WINDOW_COMMAND),
         version = js_string(version),
-        strip = DRAG_STRIP_PX,
+        token = session_token.map_or_else(|| "null".to_owned(), js_string),
     )
 }
 
@@ -90,7 +80,10 @@ mod tests {
             "\"a\\\"b</script>\\u2028\""
         );
         let o = Origin::trusted_loopback("http://127.0.0.1:4100", 4100).unwrap();
-        let script = bridge("1.2.3\"'</script>\u{2028}", &o);
+        let script = bridge("1.2.3\"'</script>\u{2028}", &o, None);
+        assert!(script.contains("var token = null;"));
+        let with = bridge("1", &o, Some("abc\"</script>"));
+        assert!(with.contains("var token = \"abc\\\"</script>\";"));
         assert!(script.contains("\"http://127.0.0.1:4100\""));
         assert!(script.contains("\"1.2.3\\\"'</script>\\u2028\""));
         assert!(script.contains("window.top !== window"));

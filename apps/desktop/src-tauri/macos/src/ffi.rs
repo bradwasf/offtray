@@ -25,11 +25,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
-use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool};
+use objc2::{AnyThread as _, MainThreadMarker};
 use objc2_app_kit::{
-    NSAlert, NSApplication, NSEvent, NSEventMask, NSModalResponseOK, NSSavePanel, NSWorkspace,
+    NSAlert, NSApplication, NSBitmapImageFileType, NSBitmapImageRep, NSEvent, NSEventMask, NSImage,
+    NSModalResponseOK, NSSavePanel, NSWorkspace,
 };
 use objc2_foundation::{
     NSBundle, NSDictionary, NSError, NSString, NSURL, NSURLQuarantinePropertiesKey,
@@ -39,7 +40,7 @@ use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotificationRequest,
     UNUserNotificationCenter,
 };
-use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKWebView};
+use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKContentWorld, WKWebView};
 
 // ------------------------------------------------------------ input monitor
 
@@ -102,13 +103,7 @@ pub fn apply_content_rules(
         done(Err("not on the main thread".into()));
         return;
     };
-    let Some(ptr) = NonNull::new(webview.cast::<WKWebView>()) else {
-        done(Err("no webview".into()));
-        return;
-    };
-    // SAFETY: `ptr` is the live WKWebView Tauri passed to `with_webview`
-    // on this (main) thread; retaining it keeps it alive for the block.
-    let Some(webview) = (unsafe { Retained::retain(ptr.as_ptr()) }) else {
+    let Some(webview) = retain_webview(webview) else {
         done(Err("no webview".into()));
         return;
     };
@@ -142,6 +137,111 @@ pub fn apply_content_rules(
             Some(&NSString::from_str(json)),
             Some(&block),
         );
+    }
+}
+
+// ------------------------------------------- automated checks (smoke test)
+
+/// Retains the `WKWebView` behind Tauri's `PlatformWebview::inner()`.
+fn retain_webview(webview: *mut c_void) -> Option<Retained<WKWebView>> {
+    let ptr = NonNull::new(webview.cast::<WKWebView>())?;
+    // SAFETY: `ptr` is the live WKWebView Tauri passed to `with_webview` on
+    // the main thread (callers check); retaining keeps it alive.
+    unsafe { Retained::retain(ptr.as_ptr()) }
+}
+
+/// Runs `body` as the body of an async JavaScript function in the **main
+/// frame** and the **page's** content world, and hands its result to
+/// `done`. The script must return a string (the automated checks return
+/// `JSON.stringify(...)`); `undefined`/`null` arrive as `"null"`. Used only
+/// by the app's own automated checks (`--smoke-test`, `--self-check`) with
+/// scripts compiled into the app; never with page-supplied text.
+pub fn call_async_js(
+    webview: *mut c_void,
+    body: &str,
+    done: impl Fn(Result<String, String>) + 'static,
+) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        done(Err("not on the main thread".into()));
+        return;
+    };
+    let Some(webview) = retain_webview(webview) else {
+        done(Err("no webview".into()));
+        return;
+    };
+    let block = RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
+        // SAFETY: WebKit calls this on the main thread with a result object
+        // or an error (either may be nil); both are checked before use.
+        let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
+        if let Some(e) = error {
+            done(Err(e.localizedDescription().to_string()));
+            return;
+        }
+        match result {
+            None => done(Ok("null".into())),
+            Some(obj) => match obj.downcast_ref::<NSString>() {
+                Some(s) => done(Ok(s.to_string())),
+                None => done(Err("the script did not return a string".into())),
+            },
+        }
+    });
+    // SAFETY: main thread; a non-nil function body, no arguments, the main
+    // frame (nil) and the page content world, as documented.
+    unsafe {
+        let world = WKContentWorld::pageWorld(mtm);
+        webview.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
+            &NSString::from_str(body),
+            None,
+            None,
+            &world,
+            Some(&block),
+        );
+    }
+}
+
+/// A PNG of what the webview currently shows (`takeSnapshot`), for the
+/// automated checks' screenshots. No screen-recording permission involved:
+/// `WebKit` renders its own content.
+pub fn snapshot_png(webview: *mut c_void, done: impl Fn(Result<Vec<u8>, String>) + 'static) {
+    if MainThreadMarker::new().is_none() {
+        done(Err("not on the main thread".into()));
+        return;
+    }
+    let Some(webview) = retain_webview(webview) else {
+        done(Err("no webview".into()));
+        return;
+    };
+    let block = RcBlock::new(move |image: *mut NSImage, error: *mut NSError| {
+        // SAFETY: main thread; image and error are checked for nil.
+        let (image, error) = unsafe { (image.as_ref(), error.as_ref()) };
+        let Some(image) = image else {
+            done(Err(error.map_or_else(
+                || "no image".to_owned(),
+                |e| e.localizedDescription().to_string(),
+            )));
+            return;
+        };
+        let Some(tiff) = image.TIFFRepresentation() else {
+            done(Err("no TIFF representation".into()));
+            return;
+        };
+        let Some(rep) = NSBitmapImageRep::initWithData(NSBitmapImageRep::alloc(), &tiff) else {
+            done(Err("no bitmap".into()));
+            return;
+        };
+        let properties = NSDictionary::new();
+        // SAFETY: an empty properties dictionary is valid for PNG.
+        let png = unsafe {
+            rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &properties)
+        };
+        match png {
+            Some(data) => done(Ok(data.to_vec())),
+            None => done(Err("PNG encoding failed".into())),
+        }
+    });
+    // SAFETY: main thread; nil configuration means the visible bounds.
+    unsafe {
+        webview.takeSnapshotWithConfiguration_completionHandler(None, &block);
     }
 }
 

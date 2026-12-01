@@ -111,6 +111,9 @@ pub struct HostStatus {
     pub restart_in_ms: Option<u64>,
     pub failure: Option<FailureInfo>,
     pub stats: ProtocolStats,
+    /// The server's last `activity` (`idle`, `syncing`, `attention`) while
+    /// it runs; `None` before the first one and whenever it is not running.
+    pub activity: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -174,11 +177,13 @@ pub enum HostEvent {
     Running {
         origin: Origin,
         server_version: String,
-        grant: SessionGrant,
+        grant: Box<SessionGrant>,
     },
     /// The running server went away (crash, stop, restart).
     Down,
     Badge(u64),
+    /// Coarse activity for the menu-bar item (no account or mail detail).
+    Activity(offtray_ipc::ActivityState),
     Notify {
         title: String,
         body: String,
@@ -308,6 +313,7 @@ struct Driver {
     stats: ProtocolStats,
     session_ready: bool,
     started_at: Option<u64>,
+    activity: Option<offtray_ipc::ActivityState>,
     log: Arc<Mutex<RotatingLog>>,
     inspector: SystemInspector,
 }
@@ -338,6 +344,7 @@ impl Driver {
             stats: ProtocolStats::default(),
             session_ready: false,
             started_at: None,
+            activity: None,
             log: Arc::new(Mutex::new(log)),
             inspector: SystemInspector,
         }
@@ -386,6 +393,7 @@ impl Driver {
             if matches!(before, State::Running(_)) && !matches!(after, State::Running(_)) {
                 self.session_ready = false;
                 self.started_at = None;
+                self.activity = None;
                 let _ = self.events.send(HostEvent::Down);
             }
             if !matches!(
@@ -409,6 +417,7 @@ impl Driver {
         };
         match state {
             State::Running(r) => {
+                status.activity = self.activity.map(|a| a.as_str().to_owned());
                 status.port = Some(r.port);
                 status.origin = Some(r.origin.serialized());
                 status.server_version = Some(r.server_version.clone());
@@ -558,7 +567,7 @@ impl Driver {
                         let _ = self.events.send(HostEvent::Running {
                             origin: ready.origin.clone(),
                             server_version: ready.server_version.clone(),
-                            grant,
+                            grant: Box::new(grant),
                         });
                         self.publish();
                     }
@@ -632,6 +641,13 @@ impl Driver {
                         let _ = writer.send(Outgoing::Message(ShellToServer::SecretResult(result)));
                     }
                 });
+            }
+            ServerToShell::Activity(a) => {
+                if self.activity != Some(a.state) {
+                    self.activity = Some(a.state);
+                    let _ = self.events.send(HostEvent::Activity(a.state));
+                    self.publish();
+                }
             }
             ServerToShell::Badge(b) => {
                 let _ = self.events.send(HostEvent::Badge(b.count));

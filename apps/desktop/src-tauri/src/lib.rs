@@ -4,12 +4,15 @@
 //! web UI. Policy and state machines live in `offtray-desktop-core`; the
 //! platform glue Tauri lacks lives in `offtray-desktop-macos`.
 
+mod automation;
 mod commands;
 mod home;
 mod hostctl;
 mod lifecycle;
 mod main_window;
 mod menu;
+#[cfg(debug_assertions)]
+mod selfcheck;
 mod smoke;
 mod state;
 mod tray;
@@ -18,7 +21,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use offtray_desktop_core::connection::ConnectionKind;
 use offtray_desktop_core::identity::{self, Flavor};
 use offtray_desktop_core::layout::DataLayout;
 use offtray_desktop_core::secrets::KeychainNamespace;
@@ -27,24 +29,44 @@ use offtray_desktop_core::supervisor::lock::{
 };
 use tauri::RunEvent;
 
-use crate::state::{App, RunMode, Shared, lock};
+use crate::state::{App, RunMode, Shared, SmokeProfile, lock};
 
 /// `local-development` unless the build script stamped a signed release.
 pub fn is_development_build() -> bool {
     option_env!("OFFTRAY_BUILD_KIND") != Some("release")
 }
 
+fn arg_value(args: &[String], name: &str) -> Option<String> {
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
+}
+
 fn parse_mode() -> RunMode {
     let args: Vec<String> = std::env::args().collect();
+    #[cfg(debug_assertions)]
+    if args.iter().any(|a| a == "--self-check") {
+        return RunMode::SelfCheck {
+            output: arg_value(&args, "--self-check-output").map(PathBuf::from),
+            screenshots: arg_value(&args, "--self-check-screenshots").map(PathBuf::from),
+        };
+    }
     if !args.iter().any(|a| a == "--smoke-test") {
         return RunMode::Normal;
     }
-    let output = args
-        .iter()
-        .position(|a| a == "--smoke-output")
-        .and_then(|i| args.get(i + 1))
-        .map(PathBuf::from);
-    RunMode::Smoke { output }
+    let profile = match arg_value(&args, "--smoke-profile").as_deref() {
+        None | Some("real") => SmokeProfile::Real,
+        Some("stub") => SmokeProfile::Stub,
+        Some("client") => SmokeProfile::Client,
+        Some(_) => std::process::exit(64),
+    };
+    RunMode::Smoke {
+        output: arg_value(&args, "--smoke-output").map(PathBuf::from),
+        profile,
+        remote: arg_value(&args, "--smoke-remote"),
+        visible: args.iter().any(|a| a == "--smoke-visible"),
+    }
 }
 
 /// The bundled server: `Contents/MacOS/offtray-server` (Tauri `externalBin`).
@@ -71,11 +93,13 @@ fn random_suffix() -> String {
 pub fn run() {
     let mode = parse_mode();
     let smoke = matches!(mode, RunMode::Smoke { .. });
-    let (layout, keychain) = if smoke {
+    let automated = !matches!(mode, RunMode::Normal);
+    let (layout, keychain) = if automated {
         let run = random_suffix();
+        let kind = if smoke { "smoke" } else { "selfcheck" };
         (
-            DataLayout::new(std::env::temp_dir().join(format!("offtray-smoke-{run}"))),
-            KeychainNamespace::tests(identity::BUNDLE_ID, &format!("smoke-{run}")),
+            DataLayout::new(std::env::temp_dir().join(format!("offtray-{kind}-{run}"))),
+            KeychainNamespace::tests(identity::BUNDLE_ID, &format!("{kind}-{run}")),
         )
     } else {
         let namespace = Flavor::current().namespace();
@@ -89,7 +113,7 @@ pub fn run() {
 
     // One app instance per data directory. A second copy started directly
     // (Finder and `open` already activate the running app) exits quietly.
-    let instance = if smoke {
+    let instance = if automated {
         None
     } else {
         match InstanceLock::acquire(&layout.lock_path()) {
@@ -100,7 +124,7 @@ pub fn run() {
     };
     // A server orphaned by a crashed previous run is stopped first (only if
     // pid and start time match the record).
-    if !smoke {
+    if !automated {
         let _ = reap_stale_server(
             &layout.pid_path(),
             &SystemInspector,
@@ -110,8 +134,12 @@ pub fn run() {
     }
 
     let shared: Shared = Arc::new(App::new(mode, layout, keychain, server_program()));
-    let keychain_guard = if smoke { smoke::keychain_guard() } else { None };
-    if smoke {
+    let keychain_guard = if automated {
+        smoke::keychain_guard()
+    } else {
+        None
+    };
+    if automated {
         smoke::start_watchdog(shared.clone());
     }
 
@@ -120,7 +148,6 @@ pub fn run() {
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
             commands::shell_post,
-            commands::shell_window,
             commands::setup_state,
             commands::setup_create_local,
             commands::setup_check_server,
@@ -159,6 +186,12 @@ pub fn run() {
                 return Ok(());
             }
             tray::create(&handle, &shared)?;
+            #[cfg(debug_assertions)]
+            if matches!(shared.mode, RunMode::SelfCheck { .. }) {
+                let (a, s) = (handle.clone(), shared.clone());
+                tauri::async_runtime::spawn(async move { selfcheck::run(a, s).await });
+                return Ok(());
+            }
 
             // SIGTERM/SIGINT take the same graceful path as Quit.
             let (sig_app, sig_shared) = (handle.clone(), shared.clone());
@@ -176,24 +209,7 @@ pub fn run() {
                 }
             });
 
-            match shared.active_connection() {
-                Some(c) if c.kind == ConnectionKind::Local => {
-                    home::show(&handle, &shared, Some("status"));
-                    if let Err(e) = hostctl::ensure_started(&handle, &shared) {
-                        shared.count(&format!("host.start_failed: {e}"));
-                    }
-                }
-                Some(c) => {
-                    let (a, s, id) = (handle.clone(), shared.clone(), c.id);
-                    tauri::async_runtime::spawn(async move {
-                        if lifecycle::open_connection(&a, &s, &id).await.is_err() {
-                            home::show(&a, &s, Some("servers"));
-                        }
-                    });
-                }
-                None => home::show(&handle, &shared, None),
-            }
-            tray::refresh(&handle, &shared);
+            lifecycle::start_normal(&handle, &shared);
             Ok(())
         })
         .build(tauri::generate_context!());

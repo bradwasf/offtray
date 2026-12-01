@@ -26,6 +26,8 @@ export interface HostStatus {
   attempt: number;
   restartInMs: number | null;
   failure: FailureInfo | null;
+  /** The server's coarse activity while it runs (`activity` messages). */
+  activity: 'idle' | 'syncing' | 'attention' | null;
 }
 
 export interface Settings {

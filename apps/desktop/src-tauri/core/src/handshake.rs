@@ -1,7 +1,11 @@
 //! After `ready`: `GET /healthz`, then `POST /api/v1/auth/desktop/exchange`
 //! with the per-launch bootstrap secret, from Rust (never from the page).
 //! The session cookie is taken from `Set-Cookie`, checked, and handed to the
-//! app to install in the webview's cookie store. It is never logged or
+//! app to install in the webview's cookie store. The per-session token
+//! (`SessionInfo.csrfToken`) is kept beside it: the server requires it in the
+//! `x-csrf-token` header of every session route (the cookie alone does not
+//! authenticate), and the app hands it to the web UI in the main frame as
+//! `window.__OFFTRAY_SHELL__.sessionToken`. Neither is ever logged or
 //! written anywhere.
 
 use std::time::Duration;
@@ -54,7 +58,37 @@ impl std::fmt::Debug for SessionCookie {
     }
 }
 
-/// The parts of `SessionInfo` the shell uses. The CSRF token is not kept.
+/// The per-session token from `SessionInfo.csrfToken`: memory only, never
+/// logged (`Debug` hides it). Restricted to the URL-safe/base64 alphabet so it
+/// can only ever be a plain string wherever it is embedded.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SessionToken(Zeroizing<String>);
+
+impl SessionToken {
+    pub const MAX_LEN: usize = 512;
+
+    pub fn new(value: &str) -> Option<Self> {
+        let ok = !value.is_empty()
+            && value.len() <= Self::MAX_LEN
+            && value.bytes().all(|b| {
+                b.is_ascii_alphanumeric()
+                    || matches!(b, b'-' | b'_' | b'.' | b'~' | b'+' | b'/' | b'=')
+            });
+        ok.then(|| Self(Zeroizing::new(value.to_owned())))
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+impl std::fmt::Debug for SessionToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SessionToken(<redacted>)")
+    }
+}
+
+/// The parts of `SessionInfo` the shell uses (the token is kept separately).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionSummary {
     pub kind: String,
@@ -66,6 +100,8 @@ pub struct SessionSummary {
 #[derive(Debug, Clone)]
 pub struct SessionGrant {
     pub cookie: SessionCookie,
+    /// `x-csrf-token` for every session route; also given to the web UI.
+    pub token: SessionToken,
     pub summary: SessionSummary,
 }
 
@@ -121,13 +157,19 @@ pub fn parse_session_cookie<'a>(
 }
 
 pub fn parse_session_summary(body: &[u8]) -> Option<SessionSummary> {
+    parse_session(body).map(|(summary, _)| summary)
+}
+
+/// The desktop `SessionInfo` of the exchange: summary and session token.
+pub fn parse_session(body: &[u8]) -> Option<(SessionSummary, SessionToken)> {
     let v: serde_json::Value = serde_json::from_slice(body).ok()?;
     let o = v.as_object()?;
     let s = |k: &str| o.get(k).and_then(serde_json::Value::as_str);
-    if s("kind")? != "desktop" || s("csrfToken").is_none() || s("sessionId").is_none() {
+    if s("kind")? != "desktop" || s("sessionId").is_none() {
         return None;
     }
-    Some(SessionSummary {
+    let token = SessionToken::new(s("csrfToken")?)?;
+    let summary = SessionSummary {
         kind: "desktop".into(),
         server_version: s("serverVersion")?
             .chars()
@@ -140,7 +182,8 @@ pub fn parse_session_summary(body: &[u8]) -> Option<SessionSummary> {
             .take(16)
             .collect(),
         demo: o.get("demo")?.as_bool()?,
-    })
+    };
+    Some((summary, token))
 }
 
 async fn read_capped(mut resp: reqwest::Response) -> Result<Vec<u8>, String> {
@@ -229,9 +272,13 @@ pub async fn exchange(
         .collect();
     let cookie = parse_session_cookie(set_cookies.iter().map(String::as_str), origin)
         .ok_or(HandshakeError::NoSessionCookie)?;
-    let body = read_capped(resp).await.map_err(HandshakeError::Exchange)?;
-    let summary = parse_session_summary(&body).ok_or(HandshakeError::InvalidSessionInfo)?;
-    Ok(SessionGrant { cookie, summary })
+    let body = Zeroizing::new(read_capped(resp).await.map_err(HandshakeError::Exchange)?);
+    let (summary, token) = parse_session(&body).ok_or(HandshakeError::InvalidSessionInfo)?;
+    Ok(SessionGrant {
+        cookie,
+        token,
+        summary,
+    })
 }
 
 #[cfg(test)]
@@ -310,5 +357,15 @@ mod tests {
         );
         assert!(parse_session_summary(br#"{"kind":"browser","csrfToken":"t","sessionId":"s","serverVersion":"1","apiVersion":"v1","demo":false}"#).is_none());
         assert!(parse_session_summary(b"[]").is_none());
+        let (_, token) = parse_session(body).unwrap();
+        assert_eq!(token.as_str(), "t");
+        assert_eq!(format!("{token:?}"), "SessionToken(<redacted>)");
+        // A token that is not a plain token string is refused.
+        for bad in ["", "a\"b", "a b", "<script>", "\u{2028}"] {
+            assert!(SessionToken::new(bad).is_none(), "{bad}");
+        }
+        assert!(SessionToken::new(&"a".repeat(513)).is_none());
+        let no_token = br#"{"sessionId":"s","kind":"desktop","serverVersion":"1","apiVersion":"v1","demo":false}"#;
+        assert!(parse_session(no_token).is_none());
     }
 }

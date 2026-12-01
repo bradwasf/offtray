@@ -24,6 +24,7 @@ const stopped: HostStatus = {
   attempt: 0,
   restartInMs: null,
   failure: null,
+  activity: null,
 };
 
 const running = (now: number): HostStatus => ({
@@ -36,6 +37,7 @@ const running = (now: number): HostStatus => ({
   attempt: 0,
   restartInMs: null,
   failure: null,
+  activity: 'idle',
 });
 
 const local: ConnectionView = {

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use offtray_desktop_core::connection::{Connection, Connections};
-use offtray_desktop_core::handshake::SessionCookie;
+use offtray_desktop_core::handshake::{SessionCookie, SessionToken};
 use offtray_desktop_core::layout::{DataLayout, read_json_or_default, write_json};
 use offtray_desktop_core::origin::Origin;
 use offtray_desktop_core::policy::bridge::BridgeValidator;
@@ -14,14 +14,59 @@ use offtray_desktop_core::secrets::KeychainNamespace;
 use offtray_desktop_core::settings::Settings;
 use offtray_desktop_core::supervisor::{HostHandle, HostStatus};
 
+/// Which end-to-end run `--smoke-test` performs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SmokeProfile {
+    /// The bundled real server and its real web UI (the default).
+    Real,
+    /// The protocol stub (`OFFTRAY_DEV_SERVER` in debug builds): its test
+    /// page drives the bridge and request-policy probes.
+    Stub,
+    /// Host mode plus a connection to a second, headless server
+    /// (`--smoke-remote`); the pairing code arrives on stdin.
+    Client,
+}
+
+impl SmokeProfile {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Real => "real",
+            Self::Stub => "stub",
+            Self::Client => "client",
+        }
+    }
+}
+
 /// How this process runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunMode {
     Normal,
-    /// `--smoke-test`: temporary data, test Keychain service, quits by itself.
+    /// `--smoke-test`: temporary data, test Keychain service, no visible
+    /// windows (unless `visible` during a hold), quits by itself.
     Smoke {
         output: Option<std::path::PathBuf>,
+        profile: SmokeProfile,
+        remote: Option<String>,
+        visible: bool,
     },
+    /// `--self-check` (debug builds only): the normal launch paths with
+    /// visible windows, but temporary data, a test Keychain service, no
+    /// notifications, badges, login items or browser; quits by itself.
+    /// Never constructed in release builds (the flag is compiled out).
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
+    SelfCheck {
+        output: Option<std::path::PathBuf>,
+        screenshots: Option<std::path::PathBuf>,
+    },
+}
+
+/// The local server's session for the webview: the cookie (installed in its
+/// cookie store) and the session token (given to the page's main frame as
+/// `__OFFTRAY_SHELL__.sessionToken`). Memory only; never logged or saved.
+#[derive(Debug, Clone)]
+pub struct HostSession {
+    pub cookie: SessionCookie,
+    pub token: SessionToken,
 }
 
 /// The webview showing a server's UI.
@@ -34,15 +79,18 @@ pub struct MainView {
     pub remote_images: bool,
     pub ui_ready: bool,
     pub content_rules_active: bool,
+    /// The session token baked into this webview's bridge script (host
+    /// mode); a new token needs a new webview.
+    pub session_token: Option<SessionToken>,
 }
 
 /// The host-mode server, when this Mac runs one.
 #[derive(Debug, Clone)]
 pub struct Host {
     pub handle: HostHandle,
-    /// Session cookie of the current server launch (memory only; never
-    /// logged or persisted), re-installed when the window is reopened.
-    pub cookie: Option<SessionCookie>,
+    /// Session of the current server launch (memory only; never logged or
+    /// persisted), re-installed when the window is reopened.
+    pub session: Option<HostSession>,
     pub origin: Option<Origin>,
 }
 
@@ -58,6 +106,8 @@ pub struct App {
     pub external_gate: Mutex<ExternalOpenGate>,
     pub counters: Mutex<BTreeMap<String, u64>>,
     pub badges: Mutex<Vec<u64>>,
+    /// Every `activity` state received, in order (diagnostics, smoke test).
+    pub activity: Mutex<Vec<String>>,
     pub seq: AtomicU64,
     pub quitting: AtomicBool,
     /// Downloads in flight: URL -> chosen path (to quarantine on finish).
@@ -73,6 +123,17 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 pub type Shared = Arc<App>;
+
+/// Diagnostic histories keep at most this many entries.
+pub const HISTORY_CAP: usize = 64;
+
+/// Appends to a diagnostic history, dropping the oldest entry when full.
+pub fn push_capped<T>(history: &mut Vec<T>, value: T) {
+    if history.len() >= HISTORY_CAP {
+        history.remove(0);
+    }
+    history.push(value);
+}
 
 impl App {
     pub fn new(
@@ -94,6 +155,7 @@ impl App {
             external_gate: Mutex::new(ExternalOpenGate::default()),
             counters: Mutex::new(BTreeMap::new()),
             badges: Mutex::new(Vec::new()),
+            activity: Mutex::new(Vec::new()),
             seq: AtomicU64::new(0),
             quitting: AtomicBool::new(false),
             downloads: Mutex::new(BTreeMap::new()),
@@ -102,8 +164,16 @@ impl App {
         }
     }
 
+    /// `--smoke-test`: windows stay hidden.
     pub fn is_smoke(&self) -> bool {
         matches!(self.mode, RunMode::Smoke { .. })
+    }
+
+    /// Any automated run (`--smoke-test`, `--self-check`): no side effects
+    /// outside the app (notifications, Dock badge, browser, login item,
+    /// save panels, notices), temporary data only.
+    pub fn is_automated(&self) -> bool {
+        !matches!(self.mode, RunMode::Normal)
     }
 
     pub fn count(&self, key: &str) {

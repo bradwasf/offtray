@@ -76,6 +76,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "fs", "signal"] }
 url.workspace = true
 uuid = { version = "1.18.1", features = ["v4"] }
+zeroize.workspace = true
 
 [lints]
 workspace = true

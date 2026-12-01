@@ -33,7 +33,14 @@ pub fn status_line(app: &AppHandle, shared: &Shared) -> (String, bool) {
         }
         _ => match shared.host_status() {
             Some(s) => match s.state.as_str() {
-                "running" if s.session_ready => ("Server running on this Mac".into(), true),
+                "running" if s.session_ready => (
+                    match s.activity.as_deref() {
+                        Some("syncing") => "Syncing…".into(),
+                        Some("attention") => "An account needs attention".into(),
+                        _ => "Server running on this Mac".into(),
+                    },
+                    true,
+                ),
                 "running" | "starting" => ("Server starting…".into(), true),
                 "restarting" => ("Server restarting…".into(), true),
                 "stopping" => ("Server stopping…".into(), false),
@@ -45,7 +52,8 @@ pub fn status_line(app: &AppHandle, shared: &Shared) -> (String, bool) {
     }
 }
 
-fn menu(app: &AppHandle, shared: &Shared) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+/// The menu-bar item's menu for the current state.
+pub fn menu(app: &AppHandle, shared: &Shared) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     let (line, _) = status_line(app, shared);
     let local = lock(&shared.connections).local().is_some();
     let running = hostctl::is_running(shared);

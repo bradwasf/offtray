@@ -9,7 +9,9 @@
 //!   when first needed;
 //! - launch at login (`SMAppService.mainApp`);
 //! - opening `http(s)`/`mailto` URLs (`NSWorkspace`);
-//! - the save panel and the quarantine attribute for downloads.
+//! - the save panel and the quarantine attribute for downloads;
+//! - for the app's own automated checks only: running a compiled-in script
+//!   in the main frame and reading its result, and a webview snapshot.
 
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
@@ -17,9 +19,9 @@ mod ffi;
 
 #[cfg(target_os = "macos")]
 pub use ffi::{
-    LoginItemStatus, apply_content_rules, choose_save_path, install_input_monitor, last_user_input,
-    login_item_status, notifications_available, notify, open_url, quarantine, reveal_in_finder,
-    set_dock_badge, set_login_item, show_notice,
+    LoginItemStatus, apply_content_rules, call_async_js, choose_save_path, install_input_monitor,
+    last_user_input, login_item_status, notifications_available, notify, open_url, quarantine,
+    reveal_in_finder, set_dock_badge, set_login_item, show_notice, snapshot_png,
 };
 
 /// True when the `com.apple.quarantine` extended attribute is present.

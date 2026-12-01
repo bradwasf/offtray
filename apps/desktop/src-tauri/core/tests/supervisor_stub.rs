@@ -213,6 +213,8 @@ async fn full_handshake_secrets_and_graceful_stop() {
     assert_eq!(init["keysDistinct"], true);
     assert_eq!(init["bootstrapSecretLength"], 43);
     assert_eq!(init["demo"], true);
+    // What the real server expects (see crates/offtray-server, desktop host mode).
+    assert_eq!(init["webRoot"], "embedded");
     assert_eq!(
         init["envKeys"],
         serde_json::json!(["HOME", "PATH", "TMPDIR"])

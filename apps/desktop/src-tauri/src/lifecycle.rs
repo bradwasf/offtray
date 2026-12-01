@@ -40,7 +40,7 @@ pub fn main_window_destroyed(app: &AppHandle, shared: &Shared, label: &str) {
 /// Decides what happens when the owner closed a window: stay in the menu
 /// bar while the local server runs in the background, quit otherwise.
 pub fn after_window_closed(app: &AppHandle, shared: &Shared) {
-    if shared.quitting.load(Ordering::Relaxed) || shared.is_smoke() {
+    if shared.quitting.load(Ordering::Relaxed) || shared.is_automated() {
         return;
     }
     let any_visible = app
@@ -87,6 +87,29 @@ pub fn quit(app: &AppHandle, shared: &Shared) {
     });
 }
 
+/// What a normal launch shows: the local server's status while it starts
+/// (then its UI), the saved remote server's UI, or the welcome screen.
+pub fn start_normal(app: &AppHandle, shared: &Shared) {
+    match shared.active_connection() {
+        Some(c) if c.kind == ConnectionKind::Local => {
+            home::show(app, shared, Some("status"));
+            if let Err(e) = hostctl::ensure_started(app, shared) {
+                shared.count(&format!("host.start_failed: {e}"));
+            }
+        }
+        Some(c) => {
+            let (a, s, id) = (app.clone(), shared.clone(), c.id);
+            tauri::async_runtime::spawn(async move {
+                if open_connection(&a, &s, &id).await.is_err() {
+                    home::show(&a, &s, Some("servers"));
+                }
+            });
+        }
+        None => home::show(app, shared, None),
+    }
+    tray::refresh(app, shared);
+}
+
 /// Switches to a saved connection.
 pub async fn open_connection(app: &AppHandle, shared: &Shared, id: &str) -> Result<(), String> {
     let conn = {
@@ -100,9 +123,9 @@ pub async fn open_connection(app: &AppHandle, shared: &Shared, id: &str) -> Resu
             hostctl::ensure_started(app, shared)?;
             let ready = lock(&shared.host)
                 .as_ref()
-                .and_then(|h| h.origin.clone().zip(h.cookie.clone()));
-            if let Some((origin, cookie)) = ready.filter(|_| hostctl::is_running(shared)) {
-                main_window::open(app, shared, &conn, origin, Some(cookie)).await?;
+                .and_then(|h| h.origin.clone().zip(h.session.clone()));
+            if let Some((origin, session)) = ready.filter(|_| hostctl::is_running(shared)) {
+                main_window::open(app, shared, &conn, origin, Some(session)).await?;
                 home::hide(app);
             } else {
                 home::show(app, shared, Some("status"));
@@ -196,7 +219,7 @@ pub fn reopen(app: &AppHandle, shared: &Shared) {
         .is_some_and(|c| c.kind == ConnectionKind::Local)
         && lock(&shared.host)
             .as_ref()
-            .is_some_and(|h| h.cookie.is_some());
+            .is_some_and(|h| h.session.is_some());
     if local_ready {
         let (app, shared) = (app.clone(), shared.clone());
         tauri::async_runtime::spawn(async move {

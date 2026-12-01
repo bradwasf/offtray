@@ -1,14 +1,13 @@
 //! Tauri build script. The app ACL manifest lists every custom command, so
 //! each one needs an explicit permission: the setup window gets the setup
 //! commands (`capabilities/setup.json`); the main webview gets only
-//! `shell_post` and `shell_window`, through a capability added at runtime
-//! and scoped to the active server origin.
+//! `shell_post` (plus Tauri's window-drag commands), through a capability
+//! added at runtime and scoped to the active server origin.
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest = tauri_build::AppManifest::new().commands(&[
         // Remote (main webview, active origin only).
         "shell_post",
-        "shell_window",
         // Local setup window only.
         "setup_state",
         "setup_create_local",
