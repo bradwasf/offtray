@@ -157,6 +157,46 @@ pub async fn get_attachment(ctx: &Ctx) -> HandlerResult {
     Ok(response)
 }
 
+/// The original source of a message, as a download only (F-10: offered for
+/// messages too expensive to display). Same headers as an attachment
+/// download: never inline, never sniffed.
+pub async fn get_message_source(ctx: &Ctx) -> HandlerResult {
+    let path: offtray_contracts::api::MessagePath = request::path(&ctx.params)?;
+    let m = path.message_id.clone();
+    let exists = ctx
+        .state
+        .store
+        .read(move |rx| rx.messages().get(&m, None))
+        .await?
+        .is_some();
+    if !exists {
+        return Err(ApiFailure::not_found());
+    }
+    let bytes = ctx.state.engine.message_source(&path.message_id).await?;
+    let mut response = Response::new(Body::from(bytes));
+    *response.status_mut() = StatusCode::OK;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(INLINE_ATTACHMENT_CSP),
+    );
+    let disposition = content_disposition("attachment", "message.eml");
+    headers.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&disposition).map_err(|_| ApiFailure::internal())?,
+    );
+    headers.insert(CORP, HeaderValue::from_static("same-origin"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    Ok(response)
+}
+
 /// The uploaded file's name from the URI-encoded `X-Filename` header.
 fn upload_filename(ctx: &Ctx) -> Result<String, ApiFailure> {
     let mut values = ctx.parts.headers.get_all("x-filename").iter();

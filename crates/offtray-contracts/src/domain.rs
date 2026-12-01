@@ -292,6 +292,19 @@ pub struct MessageBody {
     pub remote_images_loaded: bool,
     /// True when the body exceeded size limits and was cut.
     pub truncated: bool,
+    /// Set when the message cannot be displayed safely (`html` is `None`,
+    /// `text` is a plain-text fallback; the source can be downloaded).
+    #[serde(deserialize_with = "crate::wire::nullable")]
+    pub notice: Option<BodyNotice>,
+}
+
+/// Why a body is shown as a fallback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BodyNotice {
+    /// Too expensive to process: the work budget was exceeded once and is
+    /// never spent on this message again.
+    TooExpensive,
 }
 
 /* ---------------------------------------------------------------- composing */
@@ -776,6 +789,7 @@ crate::no_bounds!(
     SyncProgress,
     OutboxItem,
     OutboxAction,
+    BodyNotice,
 );
 
 impl Validate for EmailAddress {

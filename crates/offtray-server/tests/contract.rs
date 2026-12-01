@@ -257,6 +257,7 @@ async fn every_route_answers_per_the_contract() {
         RouteName::GetMessageBody,
         RouteName::GetMessageHeaders,
         RouteName::GetAttachment,
+        RouteName::GetMessageSource,
         RouteName::Search,
         RouteName::PerformAction,
         RouteName::UndoAction,

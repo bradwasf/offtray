@@ -170,6 +170,12 @@ no route can skip a step:
    `access.trusted_proxies`, the rate-limit key is the client address from
    `X-Forwarded-For` (`decide_forwarded`, right-most untrusted entry). Never
    authentication, never the Host/Origin guards (security review F-05).
+   **Trade-off (I-8):** trusting `127.0.0.1` (the setting for Tailscale Serve
+   or a local proxy) also lets any local process choose its own key with that
+   header. A claimed key can only _split_ the limits per claimed client:
+   every request still counts against the global buckets and the global
+   anonymous ceiling, so guessing stays bounded (tested). The right-most-entry
+   rule is only as good as the proxy's appending behaviour.
 3. **Origin**: required and exact on every non-GET/HEAD request; on the event
    stream `Origin` or `Sec-Fetch-Site: same-origin` is required; on other GETs a
    foreign `Origin` or a cross-site `Sec-Fetch-Site` is refused. The OAuth
@@ -180,8 +186,12 @@ no route can skip a step:
    callback) and the expensive session routes per session (search, account
    test/create, OAuth start, actions with a bulk cost, uploads, pairing
    codes). `429 rate_limited` with `retryAfterSeconds` and `Retry-After`.
-   Requests without a session (public routes) also share a budget of 32 in
-   flight at once, so anonymous clients can never occupy every handler.
+   Requests to public routes also need a slot of the anonymous in-flight
+   budget: at most 4 per client key under a global ceiling of 32 (security
+   review F-11), so one client holds at most an eighth of it; a slow public
+   request gives its slot back at the 5 s public body deadline. The client
+   key is the peer address, or the forwarded client behind a configured
+   trusted proxy, exactly as for the rate limits.
 5. **Session: two credentials** (security review F-02). The cookie
    (`offtray_session`, or `__Host-offtray_session` with `Secure` on a
    registered HTTPS origin; `HttpOnly`, `SameSite=Strict`, `Path=/`, never
@@ -200,7 +210,8 @@ no route can skip a step:
    (`__Host-` cookie, nothing shared with other loopback services).
 6. **Body**: per-route size limits (declared length refused before reading;
    streamed bodies cut off as soon as they exceed), a total read deadline
-   (15 s; 60 s for large drafts; 120 s for uploads, which need a session),
+   (5 s on public routes; 15 s; 60 s for large drafts; 120 s for uploads,
+   which need a session),
    `application/json` required for JSON bodies. `413`, `400`.
 7. **Handler** under a timeout (30 s; account test/create 90 s; bodies,
    attachments and uploads 120 s; the event stream none). Inputs are validated
@@ -208,11 +219,16 @@ no route can skip a step:
    paths, never values. Engine errors map to their code; unknown failures are
    `500 internal` with nothing leaked.
 
-Connections (security review F-03): at most 256 (64 in desktop host mode)
-and 64 per client address; when either cap is reached the **oldest
-connection that never carried an authenticated request** is closed to make
-room (a new connection is refused only when every candidate is signed in), so
-idle or slow anonymous connections cannot lock the owner out. 10 s to send
+Connections (security review F-03, F-11): at most 256 (64 in desktop host
+mode) and 64 per client address. An address at its own cap can only displace
+**its own** oldest connection that never carried an authenticated request,
+never another address's (otherwise the newcomer is refused); at the global
+cap the address holding the most connections pays (its newcomer is refused,
+or, for another address's newcomer, its oldest unauthenticated connection is
+closed). Signed-in connections are never closed to make room. Behind a
+reverse proxy (Tailscale Serve included) every client arrives from the
+proxy's address, so these per-address rules see one client: **the proxy must
+limit connections itself**. 10 s to send
 request headers, which hyper also applies to the idle time between keep-alive
 requests; 10 s for the TLS handshake; the body deadline above. The event
 stream is a response, so these read timeouts do not end it; it stays bounded
@@ -249,7 +265,13 @@ methods on API paths are JSON `404 not_found`.
   regenerating invalidates the previous set.
 - **Desktop bootstrap**: the per-launch secret from `init` (256 bits),
   single use, rate limited, never locked by wrong attempts; creates a
-  `desktop` session.
+  `desktop` session and **revokes every earlier `desktop` session** (security
+  review I-9). Desktop sessions come only from bootstrap exchanges; the app
+  makes exactly one per server start (the secret is single use) and opens a
+  new window for each session (`apps/desktop/README.md`, "a server restart
+  means a new token, so a new webview"), so the earlier ones belong to dead
+  app instances and no live window is signed out. Desktop sessions stay
+  exempt from the re-authentication rule: they are renewed at every launch.
 - **Fixation**: every sign-in creates a new token; a token the client brings is
   never adopted, and a valid session presented while signing in again is
   revoked.
@@ -265,6 +287,23 @@ write has, a **recent sign-in**: a browser session whose owner signed in less
 than **60 minutes** ago, or a **desktop** session (proved local presence
 through the app's private pipe and is renewed at every launch). Otherwise
 `403 forbidden`; the UI offers "Sign out and sign in again".
+
+Session routes that do **not** need a recent sign-in, and why none is an
+escalation (none creates a credential or renews freshness; security review
+I-9): reading (`getSession`, `getStatus`, `listPasskeys`,
+`getRecoveryStatus`, `getHostConfig`, `listDevices`, `getPreferences`,
+`getProviderCatalog`, `listAccounts`, `listMailboxes`, `getOAuthRedirect`,
+`getOAuthAuthorization`, `listConversations`, `getViewCounts`,
+`getConversation`, `getMessageBody`, `getMessageHeaders`, `getAttachment`,
+`getMessageSource`, `search`, `suggestRecipients`, `listDrafts`, `getDraft`,
+`listOutbox`, `events`); everyday mail work (`performAction`, `undoAction`,
+`createDraft`, `updateDraft`, `deleteDraft`, `addDraftAttachment`,
+`removeDraftAttachment`, `sendDraft`, `cancelOutboxItem`,
+`resolveOutboxItem`, `updatePreferences`, `syncAccount`, `updateAccount`);
+adding an account (`testAccount`, `createAccount`, `startOAuth`: it adds a
+mailbox, not a way into this server); and signing out or cancelling
+(`logout`, `revokeDevice`, `cancelPairingCodes`: a stale session can sign
+the owner's other devices out, which loses no data and grants nothing).
 
 The sign-in time is the session's `authenticated_at` (security review
 F-01), which nothing a session can mint for itself renews: a session signed
@@ -407,7 +446,10 @@ stdout carries only protocol lines (one writer task owns it); logs go to
 stderr.
 
 **Packaging:** build the server with the UI embedded, then hand the binary to
-the desktop build:
+the desktop build. Shipped binaries are built with `make server`
+(`scripts/build-release.sh`), which remaps and verifies build paths; a plain
+`cargo build --release` embeds the builder's home-directory paths (security
+review I-10) and is for local use only:
 
 ```sh
 corepack pnpm --filter @offtray/web build
@@ -430,6 +472,10 @@ both:
 ```sh
 corepack pnpm --filter @offtray/web build && cargo build --release -p offtray-server
 ```
+
+That is for local use: a plain `cargo build --release` embeds build paths
+(the builder's home directory), so any binary you ship is built with `make
+server` (`scripts/build-release.sh`, which remaps and verifies them).
 
 Serving: only `GET`/`HEAD`; files are looked up by exact path in the embedded
 table (path traversal impossible by construction); `assets/*` is cached
@@ -530,7 +576,15 @@ cargo test -p offtray-server
   (F-03): idle and slow-body anonymous connections never lock out new
   clients, idle keep-alive connections close, slow bodies are cut off.
 - `tests/security_matrix.rs` also: a trusted proxy keys rate limits by the
-  forwarded client, an untrusted one cannot (F-05).
+  forwarded client, an untrusted one cannot (F-05); cycling forwarded
+  addresses still hits the global limit (I-8); one client flooding slow
+  anonymous requests cannot block another client's `/meta`, enrolment or a
+  signed-in request, and its slots free at the body deadline (F-11).
+  Connection admission (own-address eviction only, the busiest address pays
+  at the global cap, signed-in connections never displaced) is unit-tested in
+  `src/http/server.rs`.
+- `tests/auth_flows.rs` also: a new desktop exchange revokes earlier desktop
+  sessions and leaves browser sessions alone (I-9).
 - `tests/contract.rs`: real responses of every route validated against
   `packages/contracts/openapi.json` (`jsonschema`, formats on), error bodies
   against `ApiError`. The REAL engine's responses (demo mode) are validated
@@ -562,7 +616,4 @@ cargo test -p offtray-server
 - Rate limiters are per process; behind a reverse proxy configure
   `access.trusted_proxies`, or every client shares the proxy's buckets.
 - Dead event-stream connections are noticed at the next keep-alive (≤ 50 s).
-- Earlier desktop sessions are not revoked when the app exchanges a new
-  bootstrap secret at its next launch (they expire normally); changing that
-  touches the bootstrap exchange semantics the desktop app relies on.
 - No Linux build was run here.

@@ -166,3 +166,16 @@ test('the frame is sandboxed without scripts and carries the CSP first', async (
     "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; form-action 'none'; base-uri 'none'",
   );
 });
+
+test('a message too expensive to process shows the safe fallback and offers the original', async ({
+  page,
+}) => {
+  await openApp(page, { fake: { bodies: 'too_expensive' } });
+  await rowByText(page, /Q3 roadmap/).click();
+  const note = page.getByRole('note').filter({ hasText: 'can’t be displayed safely' }).last();
+  await expect(note).toBeVisible();
+  await expect(page.locator('article.reader iframe')).toHaveCount(0);
+  const download = page.waitForEvent('download');
+  await note.getByRole('button', { name: 'Download the original message' }).click();
+  expect((await download).suggestedFilename()).toBe('message.eml');
+});

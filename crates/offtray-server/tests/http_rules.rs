@@ -667,3 +667,30 @@ async fn idle_connections_close_and_slow_bodies_time_out() {
     );
     server.stop().await;
 }
+
+/// The message source (offered for messages too expensive to display) is
+/// a download only, with the attachment headers.
+#[tokio::test]
+async fn the_message_source_is_a_download_never_inline() {
+    let server = TestServer::start().await;
+    let c = server.signed_in().await;
+    let r = c
+        .get(&format!("/api/v1/messages/{}/source", server.seed.msg_a))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.header("content-type"), Some("application/octet-stream"));
+    assert!(
+        r.header("content-disposition")
+            .unwrap()
+            .starts_with("attachment;")
+    );
+    assert_eq!(r.header("x-content-type-options"), Some("nosniff"));
+    assert!(
+        r.header("content-security-policy")
+            .unwrap()
+            .contains("sandbox")
+    );
+    let r = c.get("/api/v1/messages/nonexistent/source").await;
+    assert_eq!(r.status, 404);
+    server.stop().await;
+}

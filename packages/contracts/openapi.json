@@ -743,6 +743,9 @@
           "blockedRemoteImages": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
           "html": { "type": ["string", "null"] },
           "messageId": { "$ref": "#/components/schemas/MessageId" },
+          "notice": {
+            "anyOf": [{ "enum": ["too_expensive"], "type": "string" }, { "type": "null" }]
+          },
           "remoteImagesLoaded": { "type": "boolean" },
           "text": { "type": ["string", "null"] },
           "truncated": { "type": "boolean" }
@@ -753,7 +756,8 @@
           "text",
           "blockedRemoteImages",
           "remoteImagesLoaded",
-          "truncated"
+          "truncated",
+          "notice"
         ],
         "type": "object"
       },
@@ -2939,6 +2943,33 @@
               "application/json": { "schema": { "$ref": "#/components/schemas/RawHeaders" } }
             },
             "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/messages/{messageId}/source": {
+      "get": {
+        "operationId": "getMessageSource",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "messageId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/MessageId" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": { "application/octet-stream": { "schema": {} } },
+            "description": "The original message source as a download: `application/octet-stream`, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`."
           },
           "default": {
             "content": {

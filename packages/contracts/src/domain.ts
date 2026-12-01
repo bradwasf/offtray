@@ -217,6 +217,13 @@ export const MessageBody = z.object({
   remoteImagesLoaded: z.boolean(),
   /** True when the body exceeded size limits and was cut. */
   truncated: z.boolean(),
+  /**
+   * `too_expensive`: this message cannot be displayed safely because it is
+   * too expensive to process (the server's work budget was exceeded once and
+   * is never spent on it again). `html` is null and `text` is a plain-text
+   * fallback; the original can be downloaded with `getMessageSource`.
+   */
+  notice: z.enum(['too_expensive']).nullable(),
 });
 export type MessageBody = z.infer<typeof MessageBody>;
 

@@ -188,6 +188,24 @@ pub async fn desktop_exchange(ctx: Ctx) -> HandlerResult {
                 .auth
                 .create_session(DeviceKind::Desktop, &req.device_name)
                 .await?;
+            // Desktop sessions come only from bootstrap exchanges, one per
+            // server start (the secret is single use), and the app opens a
+            // new window for each: earlier ones belong to dead app
+            // instances. Revoke them (security review I-9).
+            for old in state.auth.sessions.list().await? {
+                if old.kind == DeviceKind::Desktop
+                    && old.id != issued.record.id
+                    && state.auth.sessions.revoke(&old.id).await.unwrap_or(false)
+                {
+                    state.session_ended(&old.id);
+                    state
+                        .auth
+                        .record(SecurityEvent::SessionRevoked {
+                            session_id: old.id.clone(),
+                        })
+                        .await;
+                }
+            }
             signed_in(&ctx, issued, SignInMethod::Bootstrap).await
         }
         BootstrapResult::Invalid => {

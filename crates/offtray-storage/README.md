@@ -253,7 +253,7 @@ Notes and findings:
 
 ## Migrations
 
-`MIGRATIONS` is a numbered, forward-only list; `SCHEMA_VERSION` = 4. Each
+`MIGRATIONS` is a numbered, forward-only list; `SCHEMA_VERSION` = 5. Each
 migration runs in one `BEGIN IMMEDIATE` transaction with its `schema_version`
 row (mirrored to `PRAGMA user_version`); a failure rolls back completely
 (`StorageError::Migration`, tested by sabotaging migration 2); preflight
@@ -278,6 +278,9 @@ migration: append one.
   `one_time_codes.authenticated_at` (the sign-in time a session created with
   the code inherits). The `attempts`/`max_attempts` columns stay but are no
   longer used (codes are not burned by wrong guesses).
+- 5: `render_blocks`: messages whose body exceeded the engine's work budget,
+  per sanitizer version (`messages().render_block(id)`,
+  `set_render_block(id, version, stage)`; removed with the message).
 
 ## Model, placement, views
 

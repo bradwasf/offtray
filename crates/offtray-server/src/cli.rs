@@ -83,7 +83,8 @@ Commands:
 First steps:
   offtray-server init
   offtray-server run
-  Then open http://127.0.0.1:8484 and enter the setup code the server prints.
+  Then open http://127.0.0.1:8484 and enter the setup code (printed on a
+  terminal; as a service it is in setup-code.txt in the data directory).
 
 Every command accepts --help.";
 
@@ -111,8 +112,12 @@ Options:
 pub const HELP_RUN: &str = "\
 offtray-server run: run the server.
 
-Listens on 127.0.0.1 by default. While nobody owns the server yet, it prints
-a one-time setup code to this console: open the web interface and enter it.
+Listens on 127.0.0.1 by default. While nobody owns the server yet, it shows a
+one-time setup code: printed here when this console is a terminal; when it
+runs as a service (no terminal), written to setup-code.txt in the data
+directory (readable only by the server's user) and only that path is printed.
+`offtray-server setup-code` run in a terminal prints a fresh one. Open the
+web interface and enter the code.
 
 Usage: offtray-server run [OPTIONS]
 
@@ -145,7 +150,9 @@ offtray-server setup-code: print a new one-time sign-in code.
 Before anyone owns the server this is a new owner setup code (valid 24 hours;
 any older setup code stops working). Afterwards it is a pairing code (valid
 10 minutes) that signs in one more device: use it if you are locked out and
-have access to this machine's console.
+have access to this machine's console. On a terminal the code is printed;
+otherwise it is written to setup-code.txt in the data directory (readable
+only by the server's user) and only that path is printed.
 
 Usage: offtray-server setup-code [--config FILE] [--data-dir DIR]";
 

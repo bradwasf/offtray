@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use offtray_contracts::api::RawHeaders;
-use offtray_contracts::domain::{AttachmentMeta, BodyState, MessageBody, RemoteImages};
+use offtray_contracts::domain::{AttachmentMeta, BodyNotice, BodyState, MessageBody, RemoteImages};
 use offtray_contracts::errors::ErrorCategory;
 use offtray_contracts::events::ChangeScope;
 use offtray_contracts::ids::{AccountId, AttachmentId, Instant, MessageId};
@@ -24,6 +24,7 @@ use offtray_storage::{BlobKind, SealedBlob, StorageError};
 use tokio::task::JoinSet;
 
 use crate::api::AttachmentContent;
+use crate::body_work::{BodyStage, Job};
 use crate::error::{self, Result};
 use crate::events::Affected;
 use crate::shared::{Shared, with_timeout};
@@ -166,6 +167,8 @@ enum Ensured {
     Ready,
     TooLarge,
     Unreadable,
+    /// Parsing exceeded the work budget (recorded; never retried).
+    TooExpensive,
 }
 
 async fn mark_state(shared: &Shared, id: &MessageId, state: BodyState) -> Result<()> {
@@ -231,9 +234,20 @@ async fn ensure_body(
         (raw, Some(sealed))
     };
     let lim = limits(shared);
-    let parsed = tokio::task::spawn_blocking(move || parse_owned(&raw, &lim))
+    let job = shared
+        .body_work
+        .run(shared, id, BodyStage::Parse, false, move || {
+            parse_owned(&raw, &lim)
+        })
         .await
-        .map_err(|_| BodyError::Engine(error::internal("Parsing failed.")))?;
+        .map_err(BodyError::Engine)?;
+    let Job::Done(parsed) = job else {
+        store_raw_only(shared, id, sealed).await?;
+        mark_state(shared, id, BodyState::Error)
+            .await
+            .map_err(BodyError::Engine)?;
+        return Ok(Ensured::TooExpensive);
+    };
     let parsed = match parsed {
         Ok(p) => p,
         Err(MailParseError::TooLarge) => {
@@ -377,9 +391,22 @@ async fn prepare(
         .await
         .map_err(BodyError::Provider)?;
     let lim = limits(shared);
-    let parsed = tokio::task::spawn_blocking(move || parse_owned(&raw, &lim))
+    // Same pool and budget as opening a message, one worker at most; a
+    // saturated pool is a transient condition (prefetch backs off), an
+    // overrun is recorded and the message is never prefetched again.
+    let job = shared
+        .body_work
+        .run(shared, id, BodyStage::Parse, true, move || {
+            parse_owned(&raw, &lim)
+        })
         .await
-        .map_err(|_| BodyError::Engine(error::internal("Parsing failed.")))?;
+        .map_err(|_| BodyError::Provider(ProviderError::transient("Body work is saturated.")))?;
+    let Job::Done(parsed) = job else {
+        mark_state(shared, id, BodyState::Error)
+            .await
+            .map_err(BodyError::Engine)?;
+        return Ok(None);
+    };
     match parsed {
         Ok(parsed) => Ok(Some(Prepared {
             id: id.clone(),
@@ -418,8 +445,68 @@ impl From<BodyError> for crate::api::EngineError {
 
 /* ================================================================ reading */
 
-#[allow(clippy::too_many_lines)] // one linear read path: ensure, load, cache, sanitize
+/// The body of a message for display. A message recorded as too expensive
+/// to process answers its plain-text fallback at once; otherwise one
+/// computation per (message, mode) runs in a task of its own and callers
+/// wait at most the work budget (F-10; see `body_work.rs`).
 pub(crate) async fn message_body(
+    shared: &Arc<Shared>,
+    id: &MessageId,
+    remote_images: bool,
+) -> Result<MessageBody> {
+    if let Some(fallback) = blocked_fallback(shared, id).await? {
+        return Ok(fallback);
+    }
+    let s = Arc::clone(shared);
+    let m = id.clone();
+    shared
+        .body_work
+        .single_flight(
+            shared.options.body_budget,
+            (id.clone(), remote_images),
+            move || async move { compute_body(&s, &m, remote_images).await },
+        )
+        .await
+}
+
+/// The fallback of a message recorded as too expensive for the current
+/// sanitizer version (an older version's record is ignored: it may cope).
+async fn blocked_fallback(shared: &Shared, id: &MessageId) -> Result<Option<MessageBody>> {
+    let m = id.clone();
+    let (block, stored) = shared
+        .store
+        .read(move |rx| {
+            let block = rx.messages().render_block(&m)?;
+            let body = if block.is_some() {
+                rx.messages().body(&m, None)?
+            } else {
+                None
+            };
+            Ok::<_, StorageError>((block, body))
+        })
+        .await?;
+    match block {
+        Some((version, _)) if version == crate::html_cache::SANITIZER_VERSION => {
+            Ok(Some(too_expensive(id, stored.and_then(|b| b.text))))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn too_expensive(id: &MessageId, text: Option<String>) -> MessageBody {
+    MessageBody {
+        message_id: id.clone(),
+        html: None,
+        text,
+        blocked_remote_images: 0,
+        remote_images_loaded: false,
+        truncated: false,
+        notice: Some(BodyNotice::TooExpensive),
+    }
+}
+
+#[allow(clippy::too_many_lines)] // one linear read path: ensure, load, cache, sanitize
+async fn compute_body(
     shared: &Arc<Shared>,
     id: &MessageId,
     remote_images: bool,
@@ -427,6 +514,7 @@ pub(crate) async fn message_body(
     let cancel = root(shared);
     let ensured = ensure_body(shared, id, &cancel).await?;
     match ensured {
+        Ensured::TooExpensive => return Ok(too_expensive(id, None)),
         Ensured::TooLarge => {
             return Ok(MessageBody {
                 message_id: id.clone(),
@@ -435,6 +523,7 @@ pub(crate) async fn message_body(
                 blocked_remote_images: 0,
                 remote_images_loaded: false,
                 truncated: true,
+                notice: None,
             });
         }
         Ensured::Unreadable => {
@@ -445,6 +534,7 @@ pub(crate) async fn message_body(
                 blocked_remote_images: 0,
                 remote_images_loaded: false,
                 truncated: false,
+                notice: None,
             });
         }
         Ensured::Ready => {}
@@ -472,6 +562,7 @@ pub(crate) async fn message_body(
             blocked_remote_images: 0,
             remote_images_loaded: false,
             truncated: stored.truncated,
+            notice: None,
         });
     };
     // Inline (cid:) images need the parts: parse the sealed source again.
@@ -488,24 +579,29 @@ pub(crate) async fn message_body(
             blocked_remote_images: hit.blocked_remote_images,
             remote_images_loaded: allow_remote,
             truncated: stored.truncated || hit.truncated,
+            notice: None,
         });
     }
     let source = html.clone();
     let lim = limits(shared);
-    let sanitized = tokio::task::spawn_blocking(move || {
-        let parsed = raw.as_ref().and_then(|r| parse_message(r, &lim).ok());
-        let inline = parsed.as_ref().map_or_else(InlineImages::new, |p| {
-            InlineImages::from_attachments(&p.attachments)
-        });
-        let options = SanitizeEmailOptions {
-            allow_remote_images: allow_remote,
-            inline_images: inline,
-            ..SanitizeEmailOptions::default()
-        };
-        sanitize_email_html(&html, &options)
-    })
-    .await
-    .map_err(|_| error::internal("Sanitizing failed."))?;
+    let job = shared
+        .body_work
+        .run(shared, id, BodyStage::Sanitize, false, move || {
+            let parsed = raw.as_ref().and_then(|r| parse_message(r, &lim).ok());
+            let inline = parsed.as_ref().map_or_else(InlineImages::new, |p| {
+                InlineImages::from_attachments(&p.attachments)
+            });
+            let options = SanitizeEmailOptions {
+                allow_remote_images: allow_remote,
+                inline_images: inline,
+                ..SanitizeEmailOptions::default()
+            };
+            sanitize_email_html(&html, &options)
+        })
+        .await?;
+    let Job::Done(sanitized) = job else {
+        return Ok(too_expensive(id, stored.text));
+    };
     shared.html_cache.put(
         id,
         allow_remote,
@@ -523,7 +619,14 @@ pub(crate) async fn message_body(
         blocked_remote_images: sanitized.blocked_remote_images,
         remote_images_loaded: allow_remote,
         truncated: stored.truncated || sanitized.truncated,
+        notice: None,
     })
+}
+
+/// The original source of a message, for download (never displayed).
+pub(crate) async fn message_source(shared: &Shared, id: &MessageId) -> Result<Bytes> {
+    let cancel = root(shared);
+    load_raw(shared, id, &cancel).await
 }
 
 pub(crate) async fn raw_headers(shared: &Arc<Shared>, id: &MessageId) -> Result<RawHeaders> {

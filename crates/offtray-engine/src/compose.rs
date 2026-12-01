@@ -146,6 +146,17 @@ pub(crate) async fn create_draft(
                 // Another account's message (or none) is never a source.
                 return Err(error::not_found("Message"));
             }
+            // A message recorded as too expensive to process is not quoted
+            // (that would pay its cost again, F-10).
+            let m = src.clone();
+            let blocked = shared
+                .store
+                .read(move |rx| rx.messages().render_block(&m))
+                .await?
+                .is_some_and(|(v, _)| v == crate::html_cache::SANITIZER_VERSION);
+            if blocked {
+                return Err(too_expensive_to_quote());
+            }
             let raw = crate::bodies::raw_for_reply(shared, &src).await?;
             let prefs = shared.preferences().await?;
             let reply_identities: Vec<ReplyIdentity> = identities
@@ -166,35 +177,54 @@ pub(crate) async fn create_draft(
             let max_bytes = shared.options.max_attachment_bytes;
             let max_count = shared.options.max_draft_attachments;
             let max_total = shared.options.max_draft_attachment_total_bytes;
-            let built = tokio::task::spawn_blocking(move || {
-                let parsed = parse_message(&raw, &MimeLimits::default()).ok()?;
-                let refs = reply_attachment_refs(&parsed);
-                let source = ReplySource::from_parsed(&parsed, &refs);
-                let reply = build_reply_draft(
-                    &source,
-                    kind,
-                    &reply_identities,
-                    &ReplyOptions {
-                        timezone,
-                        ..ReplyOptions::default()
-                    },
-                );
-                let mut parts = Vec::new();
-                let mut total = 0u64;
-                for part_ref in &reply.forward_attachments {
-                    if let Some(a) = parsed.attachments.iter().find(|a| &a.part_ref == part_ref) {
-                        let len = a.content.len() as u64;
-                        if len > max_bytes || parts.len() >= max_count || total + len > max_total {
-                            continue;
+            let job = shared
+                .body_work
+                .run(
+                    shared,
+                    &src,
+                    crate::body_work::BodyStage::Sanitize,
+                    false,
+                    move || {
+                        let parsed = parse_message(&raw, &MimeLimits::default()).ok()?;
+                        let refs = reply_attachment_refs(&parsed);
+                        let source = ReplySource::from_parsed(&parsed, &refs);
+                        let reply = build_reply_draft(
+                            &source,
+                            kind,
+                            &reply_identities,
+                            &ReplyOptions {
+                                timezone,
+                                ..ReplyOptions::default()
+                            },
+                        );
+                        let mut parts = Vec::new();
+                        let mut total = 0u64;
+                        for part_ref in &reply.forward_attachments {
+                            if let Some(a) =
+                                parsed.attachments.iter().find(|a| &a.part_ref == part_ref)
+                            {
+                                let len = a.content.len() as u64;
+                                if len > max_bytes
+                                    || parts.len() >= max_count
+                                    || total + len > max_total
+                                {
+                                    continue;
+                                }
+                                total += len;
+                                parts.push((
+                                    a.filename.clone(),
+                                    a.mime_type.clone(),
+                                    a.content.to_vec(),
+                                ));
+                            }
                         }
-                        total += len;
-                        parts.push((a.filename.clone(), a.mime_type.clone(), a.content.to_vec()));
-                    }
-                }
-                Some((reply, parts))
-            })
-            .await
-            .map_err(|_| error::internal("Preparing the reply failed."))?;
+                        Some((reply, parts))
+                    },
+                )
+                .await?;
+            let crate::body_work::Job::Done(built) = job else {
+                return Err(too_expensive_to_quote());
+            };
             let Some((reply, parts)) = built else {
                 return Err(error::invalid("The source message cannot be read."));
             };
@@ -390,4 +420,11 @@ pub(crate) async fn remove_draft_attachment(
         .await?;
     publish(shared, &draft);
     Ok(draft)
+}
+
+fn too_expensive_to_quote() -> crate::api::EngineError {
+    crate::api::EngineError::new(
+        offtray_contracts::ApiErrorCode::Unsupported,
+        "This message is too expensive to process, so it cannot be quoted. Write a new message instead, or download the original.",
+    )
 }

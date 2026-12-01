@@ -427,7 +427,15 @@ export class FakeDb {
     const { c, index } = this.findMessage(messageId);
     const msg = c.messages[index];
     if (!msg) throw new HttpError(404, 'not_found', 'Message not found.');
-    const base = { messageId, truncated: false, remoteImagesLoaded: false, blockedRemoteImages: 0 };
+    const base = {
+      messageId,
+      truncated: false,
+      remoteImagesLoaded: false,
+      blockedRemoteImages: 0,
+      notice: null,
+    };
+    if (this.tooExpensive)
+      return { ...base, html: null, text: msg.text, notice: 'too_expensive' as const };
     if (c.rawHtml) return { ...base, html: c.rawHtml, text: null };
     const first = msg.from.name?.split(' ')[0] ?? msg.from.address;
     const quoteText = msg.quote ? `On an earlier date, someone wrote:\n${msg.quote}` : null;
@@ -851,6 +859,9 @@ export class FakeDb {
       conversationIds: null,
     });
   }
+
+  /** Every body answers the "too expensive to process" fallback (tests). */
+  tooExpensive = false;
 
   /** Puts the next sent draft into a state that waits for the owner (tests). */
   holdNext: 'unknown' | 'held' | null = null;

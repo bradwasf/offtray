@@ -184,6 +184,10 @@ impl MailEngine for UnavailableEngine {
     async fn message_body(&self, _: &MessageId, _: bool) -> Result<MessageBody, EngineError> {
         Err(unavailable())
     }
+    async fn message_source(&self, _: &MessageId) -> Result<bytes::Bytes, EngineError> {
+        Err(unavailable())
+    }
+
     async fn raw_headers(&self, _: &MessageId) -> Result<RawHeaders, EngineError> {
         Err(unavailable())
     }

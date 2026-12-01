@@ -38,10 +38,15 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "authentication: caller ids, sign-in times, codes without attempt counting",
         up: |c| c.execute_batch(schema::MIGRATION_4).map_err(Into::into),
     },
+    Migration {
+        version: 5,
+        name: "messages too expensive to display",
+        up: |c| c.execute_batch(schema::MIGRATION_5).map_err(Into::into),
+    },
 ];
 
 /// Schema version this build creates and understands.
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 fn migration_2(c: &Connection) -> Result<()> {
     c.execute_batch(schema::MIGRATION_2)?;

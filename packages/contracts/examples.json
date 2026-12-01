@@ -1131,6 +1131,7 @@
           "blockedRemoteImages": 2,
           "html": "<p>Here are the notes.</p>",
           "messageId": "01JK3V7Q9ZMESG000000000001",
+          "notice": null,
           "remoteImagesLoaded": false,
           "text": "Here are the notes.",
           "truncated": false
@@ -1142,9 +1143,22 @@
           "blockedRemoteImages": 0,
           "html": null,
           "messageId": "01JK3V7Q9ZMESG000000000002",
+          "notice": null,
           "remoteImagesLoaded": true,
           "text": null,
           "truncated": true
+        }
+      },
+      {
+        "name": "too expensive",
+        "value": {
+          "blockedRemoteImages": 0,
+          "html": null,
+          "messageId": "01JK3V7Q9ZMESG000000000002",
+          "notice": "too_expensive",
+          "remoteImagesLoaded": false,
+          "text": "Plain-text fallback.",
+          "truncated": false
         }
       }
     ],

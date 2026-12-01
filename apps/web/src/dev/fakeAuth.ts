@@ -15,7 +15,7 @@ import type {
 } from '@offtray/contracts';
 import { HttpError } from './fakeDb';
 
-/** Printed "on the server console" in the fake; tests read it from `window.__FAKE_API__`. */
+/** What the server shows on its console (or in setup-code.txt); tests read it from `window.__FAKE_API__`. */
 export const FAKE_SETUP_CODE = 'H4RT-9QXW-2MPL';
 /** Recovery codes the signed-out scenarios start with. */
 export const FAKE_RECOVERY_CODES = [

@@ -180,6 +180,14 @@ impl MailEngine for FakeEngine {
         b.message_id = id.clone();
         Ok(b)
     }
+    async fn message_source(&self, id: &MessageId) -> Result<bytes::Bytes, EngineError> {
+        if !self.message_exists(id).await {
+            return Err(not_found());
+        }
+        Ok(bytes::Bytes::from_static(
+            b"From: a@example.com\r\n\r\nsynthetic\r\n",
+        ))
+    }
     async fn raw_headers(&self, id: &MessageId) -> Result<RawHeaders, EngineError> {
         if !self.message_exists(id).await {
             return Err(not_found());

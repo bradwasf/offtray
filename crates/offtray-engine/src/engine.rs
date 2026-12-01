@@ -335,6 +335,9 @@ impl MailEngine for Engine {
     ) -> Result<MessageBody, EngineError> {
         crate::bodies::message_body(&self.shared, message, remote_images).await
     }
+    async fn message_source(&self, message: &MessageId) -> Result<bytes::Bytes, EngineError> {
+        crate::bodies::message_source(&self.shared, message).await
+    }
 
     async fn raw_headers(&self, message: &MessageId) -> Result<RawHeaders, EngineError> {
         crate::bodies::raw_headers(&self.shared, message).await

@@ -694,3 +694,108 @@ async fn a_trusted_proxy_keys_rate_limits_by_the_forwarded_client() {
         server.stop().await;
     }
 }
+
+/// Security review I-8: behind `trusted_proxies = ["127.0.0.1"]` a local
+/// process can claim any client key, but that only splits the limits per
+/// claimed client: the global enrolment ceiling still applies.
+#[tokio::test]
+async fn cycling_forwarded_addresses_still_hits_the_global_limit() {
+    let server = TestServer::with(Options {
+        real_limits: true,
+        trusted_proxies: offtray_security::guards::TrustedProxies::new(["127.0.0.1"
+            .parse()
+            .unwrap()]),
+        ..Options::default()
+    })
+    .await;
+    let _ = server.setup_code().await;
+    let c = server.client();
+    let mut statuses = Vec::new();
+    for i in 0..40 {
+        let req = c
+            .req("POST", "/api/v1/auth/enroll")
+            .header("X-Forwarded-For", &format!("198.51.100.{i}"))
+            .json(&serde_json::json!({ "code": "AAAA-BBBB-CCCC-DDDD-EEEE", "deviceName": "x" }));
+        statuses.push(c.send(&req).await.status);
+    }
+    // Every claimed client is new, so only the global bucket (20) can stop it.
+    assert!(statuses[..20].iter().all(|s| *s == 401), "{statuses:?}");
+    assert!(statuses[20..].iter().all(|s| *s == 429), "{statuses:?}");
+    server.stop().await;
+}
+
+/// Security review F-11, the reviewer's scenario: while one client floods
+/// slow anonymous requests, another client can still read `/meta`, try
+/// `/auth/enroll` (answered on its merits, not `429`) and a signed-in device
+/// is served. The two clients are told apart by a trusted proxy's
+/// forwarding header (the connection-level rules are unit-tested in
+/// `http::server`; a reverse proxy must limit connections itself).
+#[tokio::test]
+async fn one_client_flooding_slow_anonymous_requests_cannot_block_sign_in() {
+    use tokio::io::AsyncWriteExt as _;
+    let server = TestServer::with(Options {
+        trusted_proxies: offtray_security::guards::TrustedProxies::new(["127.0.0.1"
+            .parse()
+            .unwrap()]),
+        ..Options::default()
+    })
+    .await;
+    let owner = server.signed_in().await;
+    let mut held = Vec::new();
+    for _ in 0..40 {
+        let mut s = tokio::net::TcpStream::connect(server.addr).await.unwrap();
+        let request_head = format!(
+            "POST /api/v1/auth/enroll HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://127.0.0.1:{}\r\nX-Forwarded-For: 203.0.113.66\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{{",
+            server.port, server.port
+        );
+        s.write_all(request_head.as_bytes()).await.unwrap();
+        held.push(s);
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let other = server.client();
+    let meta = other
+        .send(
+            &other
+                .req("GET", "/api/v1/meta")
+                .header("X-Forwarded-For", "203.0.113.7"),
+        )
+        .await;
+    assert_eq!(meta.status, 200, "{}", meta.text());
+    let enroll = other
+        .send(
+            &other
+                .req("POST", "/api/v1/auth/enroll")
+                .header("X-Forwarded-For", "203.0.113.7")
+                .json(&serde_json::json!({ "code": "AAAA-BBBB-CCCC", "deviceName": "x" })),
+        )
+        .await;
+    assert_eq!(
+        enroll.status,
+        401,
+        "answered on its merits: {}",
+        enroll.text()
+    );
+    assert_eq!(owner.get("/api/v1/auth/session").await.status, 200);
+    // The flooding client itself is held to its share.
+    let mine = other
+        .send(
+            &other
+                .req("GET", "/api/v1/meta")
+                .header("X-Forwarded-For", "203.0.113.66"),
+        )
+        .await;
+    assert_eq!(mine.status, 429);
+    // A slow anonymous request gives its slot back at the public body
+    // deadline (5 s), even while its connection stays open.
+    tokio::time::sleep(Duration::from_millis(5_500)).await;
+    let later = other
+        .send(
+            &other
+                .req("GET", "/api/v1/meta")
+                .header("X-Forwarded-For", "203.0.113.66"),
+        )
+        .await;
+    assert_eq!(later.status, 200);
+    drop(held);
+    server.stop().await;
+}

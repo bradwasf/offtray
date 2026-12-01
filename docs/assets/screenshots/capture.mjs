@@ -1,3 +1,5 @@
+/* global process, URL, console, setTimeout */
+/* eslint-disable no-console -- a command-line capture script */
 // Captures the documentation screenshots from the real offtray-server with
 // synthetic demo data. Not part of any test suite.
 //

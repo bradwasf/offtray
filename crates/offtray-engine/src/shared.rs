@@ -54,6 +54,8 @@ pub(crate) struct Shared {
     unread_cache: Mutex<Option<u64>>,
     /// Sanitized HTML of recently opened messages.
     pub html_cache: crate::html_cache::HtmlCache,
+    /// Bounded, single-flight parse and sanitize work (F-10).
+    pub body_work: Arc<crate::body_work::BodyWork>,
 }
 
 impl Shared {
@@ -82,6 +84,10 @@ impl Shared {
             send_slots: Arc::new(Semaphore::new(options.send_concurrency.clamp(1, 16))),
             unread_cache: Mutex::new(None),
             html_cache: crate::html_cache::HtmlCache::default(),
+            body_work: Arc::new(crate::body_work::BodyWork::new(
+                options.body_workers,
+                options.body_queue,
+            )),
             options,
         }
     }

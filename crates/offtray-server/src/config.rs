@@ -267,6 +267,16 @@ impl Config {
         s.push_str(
             "# per client again. Used for rate limiting only, never to authenticate anyone.\n",
         );
+        s.push_str(
+            "# Trade-off: trusting 127.0.0.1 also lets any local process choose its own client\n",
+        );
+        s.push_str(
+            "# key with X-Forwarded-For. That only splits the limits per claimed client: the\n",
+        );
+        s.push_str(
+            "# global limits still apply, so guessing stays bounded. The proxy must limit\n",
+        );
+        s.push_str("# connections itself (every client shares its address here).\n");
         s.push_str("# trusted_proxies = [\"127.0.0.1\"]\n\n");
         s.push_str("[server]\n");
         s.push_str("# Start with two synthetic demo accounts when there are none.\n");

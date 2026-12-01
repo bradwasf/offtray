@@ -190,6 +190,7 @@ route_table! {
     GetMessageBody => "getMessageBody", Get, "/messages/{messageId}/body", Session;
     GetMessageHeaders => "getMessageHeaders", Get, "/messages/{messageId}/headers", Session;
     GetAttachment => "getAttachment", Get, "/messages/{messageId}/attachments/{attachmentId}", Session;
+    GetMessageSource => "getMessageSource", Get, "/messages/{messageId}/source", Session;
     Search => "search", Get, "/search", Session;
     // triage
     PerformAction => "performAction", Post, "/actions", Session;

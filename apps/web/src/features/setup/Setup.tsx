@@ -232,8 +232,11 @@ function ClaimStep({ onClaimed }: { onClaimed: (s: SessionInfo) => void }) {
         </span>
         <p>
           <strong>Where to find it:</strong> printed in the terminal where{' '}
-          <code className="inline-code">{SERVER_BINARY}</code> is running, when it started for the
-          first time. It’s shown only there, never sent over the network.
+          <code className="inline-code">{SERVER_BINARY}</code> is running. When it runs as a service
+          (no terminal), it’s in <code className="inline-code">setup-code.txt</code> in the server’s
+          data directory, readable only by the server’s user; running{' '}
+          <code className="inline-code">{SERVER_BINARY} setup-code</code> in a terminal prints a
+          fresh one. It’s never sent over the network.
         </p>
       </div>
       {failure?.alreadyClaimed ? (

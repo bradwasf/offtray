@@ -838,3 +838,51 @@ async fn every_auth_event_is_recorded_without_secrets() {
     assert!(!dump.contains(c.csrf.as_deref().unwrap()));
     server.stop().await;
 }
+
+/// Security review I-9: a new desktop bootstrap exchange revokes the desktop
+/// sessions of earlier server starts (dead app instances); browser sessions
+/// are untouched.
+#[tokio::test]
+async fn a_new_desktop_exchange_revokes_earlier_desktop_sessions() {
+    use offtray_contracts::api::DeviceKind;
+    let server = TestServer::with(desktop()).await;
+    let old = server
+        .state
+        .auth
+        .create_session(DeviceKind::Desktop, "This Mac")
+        .await
+        .unwrap();
+    let browser = server
+        .state
+        .auth
+        .create_session(DeviceKind::Browser, "Laptop")
+        .await
+        .unwrap();
+    let c = server.client();
+    let r = c
+        .post(
+            "/api/v1/auth/desktop/exchange",
+            &json!({ "bootstrapSecret": BOOTSTRAP, "deviceName": "This Mac" }),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let valid = |t: String| {
+        let s = &server.state;
+        async move { s.auth.sessions.validate(&t).await.unwrap().is_valid() }
+    };
+    assert!(
+        !valid(old.token.expose().to_owned()).await,
+        "the old desktop session is gone"
+    );
+    assert!(
+        valid(browser.token.expose().to_owned()).await,
+        "browsers keep theirs"
+    );
+    let events = server
+        .store
+        .read(|rx| rx.security_events().list(50, None))
+        .await
+        .unwrap();
+    assert!(events.iter().any(|e| e.kind == "session_revoked"));
+    server.stop().await;
+}

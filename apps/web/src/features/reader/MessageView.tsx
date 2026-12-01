@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
-import { attachmentUrl, errorMessage, fetchAttachment } from '../../api/client';
+import { attachmentUrl, errorMessage, fetchAttachment, routeUrl } from '../../api/client';
 import { useMessageBody, usePrefs, useRawHeaders } from '../../api/queries';
 import { readToken } from '../../app/appearance';
 import { displayName } from '../../lib/address';
@@ -317,7 +317,11 @@ function MessageBodyView({ m, returnFocus }: { m: MessageSummary; returnFocus: (
       </p>
     );
   if (m.bodyState === 'error')
-    return <p className="message__note">This message couldn’t be read.</p>;
+    return (
+      <p className="message__note">
+        This message couldn’t be read. <DownloadSource messageId={m.id} />
+      </p>
+    );
   if (q.isPending) return <div className="message__body-loading" aria-busy="true" />;
   if (q.isError) {
     return (
@@ -330,6 +334,17 @@ function MessageBodyView({ m, returnFocus }: { m: MessageSummary; returnFocus: (
     );
   }
   const body = q.data;
+  if (body.notice === 'too_expensive') {
+    return (
+      <div className="message__body">
+        <Banner tone="warning" role="note" actions={<DownloadSource messageId={m.id} />}>
+          This message can’t be displayed safely: it is too expensive to process. Its text is shown
+          below when there is one; the original can be downloaded and opened elsewhere.
+        </Banner>
+        {body.text ? <PlainText text={body.text} showQuotes /> : null}
+      </div>
+    );
+  }
   const hasQuotes = html
     ? containsQuotes(html)
     : (body.text ?? '').split('\n').some((l) => l.startsWith('>'));
@@ -425,6 +440,34 @@ function PlainText({ text, showQuotes }: { text: string; showQuotes: boolean }) 
 }
 
 /* ------------------------------------------------------------ attachments */
+
+/** Downloads the original source of a message (fetched with the session token). */
+function DownloadSource({ messageId }: { messageId: string }) {
+  return (
+    <Button
+      size="sm"
+      variant="secondary"
+      icon={<Download />}
+      onClick={() =>
+        void fetchAttachment(routeUrl('getMessageSource', { messageId }))
+          .then((blob) => {
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'message.eml';
+            link.rel = 'noopener';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          })
+          .catch((e: unknown) => showToast({ tone: 'danger', message: errorMessage(e) }))
+      }
+    >
+      Download the original message
+    </Button>
+  );
+}
 
 /** With the session token header (never a bare URL: the cookie alone is not enough). */
 const fetchBlob = (url: string): Promise<Blob> => fetchAttachment(url);

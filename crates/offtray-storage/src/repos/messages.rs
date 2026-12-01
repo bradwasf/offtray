@@ -1404,3 +1404,73 @@ impl MessagesMut<'_> {
         Ok(())
     }
 }
+
+/* ------------------------------------------------------- render blocks */
+
+/// Which stage of body work exceeded its budget (security review F-10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderStage {
+    Parse,
+    Sanitize,
+}
+
+impl Messages<'_> {
+    /// The sanitizer version for which this message was recorded as too
+    /// expensive to display, if any.
+    pub fn render_block(&self, id: &MessageId) -> Result<Option<(u32, RenderStage)>> {
+        let row: Option<(i64, String)> = self
+            .rx
+            .conn
+            .prepare_cached(
+                "SELECT sanitizer_version, stage FROM render_blocks WHERE message_id = ?1",
+            )?
+            .query_row([id.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        Ok(row.map(|(v, s)| {
+            let stage = if s == "parse" {
+                RenderStage::Parse
+            } else {
+                RenderStage::Sanitize
+            };
+            (u32::try_from(v).unwrap_or(u32::MAX), stage)
+        }))
+    }
+}
+
+impl MessagesMut<'_> {
+    /// Records that the body of `id` is too expensive to display with this
+    /// sanitizer version (replaces an older record). False when the message
+    /// is gone.
+    pub fn set_render_block(
+        &self,
+        id: &MessageId,
+        sanitizer_version: u32,
+        stage: RenderStage,
+    ) -> Result<bool> {
+        let exists: i64 = self.tx.conn.query_row(
+            "SELECT count(*) FROM messages WHERE id = ?1",
+            [id.as_str()],
+            |r| r.get(0),
+        )?;
+        if exists == 0 {
+            return Ok(false);
+        }
+        self.tx.conn.execute(
+            "INSERT INTO render_blocks (message_id, sanitizer_version, stage, recorded_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (message_id) DO UPDATE SET sanitizer_version = excluded.sanitizer_version,
+               stage = excluded.stage, recorded_at = excluded.recorded_at",
+            params![
+                id.as_str(),
+                i64::from(sanitizer_version),
+                if stage == RenderStage::Parse {
+                    "parse"
+                } else {
+                    "sanitize"
+                },
+                self.tx.now
+            ],
+        )?;
+        Ok(true)
+    }
+}

@@ -5,12 +5,12 @@
 //!
 //! Connection exhaustion (security review F-03):
 //!
-//! - A global cap and a cap per client address. When either is reached, the
-//!   oldest connection that never carried an authenticated request (of that
-//!   address, for the per-address cap) is closed to make room; only when
-//!   every candidate is authenticated is the new connection refused. An
-//!   anonymous client can therefore never lock the owner's signed-in
-//!   devices out.
+//! - A global cap and a cap per client address (see [`Registry::admit`]):
+//!   an address at its cap can only displace its own oldest connection that
+//!   never carried an authenticated request, never another address's; at
+//!   the global cap the busiest address pays. Signed-in connections are
+//!   never closed to make room. Behind a reverse proxy every client shares
+//!   the proxy's address here: the proxy must limit connections itself.
 //! - `header_read_timeout` bounds reading request headers and, since hyper
 //!   restarts it whenever the connection waits for the next request, also
 //!   the idle time of a keep-alive connection.
@@ -94,27 +94,53 @@ impl Registry {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Admits a connection from `ip`, closing the oldest unauthenticated one
-    /// when a cap is reached. `None`: refused.
+    /// Admits a connection from `ip` (security review F-11):
+    ///
+    /// - at its own per-address cap, an address can only displace its OWN
+    ///   oldest connection that never carried an authenticated request,
+    ///   never another address's; otherwise the newcomer is refused;
+    /// - at the global cap, the address holding the most connections pays:
+    ///   if that is the newcomer's, the newcomer is refused; otherwise that
+    ///   address's oldest unauthenticated connection is closed (none: the
+    ///   newcomer is refused).
+    ///
+    /// `None`: refused.
     fn admit(
         &self,
         ip: IpAddr,
         options: &ServeOptions,
     ) -> Option<(u64, Arc<AtomicBool>, CancellationToken)> {
         let mut open = self.lock();
-        let from_ip = open.values().filter(|e| e.ip == ip).count();
-        let need_ip = from_ip >= options.max_connections_per_client;
-        let need_total = open.len() >= options.max_connections;
-        if need_ip || need_total {
-            let victim = open
-                .iter()
-                .filter(|(_, e)| !e.authed.load(Ordering::Relaxed) && (!need_ip || e.ip == ip))
+        let oldest_unauthenticated = |open: &HashMap<u64, Entry>, of: IpAddr| {
+            open.iter()
+                .filter(|(_, e)| e.ip == of && !e.authed.load(Ordering::Relaxed))
                 .map(|(id, _)| *id)
-                .min()?;
-            if let Some(e) = open.remove(&victim) {
-                e.close.cancel();
+                .min()
+        };
+        let from_ip = open.values().filter(|e| e.ip == ip).count();
+        let victim = if from_ip >= options.max_connections_per_client {
+            Some(oldest_unauthenticated(&open, ip)?)
+        } else if open.len() >= options.max_connections {
+            let mut per_ip: HashMap<IpAddr, usize> = HashMap::new();
+            for e in open.values() {
+                *per_ip.entry(e.ip).or_default() += 1;
             }
-            tracing::warn!(target: "offtray_server::http", "connection limit reached; closed the oldest unauthenticated connection");
+            let (top, top_count) = per_ip
+                .iter()
+                .max_by_key(|(addr, n)| (**n, **addr != ip))
+                .map(|(a, n)| (*a, *n))?;
+            if top == ip || from_ip + 1 >= top_count {
+                return None;
+            }
+            Some(oldest_unauthenticated(&open, top)?)
+        } else {
+            None
+        };
+        if let Some(v) = victim
+            && let Some(e) = open.remove(&v)
+        {
+            e.close.cancel();
+            tracing::warn!(target: "offtray_server::http", "connection limit reached; closed an unauthenticated connection of the same or the busiest address");
         }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let authed = Arc::new(AtomicBool::new(false));
@@ -266,4 +292,78 @@ async fn serve_connection<S>(
 /// Binds `addr`.
 pub async fn bind(addr: SocketAddr) -> std::io::Result<TcpListener> {
     TcpListener::bind(addr).await
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    fn opts(total: usize, per: usize) -> ServeOptions {
+        ServeOptions {
+            max_connections: total,
+            max_connections_per_client: per,
+            ..ServeOptions::default()
+        }
+    }
+
+    fn ip(s: &str) -> IpAddr {
+        s.parse().unwrap()
+    }
+
+    /// Security review F-11: a flooding address only ever displaces its own
+    /// connections, never another address's (not a signed-in one, and not
+    /// one still waiting for its first request either).
+    #[test]
+    fn a_flooding_address_never_closes_another_address_connections() {
+        let r = Registry::default();
+        let o = opts(8, 4);
+        let (_, _, owner_close) = r.admit(ip("192.0.2.10"), &o).unwrap();
+        let mut flood = Vec::new();
+        for _ in 0..1_000 {
+            if let Some((_, _, c)) = r.admit(ip("192.0.2.66"), &o) {
+                flood.push(c);
+            }
+        }
+        assert!(
+            !owner_close.is_cancelled(),
+            "the other address was not touched"
+        );
+        assert!(flood.iter().filter(|c| !c.is_cancelled()).count() <= 4);
+        // Another newcomer is still admitted.
+        assert!(r.admit(ip("192.0.2.11"), &o).is_some());
+    }
+
+    #[test]
+    fn at_the_global_cap_the_busiest_address_pays() {
+        let r = Registry::default();
+        let o = opts(6, 6);
+        let mut busy = Vec::new();
+        for _ in 0..5 {
+            busy.push(r.admit(ip("192.0.2.66"), &o).unwrap().2);
+        }
+        let (_, authed, quiet) = r.admit(ip("192.0.2.10"), &o).unwrap();
+        authed.store(true, Ordering::Relaxed);
+        // Full. The busiest address's newcomer is refused...
+        assert!(r.admit(ip("192.0.2.66"), &o).is_none());
+        // ...a different address displaces the busiest one's oldest
+        // unauthenticated connection, never the signed-in one.
+        assert!(r.admit(ip("192.0.2.12"), &o).is_some());
+        assert!(busy[0].is_cancelled());
+        assert!(!quiet.is_cancelled());
+    }
+
+    #[test]
+    fn signed_in_connections_are_never_displaced() {
+        let r = Registry::default();
+        let o = opts(4, 2);
+        for _ in 0..2 {
+            let (_, authed, _) = r.admit(ip("192.0.2.1"), &o).unwrap();
+            authed.store(true, Ordering::Relaxed);
+        }
+        assert!(
+            r.admit(ip("192.0.2.1"), &o).is_none(),
+            "refused, not evicted"
+        );
+    }
 }

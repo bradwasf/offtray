@@ -162,7 +162,7 @@ pub async fn init(args: InitArgs) -> Result<(), Failure> {
         format!("{} run", meta::BINARY)
     };
     say(&format!(
-        "Offtray is set up.\n\n  Data directory:  {} (0700)\n  Keys:            {}\n  Configuration:   {}\n\nNext steps:\n  1. Start the server:  {run_cmd}\n  2. It prints a one-time setup code. Open http://{} in a browser on this\n     machine and enter the code to become the owner.\n  3. To use it from your other devices, put HTTPS in front of it (for example\n     Tailscale Serve) and register that address under Settings > Hosting.\n\nWithout the keys the data cannot be read: keep a copy of them somewhere safe.",
+        "Offtray is set up.\n\n  Data directory:  {} (0700)\n  Keys:            {}\n  Configuration:   {}\n\nNext steps:\n  1. Start the server:  {run_cmd}\n  2. It shows a one-time setup code: printed in the terminal, or, when it runs\n     as a service (no terminal), in setup-code.txt in the data directory\n     (readable only by the server's user; `offtray-server setup-code` in a\n     terminal prints a fresh one). Open http://{} in a browser on this\n     machine and enter the code to become the owner.\n  3. To use it from your other devices, put HTTPS in front of it (for example\n     Tailscale Serve) and register that address under Settings > Hosting.\n\nWithout the keys the data cannot be read: keep a copy of them somewhere safe.",
         show(&data_dir),
         where_keys,
         show(&config_file),

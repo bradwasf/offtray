@@ -531,3 +531,15 @@ pub(crate) const MIGRATION_4: &str = r"
 ALTER TABLE sessions ADD COLUMN authenticated_at INTEGER;
 ALTER TABLE one_time_codes ADD COLUMN authenticated_at INTEGER;
 ";
+
+/// Migration 5: messages whose body is too expensive to display safely
+/// (security review F-10). Recorded once per message and sanitizer version,
+/// so the work is never repeated; removed with the message.
+pub(crate) const MIGRATION_5: &str = r"
+CREATE TABLE render_blocks (
+  message_id TEXT PRIMARY KEY REFERENCES messages (id) ON DELETE CASCADE,
+  sanitizer_version INTEGER NOT NULL,
+  stage TEXT NOT NULL CHECK (stage IN ('parse','sanitize')),
+  recorded_at INTEGER NOT NULL
+) STRICT;
+";

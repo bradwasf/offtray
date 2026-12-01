@@ -157,6 +157,8 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
   // `fake.outbox=unknown|held`: the next send waits for an owner decision.
   const hold = params.get('fake.outbox');
   if (hold === 'unknown' || hold === 'held') db.holdNext = hold;
+  // `fake.bodies=too_expensive`: every body is the server's safe fallback.
+  if (params.get('fake.bodies') === 'too_expensive') db.tooExpensive = true;
   // A signed-in device already holds its session token (from an earlier sign-in).
   setCsrfToken(authState === 'signed-in' ? CSRF : null);
   if (authState === 'needs-owner') db.sessions = db.sessions.filter((x) => x.current);
@@ -598,6 +600,16 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
         return json(200, db.body(p.messageId as never, q.remoteImages === true));
       case 'getMessageHeaders':
         return json(200, { messageId: p.messageId, headers: db.rawHeaders(p.messageId as never) });
+      case 'getMessageSource': {
+        db.findMessage(p.messageId ?? '');
+        return new Response(new Blob(['From: someone@example.com\r\n\r\nFabricated source\r\n']), {
+          status: 200,
+          headers: {
+            'content-type': 'application/octet-stream',
+            'content-disposition': 'attachment; filename="message.eml"',
+          },
+        });
+      }
       case 'getAttachment': {
         const { c } = db.findMessage(p.messageId ?? '');
         const att = db

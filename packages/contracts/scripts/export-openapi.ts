@@ -67,6 +67,12 @@ const NON_JSON_RESPONSES: Record<string, { contentType: string; description: str
       '`Content-Disposition: attachment` and `X-Content-Type-Options: nosniff` unless ' +
       '`inline=true` and the type is inert.',
   },
+  getMessageSource: {
+    contentType: 'application/octet-stream',
+    description:
+      'The original message source as a download: `application/octet-stream`, ' +
+      '`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`.',
+  },
   oauthCallback: {
     contentType: 'text/html',
     description: 'A small static HTML page. Reveals nothing without a valid pending `state`.',

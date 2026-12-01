@@ -41,7 +41,9 @@ test('first-run setup, end to end, on a headless server', async ({
     'step',
   );
   await expect(
-    page.getByText(/printed in the terminal where offtray-server is running/),
+    page.getByText(
+      /printed in the terminal where offtray-server is running\. When it runs as a service/,
+    ),
   ).toBeVisible();
   const code = page.getByLabel('Setup code');
   await expect(code).toBeFocused();

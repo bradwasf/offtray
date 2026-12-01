@@ -134,6 +134,8 @@ pub trait MailEngine: Send + Sync + std::fmt::Debug {
         message: &MessageId,
         remote_images: bool,
     ) -> Result<MessageBody, EngineError>;
+    /// The original source of a message (RFC 5322 bytes) for download.
+    async fn message_source(&self, message: &MessageId) -> Result<bytes::Bytes, EngineError>;
 
     async fn raw_headers(&self, message: &MessageId) -> Result<RawHeaders, EngineError>;
 

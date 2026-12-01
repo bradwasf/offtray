@@ -94,7 +94,7 @@ pub fn sample(route: &Route, seed: &Seed) -> Sample {
         ),
         R::ListConversations => (format!("{}?view=inbox&limit=20", p(&[])), None),
         R::GetConversation => (p(&[("conversationId", seed.conv_a.to_string())]), None),
-        R::GetMessageBody | R::GetMessageHeaders => {
+        R::GetMessageBody | R::GetMessageHeaders | R::GetMessageSource => {
             (p(&[("messageId", seed.msg_a.to_string())]), None)
         }
         R::GetAttachment => (

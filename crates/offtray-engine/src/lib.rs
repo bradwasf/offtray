@@ -15,6 +15,7 @@ pub mod time;
 mod accounts;
 mod actions;
 mod bodies;
+mod body_work;
 mod compose;
 mod engine;
 mod error;
@@ -31,6 +32,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use api::{AttachmentContent, DraftAttachmentUpload, EngineError, EngineStatus, MailEngine};
+pub use body_work::{BodyStage, BodyWorkHook};
 pub use offtray_mail::retry::RetryPolicy;
 pub use time::{ManualClock, Timer, TokioTimer};
 
@@ -91,6 +93,17 @@ pub struct EngineOptions {
     pub max_pending_oauth: usize,
     /// Capacity of the event broadcast channel.
     pub event_capacity: usize,
+    /// Most time a request waits for a body to be parsed and sanitized. A
+    /// job that runs longer finishes once and the message is recorded as
+    /// too expensive to display (security review F-10).
+    pub body_budget: Duration,
+    /// Blocking workers for parse and sanitize work (whole engine).
+    pub body_workers: usize,
+    /// Most jobs waiting for a worker; beyond that requests answer
+    /// `unavailable` with a retry hint.
+    pub body_queue: usize,
+    /// Test seam: observes every parse and sanitize job. `None` in production.
+    pub body_hook: Option<Arc<dyn BodyWorkHook>>,
 }
 
 impl Default for EngineOptions {
@@ -116,6 +129,10 @@ impl Default for EngineOptions {
             oauth_ttl: Duration::from_mins(10),
             max_pending_oauth: 16,
             event_capacity: 256,
+            body_budget: Duration::from_secs(10),
+            body_workers: 2,
+            body_queue: 16,
+            body_hook: None,
         }
     }
 }

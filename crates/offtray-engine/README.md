@@ -345,7 +345,8 @@ the provider gave none, and indexes it. HTML is sanitized at read time
 keyed by message, remote-images mode, `SANITIZER_VERSION` and a digest of the
 stored HTML; at most 64 entries and 8 MiB, least recently used first; dropped
 when a body is stored), so reopening a message does not run the sanitizer
-again; `cid:` images are resolved from the parsed parts of
+again; all parse and sanitize work is bounded (see "Body work
+budget" below); `cid:` images are resolved from the parsed parts of
 the sealed source; remote images load only when asked and the preference is
 not `never`. Messages above `max_message_bytes` are never downloaded
 (`too_large`, `truncated: true`). `open_attachment` requires the attachment
@@ -354,6 +355,33 @@ and type, and takes the bytes from the stored source. Background prefetch
 fetches and parses recent mail without sealing the source (sealed when the
 owner opens it), with bounded concurrency, one transaction per batch of 8,
 per-account backoff, and `error` state for messages that cannot be fetched.
+
+### Body work budget (security review F-10)
+
+Parsing and sanitizing run on blocking threads that cannot be cancelled,
+and a hostile message can make one run take minutes (`body_work.rs`):
+
+- **Single flight:** opening a message runs one computation per (message,
+  remote-images mode) in a task of its own; concurrent and repeated opens
+  share it, a request that gives up neither cancels it nor starts another,
+  and a failure is remembered for 30 s.
+- **Pool:** `body_workers` (2) blocking workers (utility priority in the
+  server) and a queue of `body_queue` (16); a full queue answers
+  `unavailable` with `retryAfterSeconds` instead of piling up work. Prefetch
+  may use one worker only.
+- **Budget:** a request waits at most `body_budget` (10 s). A job that runs
+  longer finishes once and the message is recorded as too expensive for
+  this `SANITIZER_VERSION` (storage `render_blocks`, persistent): every
+  later open answers at once with `MessageBody.notice = too_expensive`, no
+  HTML and the plain text when there is one (the UI offers the original via
+  `getMessageSource`); prefetch marks it `error` and never retries it;
+  replies refuse to quote it. An overrunning job gives its worker back while
+  an overrun slot is free, so one pathological message never starves the
+  rest (at most 2 workers + 2 overruns run at once).
+- `body_hook` is a test seam (counts jobs, injects delays); `tests/body_work.rs`
+  proves one computation for eight concurrent opens, no work from abandoned
+  requests, a recorded overrun never recomputed (also by prefetch), other
+  messages readable meanwhile, and `busy` when the queue is full.
 
 ## Accounts and OAuth
 

@@ -89,9 +89,14 @@ pub const fn body_kind(name: RouteName) -> BodyKind {
 }
 
 /// Total time to receive a request body, from the end of the headers
-/// (security review F-03: a slow body cannot hold a connection). Uploads,
-/// which only signed-in sessions can make, get longer.
-const fn body_deadline(kind: BodyKind) -> Duration {
+/// (security review F-03: a slow body cannot hold a connection). Public
+/// routes (bodies of at most 64 KiB) get 5 s, so a slow anonymous request
+/// gives its budget slot back quickly (F-11); uploads, which only signed-in
+/// sessions can make, get longer.
+const fn body_deadline(kind: BodyKind, public: bool) -> Duration {
+    if public {
+        return Duration::from_secs(5);
+    }
     match kind {
         BodyKind::Raw(_) => Duration::from_secs(120),
         BodyKind::Json(n) if n > 1024 * 1024 => Duration::from_secs(60),
@@ -105,7 +110,7 @@ const fn timeout(name: RouteName) -> Option<Duration> {
     match name {
         R::Events => None,
         R::TestAccount | R::CreateAccount => Some(Duration::from_secs(90)),
-        R::AddDraftAttachment | R::GetAttachment | R::GetMessageBody => {
+        R::AddDraftAttachment | R::GetAttachment | R::GetMessageBody | R::GetMessageSource => {
             Some(Duration::from_secs(120))
         }
         _ => Some(super::REQUEST_TIMEOUT),
@@ -210,14 +215,17 @@ async fn guarded(
 
     // Anonymous requests share a small in-flight budget (F-03), held until
     // the response is ready.
+    // Per client key (the peer, or the forwarded client behind a trusted
+    // proxy) under a global ceiling (F-11), held until the response is
+    // ready; a slow body frees it at the public-route body deadline.
     let _anonymous = if route.auth == RouteAuth::Session {
         None
     } else {
-        let Ok(permit) = Arc::clone(&state.anonymous).try_acquire_owned() else {
+        let Some(slot) = state.anonymous.try_admit(&client) else {
             tracing::warn!(target: "offtray_server::guard", "anonymous request budget exhausted");
             return Err(ApiFailure::rate_limited(1));
         };
-        Some(permit)
+        Some(slot)
     };
 
     // Rate limits on every unauthenticated route.
@@ -283,12 +291,16 @@ async fn guarded(
     };
 
     let kind = body_kind(name);
-    let body = tokio::time::timeout(body_deadline(kind), request::read_body(&parts, body, kind))
-        .await
-        .map_err(|_| {
-            tracing::warn!(target: "offtray_server::http", "request body too slow");
-            ApiFailure::invalid("", "the request body arrived too slowly")
-        })??;
+    let public = route.auth != RouteAuth::Session;
+    let body = tokio::time::timeout(
+        body_deadline(kind, public),
+        request::read_body(&parts, body, kind),
+    )
+    .await
+    .map_err(|_| {
+        tracing::warn!(target: "offtray_server::http", "request body too slow");
+        ApiFailure::invalid("", "the request body arrived too slowly")
+    })??;
 
     let ctx = Ctx {
         state,

@@ -632,6 +632,7 @@ export const examples: Record<string, ExampleGroup> = {
         blockedRemoteImages: 2,
         remoteImagesLoaded: false,
         truncated: false,
+        notice: null,
       },
     },
     {
@@ -643,6 +644,19 @@ export const examples: Record<string, ExampleGroup> = {
         blockedRemoteImages: 0,
         remoteImagesLoaded: true,
         truncated: true,
+        notice: null,
+      },
+    },
+    {
+      name: 'too expensive',
+      value: {
+        messageId: MESSAGE_2,
+        html: null,
+        text: 'Plain-text fallback.',
+        blockedRemoteImages: 0,
+        remoteImagesLoaded: false,
+        truncated: false,
+        notice: 'too_expensive',
       },
     },
   ),

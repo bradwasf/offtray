@@ -845,6 +845,17 @@ export const routes = {
     params: z.object({ messageId: MessageId, attachmentId: AttachmentId }),
     query: z.object({ inline: queryBool.optional() }),
   }),
+  /**
+   * The original message source (RFC 5322 bytes) as a download, never shown
+   * inline: `application/octet-stream`, `Content-Disposition: attachment`,
+   * `nosniff`. Offered for messages that cannot be displayed safely.
+   */
+  getMessageSource: route({
+    method: 'GET',
+    path: '/messages/:messageId/source',
+    auth: 'session',
+    params: messageParams,
+  }),
   search: route({
     method: 'GET',
     path: '/search',

@@ -77,6 +77,7 @@ pub async fn handle(ctx: Ctx) -> HandlerResult {
         R::GetMessageBody => mail::get_message_body(&ctx).await,
         R::GetMessageHeaders => mail::get_message_headers(&ctx).await,
         R::GetAttachment => super::attachments::get_attachment(&ctx).await,
+        R::GetMessageSource => super::attachments::get_message_source(&ctx).await,
         R::Search => mail::search(&ctx).await,
         // triage
         R::PerformAction => mail::perform_action(&ctx).await,
