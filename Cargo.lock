@@ -2344,6 +2344,7 @@ dependencies = [
  "offtray-security",
  "offtray-storage",
  "offtray-tls",
+ "rcgen",
  "serde",
  "serde_json",
  "serde_urlencoded",

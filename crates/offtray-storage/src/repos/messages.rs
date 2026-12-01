@@ -273,7 +273,50 @@ pub(crate) fn summaries_of_conversation(
         let it = stmt.query_map([conversation], message_row)?;
         it.collect::<rusqlite::Result<Vec<_>>>()?
     };
-    complete_summaries(rx, list)
+    let copies: HashMap<String, String> = {
+        let mut stmt = rx.conn.prepare_cached(
+            "SELECT id, copy_of FROM messages WHERE conversation_id = ?1 AND copy_of IS NOT NULL",
+        )?;
+        let it = stmt.query_map([conversation], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        it.collect::<rusqlite::Result<_>>()?
+    };
+    let list = complete_summaries(rx, list)?;
+    Ok(fold_copies(list, &copies))
+}
+
+/// One logical message per copy group: folder copies (same message in
+/// another folder) are folded into their primary, which gains their
+/// mailboxes and shows unread/starred when any copy is.
+fn fold_copies(list: Vec<MessageSummary>, copies: &HashMap<String, String>) -> Vec<MessageSummary> {
+    if copies.is_empty() {
+        return list;
+    }
+    let present: BTreeSet<String> = list.iter().map(|m| m.id.as_str().to_owned()).collect();
+    let mut folded: HashMap<String, Vec<MessageSummary>> = HashMap::new();
+    let mut out = Vec::with_capacity(list.len());
+    for m in list {
+        match copies.get(m.id.as_str()) {
+            Some(primary) if present.contains(primary) => {
+                folded.entry(primary.clone()).or_default().push(m);
+            }
+            _ => out.push(m),
+        }
+    }
+    for m in &mut out {
+        if let Some(group) = folded.remove(m.id.as_str()) {
+            for c in group {
+                m.unread |= c.unread;
+                m.starred |= c.starred;
+                for b in c.mailbox_ids {
+                    if !m.mailbox_ids.contains(&b) {
+                        m.mailbox_ids.push(b);
+                    }
+                }
+            }
+            m.mailbox_ids.sort();
+        }
+    }
+    out
 }
 
 impl Messages<'_> {
@@ -1094,6 +1137,17 @@ pub(crate) fn reindex_pk(tx: &Tx<'_>, pk: i64) -> Result<()> {
 /// Delete one message with its FTS entry, blobs and memberships; keep a tombstone.
 fn remove_row(tx: &Tx<'_>, row: &Existing) -> Result<()> {
     let c = tx.conn;
+    // Folder copies of this message: promote the oldest to primary.
+    let promoted: Option<String> = c
+        .prepare_cached("SELECT id FROM messages WHERE copy_of = ?1 ORDER BY pk LIMIT 1")?
+        .query_row([row.id.as_str()], |r| r.get(0))
+        .optional()?;
+    if let Some(p) = promoted {
+        c.prepare_cached("UPDATE messages SET copy_of = NULL WHERE id = ?1")?
+            .execute([p.as_str()])?;
+        c.prepare_cached("UPDATE messages SET copy_of = ?1 WHERE copy_of = ?2")?
+            .execute([p.as_str(), row.id.as_str()])?;
+    }
     c.prepare_cached("DELETE FROM messages_fts WHERE rowid = ?1")?
         .execute([row.pk])?;
     if let Some(rfc) = &row.rfc_message_id {
@@ -1135,4 +1189,218 @@ pub(crate) fn remove_all_in_mailbox(tx: &Tx<'_>, mailbox_id: &str) -> Result<u64
         remove_row(tx, r)?;
     }
     Ok(rows.len() as u64)
+}
+
+/* ------------------------------------------------- engine support (v3) */
+
+/// A stored message of an account that carries a given RFC Message-ID.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RfcMatch {
+    pub id: MessageId,
+    pub conversation_id: ConversationId,
+    pub provider_key: String,
+    /// Set when this row is a folder copy of another stored message.
+    pub copy_of: Option<MessageId>,
+    pub subject: String,
+    /// Lower-cased address of the first From mailbox.
+    pub from_address: Option<String>,
+    pub sent_at: Option<offtray_contracts::Instant>,
+}
+
+/// Local state of one message: what an optimistic change touches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalMessageState {
+    pub id: MessageId,
+    pub account_id: AccountId,
+    pub conversation_id: ConversationId,
+    pub provider_key: String,
+    pub unread: bool,
+    pub starred: bool,
+    pub is_draft: bool,
+    /// Provider keys of the mailboxes holding it, sorted.
+    pub mailbox_keys: Vec<String>,
+    pub placement: super::Placement,
+    pub received_at: offtray_contracts::Instant,
+    pub copy_of: Option<MessageId>,
+}
+
+const LOCAL_STATE_SELECT: &str = "SELECT m.id, m.account_id, m.conversation_id, m.provider_key,
+  m.unread, m.starred, m.is_draft, m.placement, m.received_at, m.copy_of,
+  (SELECT json_group_array(k) FROM (SELECT mb.provider_key AS k FROM message_mailboxes mm
+     JOIN mailboxes mb ON mb.id = mm.mailbox_id WHERE mm.message_id = m.id ORDER BY mb.provider_key))
+FROM messages m";
+
+fn local_state_row(r: &Row<'_>) -> rusqlite::Result<LocalMessageState> {
+    let placement: String = r.get(7)?;
+    Ok(LocalMessageState {
+        id: id_col(r, 0)?,
+        account_id: id_col(r, 1)?,
+        conversation_id: id_col(r, 2)?,
+        provider_key: r.get(3)?,
+        unread: r.get::<_, i64>(4)? == 1,
+        starred: r.get::<_, i64>(5)? == 1,
+        is_draft: r.get::<_, i64>(6)? == 1,
+        placement: util::enum_parse(&placement).unwrap_or(super::Placement::Archive),
+        received_at: util::instant(r.get(8)?),
+        copy_of: util::opt_id_col(r, 9)?,
+        mailbox_keys: util::from_json_or(r.get::<_, Option<String>>(10)?.as_deref(), Vec::new()),
+    })
+}
+
+impl Messages<'_> {
+    /// Messages of `account` whose stored RFC Message-ID equals `rfc_id`
+    /// (at most 50, oldest first). For folder-copy detection and threading
+    /// collisions; a Message-ID is never an identity.
+    pub fn by_rfc_message_id(&self, account: &AccountId, rfc_id: &str) -> Result<Vec<RfcMatch>> {
+        let mut stmt = self.rx.conn.prepare_cached(
+            "SELECT id, conversation_id, provider_key, copy_of, subject, from_json, sent_at
+             FROM messages WHERE account_id = ?1 AND rfc_message_id = ?2 ORDER BY pk LIMIT 50",
+        )?;
+        let it = stmt.query_map([account.as_str(), rfc_id], |r| {
+            let from: Option<EmailAddress> =
+                util::from_json_or(r.get::<_, Option<String>>(5)?.as_deref(), None);
+            Ok(RfcMatch {
+                id: id_col(r, 0)?,
+                conversation_id: id_col(r, 1)?,
+                provider_key: r.get(2)?,
+                copy_of: util::opt_id_col(r, 3)?,
+                subject: r.get(4)?,
+                from_address: from.map(|a| a.address.to_lowercase()),
+                sent_at: util::opt_instant(r.get(6)?),
+            })
+        })?;
+        Ok(it.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Local state of one message (scoped).
+    pub fn local_state(
+        &self,
+        id: &MessageId,
+        scope: Scope<'_>,
+    ) -> Result<Option<LocalMessageState>> {
+        let s = self
+            .rx
+            .conn
+            .prepare_cached(&format!("{LOCAL_STATE_SELECT} WHERE m.id = ?1"))?
+            .query_row([id.as_str()], local_state_row)
+            .optional()?;
+        Ok(s.filter(|s| in_scope(scope, s.account_id.as_str())))
+    }
+
+    /// Local state of every message of a conversation, oldest first.
+    pub fn states_of_conversation(
+        &self,
+        conversation: &ConversationId,
+        scope: Scope<'_>,
+    ) -> Result<Vec<LocalMessageState>> {
+        self.rx
+            .conversations()
+            .require_in_scope(conversation, scope)?;
+        let mut stmt = self.rx.conn.prepare_cached(&format!(
+            "{LOCAL_STATE_SELECT} WHERE m.conversation_id = ?1 ORDER BY m.received_at, m.pk"
+        ))?;
+        let it = stmt.query_map([conversation.as_str()], local_state_row)?;
+        Ok(it.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Messages of `account` without a stored body, received at or after
+    /// `since`, at most `max_size` bytes, newest first (background prefetch).
+    pub fn pending_bodies(
+        &self,
+        account: &AccountId,
+        since: offtray_contracts::Instant,
+        max_size: u64,
+        limit: u32,
+    ) -> Result<Vec<(MessageId, String)>> {
+        let mut stmt = self.rx.conn.prepare_cached(
+            "SELECT id, provider_key FROM messages
+             WHERE account_id = ?1 AND body_state = 'pending' AND received_at >= ?2
+               AND size_bytes <= ?3
+             ORDER BY received_at DESC, pk DESC LIMIT ?4",
+        )?;
+        let it = stmt.query_map(
+            params![
+                account.as_str(),
+                since.as_millis(),
+                util::sql_u64(max_size),
+                i64::from(limit.clamp(1, 1000))
+            ],
+            |r| Ok((id_col(r, 0)?, r.get(1)?)),
+        )?;
+        Ok(it.collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+impl MessagesMut<'_> {
+    /// Stamp a message as seen by the reconciliation pass `generation`.
+    /// False when the key is unknown.
+    pub fn mark_seen(&self, account: &AccountId, key: &str, generation: u64) -> Result<bool> {
+        let n = self
+            .tx
+            .conn
+            .prepare_cached(
+                "UPDATE messages SET seen_gen = ?1 WHERE account_id = ?2 AND provider_key = ?3",
+            )?
+            .execute(params![util::sql_u64(generation), account.as_str(), key])?;
+        Ok(n > 0)
+    }
+
+    /// End of a full reconciliation: remove up to `limit` messages of the
+    /// account not seen by pass `generation` (received at or after `since`,
+    /// when given). They leave tombstones; conversations holding app-local
+    /// data (drafts, pins, priority, snoozes, pending mutations) are kept.
+    /// Returns the number removed; call again while it equals `limit`.
+    pub fn remove_unseen(
+        &self,
+        account: &AccountId,
+        generation: u64,
+        since: Option<offtray_contracts::Instant>,
+        limit: u32,
+    ) -> Result<u64> {
+        let rows: Vec<Existing> = {
+            let mut stmt = self.tx.conn.prepare_cached(&format!(
+                "{EXISTING_SELECT} WHERE account_id = ?1 AND seen_gen < ?2
+                   AND (?3 IS NULL OR received_at >= ?3) ORDER BY pk LIMIT ?4"
+            ))?;
+            let it = stmt.query_map(
+                params![
+                    account.as_str(),
+                    util::sql_u64(generation),
+                    since.map(offtray_contracts::Instant::as_millis),
+                    i64::from(limit.max(1))
+                ],
+                existing,
+            )?;
+            it.collect::<rusqlite::Result<_>>()?
+        };
+        for r in &rows {
+            remove_row(self.tx, r)?;
+        }
+        Ok(rows.len() as u64)
+    }
+
+    /// Mark a message as a folder copy of `primary` (same account and
+    /// conversation), or clear it.
+    pub fn set_copy_of(&self, id: &MessageId, primary: Option<&MessageId>) -> Result<()> {
+        let row = by_id(self.tx, id.as_str(), None)?.ok_or(StorageError::NotFound("message"))?;
+        if let Some(p) = primary {
+            let target =
+                by_id(self.tx, p.as_str(), None)?.ok_or(StorageError::NotFound("message"))?;
+            if target.account_id != row.account_id || target.conversation_id != row.conversation_id
+            {
+                return Err(StorageError::Validation(
+                    "a copy must be in the same account and conversation",
+                ));
+            }
+            if target.id == row.id {
+                return Err(StorageError::Validation("a message cannot copy itself"));
+            }
+        }
+        self.tx.conn.execute(
+            "UPDATE messages SET copy_of = ?1 WHERE pk = ?2",
+            params![primary.map(MessageId::as_str), row.pk],
+        )?;
+        self.tx.mark_dirty(&row.conversation_id);
+        Ok(())
+    }
 }

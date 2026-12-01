@@ -321,6 +321,64 @@ impl MutationsMut<'_> {
     }
 }
 
+impl Mutations<'_> {
+    /// Queued and in-flight mutations of an account, oldest first (stale-state
+    /// protection and the worker's timer).
+    pub fn list_pending(&self, account: &AccountId) -> Result<Vec<PendingMutation>> {
+        self.many(
+            &format!(
+                "SELECT {MUTATION_COLS} FROM pending_mutations
+                 WHERE account_id = :acct AND status IN ('queued','in_flight') ORDER BY seq"
+            ),
+            &[(":acct", &account.as_str())],
+        )
+    }
+
+    /// Earliest `next_attempt_at` of the account's queued mutations.
+    pub fn next_attempt_at(&self, account: &AccountId) -> Result<Option<Instant>> {
+        let v: Option<i64> = self.rx.conn.query_row(
+            "SELECT min(next_attempt_at) FROM pending_mutations
+             WHERE account_id = ?1 AND status = 'queued'",
+            [account.as_str()],
+            |r| r.get(0),
+        )?;
+        Ok(util::opt_instant(v))
+    }
+}
+
+impl MutationsMut<'_> {
+    /// Return an in-flight mutation to the queue without recording a failure
+    /// (the attempt was interrupted, e.g. by shutdown).
+    pub fn requeue(&self, id: &str, at: Instant) -> Result<()> {
+        let at = at.as_millis();
+        self.transition(
+            id,
+            "status = 'queued', next_attempt_at = :at",
+            &[(":at", &at)],
+        )
+    }
+
+    /// Record an already failed mutation (e.g. the failed items of a bulk
+    /// mutation whose other items were applied), so its conversations show
+    /// the failure.
+    pub fn record_failed(
+        &self,
+        input: &NewMutation,
+        category: ErrorCategory,
+        message: &str,
+    ) -> Result<PendingMutation> {
+        let m = self.enqueue(input)?;
+        let cat = enum_str(&category);
+        let msg = util::truncate_chars(message, 500);
+        self.tx.conn.execute(
+            "UPDATE pending_mutations SET status = 'failed', error_category = ?1, error_message = ?2
+             WHERE id = ?3",
+            params![cat, msg, m.id],
+        )?;
+        self.get(&m.id)?.ok_or(StorageError::NotFound("mutation"))
+    }
+}
+
 /* ================================================================ operations */
 
 repo!(
@@ -595,6 +653,45 @@ impl Outbox<'_> {
             |r| r.get(0),
         )?;
         Ok(util::count(n))
+    }
+}
+
+impl Outbox<'_> {
+    pub fn by_idempotency_key(&self, key: &OperationId) -> Result<Option<SendJob>> {
+        Ok(query_named(
+            self.rx.conn,
+            &format!("SELECT {JOB_COLS} FROM send_jobs WHERE idempotency_key = :k"),
+            &[(":k", &key.as_str())],
+            job_row,
+        )?
+        .into_iter()
+        .next())
+    }
+
+    /// The job `claim_due` would claim now, with its current status.
+    pub fn next_due(&self) -> Result<Option<SendJob>> {
+        Ok(query_named(
+            self.rx.conn,
+            &format!(
+                "SELECT {JOB_COLS} FROM send_jobs WHERE status IN ('undo_window','scheduled')
+                   AND send_at <= :now ORDER BY send_at, id LIMIT 1"
+            ),
+            &[(":now", &self.rx.now)],
+            job_row,
+        )?
+        .into_iter()
+        .next())
+    }
+
+    /// Earliest send time of the jobs not yet handed to the provider (for
+    /// arming one timer instead of polling).
+    pub fn next_send_at(&self) -> Result<Option<Instant>> {
+        let v: Option<i64> = self.rx.conn.query_row(
+            "SELECT min(send_at) FROM send_jobs WHERE status IN ('undo_window','scheduled')",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(util::opt_instant(v))
     }
 }
 

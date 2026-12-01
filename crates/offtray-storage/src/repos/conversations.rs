@@ -398,7 +398,9 @@ impl Conversations<'_> {
             "SELECT count(*) FROM conversations c INDEXED BY conversations_drafts
              WHERE c.n_drafts > 0 AND c.message_count > 0",
         )?;
-        let local_drafts = one("SELECT count(*) FROM drafts WHERE provider_draft_key IS NULL")?;
+        let local_drafts = one(
+            "SELECT count(*) FROM drafts WHERE provider_draft_key IS NULL AND send_job_id IS NULL",
+        )?;
         let snoozed = one(
             "SELECT count(*) FROM snoozes s JOIN conversations c ON c.id = s.conversation_id
              WHERE s.state = 'active' AND s.wake_at > :now AND c.message_count > 0",
@@ -723,6 +725,8 @@ fn has_app_local_data(tx: &Tx<'_>, id: &str) -> Result<bool> {
 #[allow(clippy::too_many_lines)] // one linear pass; splitting it obscures the aggregate rules
 pub(crate) fn recompute(tx: &Tx<'_>, ids: &[String]) -> Result<()> {
     struct Agg {
+        id: String,
+        copy_of: Option<String>,
         unread: i64,
         starred: i64,
         has_att: i64,
@@ -742,7 +746,8 @@ pub(crate) fn recompute(tx: &Tx<'_>, ids: &[String]) -> Result<()> {
         }
         let rows: Vec<Agg> = {
             let mut stmt = c.prepare_cached(
-                "SELECT unread, starred, has_attachments, placement, received_at, from_json, subject, snippet
+                "SELECT unread, starred, has_attachments, placement, received_at, from_json, subject, snippet,
+                        id, copy_of
                  FROM messages WHERE conversation_id = ?1 ORDER BY received_at, pk",
             )?;
             let it = stmt.query_map([id.as_str()], |r| {
@@ -755,6 +760,8 @@ pub(crate) fn recompute(tx: &Tx<'_>, ids: &[String]) -> Result<()> {
                     from_json: r.get(5)?,
                     subject: r.get(6)?,
                     snippet: r.get(7)?,
+                    id: r.get(8)?,
+                    copy_of: r.get(9)?,
                 })
             })?;
             it.collect::<rusqlite::Result<_>>()?
@@ -764,7 +771,10 @@ pub(crate) fn recompute(tx: &Tx<'_>, ids: &[String]) -> Result<()> {
             continue;
         }
         let mut n = [0i64; 6]; // inbox archive sent drafts trash junk
-        let (mut unread, mut starred, mut has_att, mut last) = (0i64, 0i64, 0i64, i64::MIN);
+        let (mut starred, mut has_att, mut last) = (0i64, 0i64, i64::MIN);
+        // One logical message per folder-copy group (see `messages.copy_of`).
+        let present: std::collections::HashSet<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+        let mut logical: HashMap<&str, bool> = HashMap::new();
         let mut subject = String::new();
         let mut participants: Vec<(String, EmailAddress)> = Vec::new();
         for r in &rows {
@@ -777,7 +787,11 @@ pub(crate) fn recompute(tx: &Tx<'_>, ids: &[String]) -> Result<()> {
                 _ => 5,
             };
             n[slot] += 1;
-            unread += r.unread;
+            let group = match r.copy_of.as_deref() {
+                Some(p) if present.contains(p) => p,
+                _ => r.id.as_str(),
+            };
+            *logical.entry(group).or_default() |= r.unread != 0;
             starred |= r.starred;
             has_att |= r.has_att;
             last = last.max(r.received_at);
@@ -798,11 +812,13 @@ pub(crate) fn recompute(tx: &Tx<'_>, ids: &[String]) -> Result<()> {
             participants.into_iter().skip(skip).map(|p| p.1).collect();
         let local_drafts: i64 = c
             .prepare_cached(
-                "SELECT count(*) FROM drafts WHERE conversation_id = ?1 AND sync_state <> 'synced'",
+                "SELECT count(*) FROM drafts WHERE conversation_id = ?1 AND sync_state <> 'synced'
+                   AND send_job_id IS NULL",
             )?
             .query_row([id.as_str()], |r| r.get(0))?;
         let snippet = rows.last().map_or_else(String::new, |r| r.snippet.clone());
-        let count = i64::try_from(rows.len()).unwrap_or(i64::MAX);
+        let count = i64::try_from(logical.len()).unwrap_or(i64::MAX);
+        let unread = i64::try_from(logical.values().filter(|u| **u).count()).unwrap_or(i64::MAX);
         c.prepare_cached(
             "UPDATE conversations SET
                subject = ?1, snippet = ?2, participants_json = ?3,

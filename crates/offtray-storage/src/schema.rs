@@ -494,3 +494,30 @@ INSERT OR IGNORE INTO message_refs (account_id, rfc_id, message_pk)
   SELECT account_id, in_reply_to, pk FROM messages
   WHERE in_reply_to IS NOT NULL AND length(in_reply_to) > 0;
 ";
+
+/// Migration 3: what the sync engine needs on top of the mail model.
+///
+/// - `messages.seen_gen` / `sync_cursors.reconcile_gen`, `reconciling`: a
+///   full reconciliation (after `invalid_cursor`) stamps every message it
+///   sees with the account's generation and removes the unseen ones at the
+///   end, without holding the key set in memory and across restarts.
+/// - `sync_cursors.window_since`, `backfill`: the initial-sync window in use
+///   (`NULL` = all history) and whether a history backfill pass is running.
+/// - `messages.copy_of`: a folder copy of another stored message (same
+///   message in another folder, e.g. Inbox and Sent); conversation details
+///   and counts show one logical message per copy group.
+/// - `drafts.send_job_id`: the draft is queued in the outbox (hidden from
+///   the draft list and locked until the send is cancelled or fails).
+pub(crate) const MIGRATION_3: &str = r"
+ALTER TABLE messages ADD COLUMN seen_gen INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE messages ADD COLUMN copy_of TEXT;
+CREATE INDEX messages_copy_of ON messages (copy_of) WHERE copy_of IS NOT NULL;
+CREATE INDEX messages_body_pending ON messages (account_id, received_at)
+  WHERE body_state = 'pending';
+ALTER TABLE sync_cursors ADD COLUMN reconcile_gen INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sync_cursors ADD COLUMN reconciling INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sync_cursors ADD COLUMN window_since INTEGER;
+ALTER TABLE sync_cursors ADD COLUMN backfill INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE drafts ADD COLUMN send_job_id TEXT;
+CREATE INDEX drafts_send_job ON drafts (send_job_id) WHERE send_job_id IS NOT NULL;
+";

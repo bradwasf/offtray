@@ -4,7 +4,7 @@ use offtray_contracts::domain::{
     Draft, DraftAttachment, DraftContent, DraftKind, DraftSyncState, EmailAddress,
 };
 use offtray_contracts::ids::{
-    AccountId, AttachmentId, ConversationId, DraftId, IdentityId, MessageId,
+    AccountId, AttachmentId, ConversationId, DraftId, IdentityId, MessageId, OutboxId,
 };
 use offtray_contracts::validate::Validate;
 use rusqlite::{OptionalExtension, Row, params};
@@ -177,7 +177,8 @@ impl Drafts<'_> {
     pub fn list(&self, account: Option<&AccountId>) -> Result<Vec<Draft>> {
         let rows: Vec<DraftRow> = {
             let mut stmt = self.rx.conn.prepare_cached(&format!(
-                "{SELECT} WHERE (?1 IS NULL OR account_id = ?1) ORDER BY updated_at DESC, id DESC"
+                "{SELECT} WHERE (?1 IS NULL OR account_id = ?1) AND send_job_id IS NULL
+                 ORDER BY updated_at DESC, id DESC"
             ))?;
             let it = stmt.query_map([account.map(AccountId::as_str)], draft_row)?;
             it.collect::<rusqlite::Result<_>>()?
@@ -185,6 +186,21 @@ impl Drafts<'_> {
         rows.into_iter()
             .map(|r| self.with_attachments(r.draft))
             .collect()
+    }
+
+    /// The outbox job a draft is queued in, if any (such drafts are hidden
+    /// from [`Self::list`] and must not be edited).
+    pub fn send_job(&self, id: &DraftId, scope: Scope<'_>) -> Result<Option<OutboxId>> {
+        if self.row(id, scope)?.is_none() {
+            return Err(StorageError::NotFound("draft"));
+        }
+        Ok(self
+            .rx
+            .conn
+            .prepare_cached("SELECT send_job_id FROM drafts WHERE id = ?1")?
+            .query_row([id.as_str()], |r| util::opt_id_col(r, 0))
+            .optional()?
+            .flatten())
     }
 
     pub fn threading(&self, id: &DraftId, scope: Scope<'_>) -> Result<Option<DraftThreading>> {
@@ -356,6 +372,20 @@ impl DraftsMut<'_> {
                 provider_draft_key.flatten(),
                 id.as_str()
             ],
+        )?;
+        if let Some(conv) = &cur.draft.conversation_id {
+            self.tx.mark_dirty(conv.as_str());
+        }
+        Ok(())
+    }
+
+    /// Queue the draft in the outbox job `job` (hidden from the list) or
+    /// return it to the drafts (`None`).
+    pub fn set_send_job(&self, id: &DraftId, job: Option<&OutboxId>) -> Result<()> {
+        let cur = self.row(id, None)?.ok_or(StorageError::NotFound("draft"))?;
+        self.tx.conn.execute(
+            "UPDATE drafts SET send_job_id = ?1, updated_at = ?2 WHERE id = ?3",
+            params![job.map(OutboxId::as_str), self.tx.now, id.as_str()],
         )?;
         if let Some(conv) = &cur.draft.conversation_id {
             self.tx.mark_dirty(conv.as_str());

@@ -277,3 +277,60 @@ impl SyncMut<'_> {
         Ok(())
     }
 }
+
+/// Engine bookkeeping of full passes (schema v3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReconcileState {
+    /// Generation stamped on messages seen by the current full pass.
+    pub generation: u64,
+    /// A full reconciliation is running: unseen messages are removed when
+    /// the pass completes.
+    pub reconciling: bool,
+    /// Lower bound of the history held locally (`None`: everything).
+    pub window_since: Option<Instant>,
+    /// A history backfill pass (no window) is running.
+    pub backfill: bool,
+}
+
+impl Sync<'_> {
+    pub fn reconcile_state(&self, account: &AccountId) -> Result<ReconcileState> {
+        let row: Option<(i64, i64, Option<i64>, i64)> = self
+            .rx
+            .conn
+            .prepare_cached(
+                "SELECT reconcile_gen, reconciling, window_since, backfill FROM sync_cursors
+                 WHERE account_id = ?1",
+            )?
+            .query_row([account.as_str()], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
+            .optional()?;
+        Ok(
+            row.map_or_else(ReconcileState::default, |(g, r, w, b)| ReconcileState {
+                generation: util::count(g),
+                reconciling: r == 1,
+                window_since: util::opt_instant(w),
+                backfill: b == 1,
+            }),
+        )
+    }
+}
+
+impl SyncMut<'_> {
+    pub fn set_reconcile_state(&self, account: &AccountId, state: &ReconcileState) -> Result<()> {
+        self.ensure(account)?;
+        self.tx.conn.execute(
+            "UPDATE sync_cursors SET reconcile_gen = ?1, reconciling = ?2, window_since = ?3,
+               backfill = ?4, updated_at = ?5 WHERE account_id = ?6",
+            params![
+                util::sql_u64(state.generation),
+                util::bool_int(state.reconciling),
+                state.window_since.map(Instant::as_millis),
+                util::bool_int(state.backfill),
+                self.tx.now,
+                account.as_str()
+            ],
+        )?;
+        Ok(())
+    }
+}

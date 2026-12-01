@@ -13,7 +13,26 @@ workspace = true
 
 [dependencies]
 offtray-contracts = { path = "../offtray-contracts" }
-async-trait = "0.1"
-bytes = "1"
-thiserror = "2"
-tokio = { version = "1", default-features = false, features = ["sync"] }
+offtray-storage = { path = "../offtray-storage" }
+offtray-mail = { path = "../offtray-mail" }
+# Secret stores and the CSPRNG helpers only; the passkey relying party is the
+# server's business.
+offtray-security = { path = "../offtray-security", default-features = false }
+async-trait = "0.1.92"
+bytes = "1.12.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", default-features = false, features = ["sync", "rt", "time", "macros"] }
+tokio-util = { version = "0.7.20", default-features = false }
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+offtray-provider-mock = { path = "../offtray-provider-mock" }
+offtray-testkit = { path = "../offtray-testkit" }
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", default-features = false, features = ["sync", "rt", "rt-multi-thread", "time", "macros"] }
+
+[[example]]
+name = "footprint"
+path = "examples/footprint.rs"
