@@ -1,0 +1,98 @@
+# Security policy
+
+## Supported versions
+
+Offtray is pre-release. There are no released versions; only the `main`
+branch is supported, and fixes land there.
+
+## Reporting a vulnerability
+
+Report vulnerabilities **privately** through GitHub's private vulnerability
+reporting for this repository: on
+<https://github.com/bradwasf/offtray>, open the **Security** tab and choose
+**Report a vulnerability** (GitHub Security Advisories).
+
+<!-- TODO(owner): confirm private vulnerability reporting is enabled in the repository settings before the repository becomes public. -->
+
+- Do not open a public issue, pull request or discussion for a vulnerability.
+- Do not publish proof-of-concept code or details until a fix is available
+  and the advisory is published.
+- Use synthetic data only in reports: no real mail, addresses, credentials,
+  tokens, hostnames or logs with content.
+- Include the commit you tested, the platform, how to reproduce, and the
+  impact as you understand it.
+
+### What to expect
+
+This is a volunteer project without a security team or service-level
+commitment. Maintainers aim to acknowledge reports, confirm or reject them,
+agree on a disclosure date with the reporter and credit them in the advisory
+unless they prefer otherwise. Timelines depend on maintainer availability.
+
+## Scope
+
+In scope:
+
+- `offtray-server` and every crate under `crates/`.
+- The web UI (`apps/web`) and the desktop app (`apps/desktop`).
+- The build scripts and the documentation's security guidance (advice that
+  would lead someone to an insecure setup is a vulnerability).
+
+Out of scope:
+
+- Mail providers, Tailscale, browsers, macOS and other third-party software,
+  unless Offtray uses them incorrectly.
+- Attacks that require code execution as the server's OS user or as root on
+  the server host (documented as outside the protection model, see below).
+- Deliberately insecure owner configurations that the documentation warns
+  against (for example exposing the server to the internet).
+- Denial of service through burning codes within the documented rate limits.
+
+## Security model in one page
+
+**What Offtray is.** A self-hosted mail client and sync engine. One server
+per owner syncs that owner's accounts into an encrypted local store and serves
+the UI to the owner's devices. It is not end-to-end encrypted: the server and
+the providers handle plaintext mail.
+
+**Sign-in.** No default password. A new server prints a one-time setup code to
+its console only. Further devices sign in with passkeys (registered HTTPS
+origins only), short-lived pairing codes or single-use recovery codes.
+Sessions are opaque 256-bit tokens stored as hashes; cookies are `HttpOnly`,
+`SameSite=Strict`, `__Host-`/`Secure` on HTTPS. Sensitive changes need a
+recent sign-in.
+
+**Every request is checked.** Loopback, private networks and proxies are not
+trust boundaries. Host allowlist, exact Origin, CSRF token, session and rate
+limits apply to every request on every listener. No CORS. Forwarded and
+proxy identity headers are ignored.
+
+**Mail is hostile.** HTML is sanitized on the server by two independent
+allowlist stages and rendered only in a sandboxed frame without scripts under
+a `default-src 'none'` policy. Remote content loads only on request.
+Attachments are served as downloads; only inert types are previewed.
+
+**Data at rest.** SQLCipher database and AES-256-GCM blob store with
+independent random 256-bit keys held in the macOS Keychain or in key files
+outside the data directory. Provider credentials live only in the Keychain or
+an encrypted secret store. This protects copies, backups and stolen disks
+without the keys. **It does not protect against code running as the same OS
+user** (malware, compromised dependencies, unrestricted local agents) or
+against root.
+
+**Network.** Outbound TLS with verification always on, TLS 1.2 minimum, hybrid
+`X25519MLKEM768` key exchange preferred when the provider supports it, no
+plaintext fallback. Endpoints are checked against an SSRF policy. The only
+destinations are your configured providers (and Google's OAuth and Gmail
+endpoints for Gmail accounts). No telemetry.
+
+**Remote access** is opt-in, over HTTPS to origins the owner registers, on a
+private network (Tailscale Serve recommended). Never on the public internet.
+
+**Not post-quantum:** Apple code signing, WebAuthn passkeys, Tailscale's
+WireGuard transport and providers without hybrid TLS.
+
+**Audit status.** No audit has been completed. An independent review is in
+progress; its report will be published in `docs/security/` when finished.
+
+Full details: [`docs/security/`](docs/security/README.md).

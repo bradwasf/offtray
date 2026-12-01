@@ -1,0 +1,84 @@
+# Data at rest
+
+What Offtray stores on the server's disk, how it is encrypted, where the keys
+are, and what that protects against.
+
+## What is stored, and how
+
+| Data                                                                                                                                              | File                                    | Protection                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Message metadata, bodies, search index, drafts, outbox, sessions (hashed), passkeys, recovery and one-time code hashes, preferences, security log | `<data-dir>/mail.db` (+ `-wal`, `-shm`) | SQLCipher 4: AES-256-CBC per 4096-byte page with HMAC-SHA512, random per-file salt, no plaintext header; raw 256-bit **database key** |
+| Raw messages and attachments                                                                                                                      | `<data-dir>/blobs/<shard>/<id>.otb`     | AES-256-GCM streaming AEAD (STREAM, 64 KiB segments), per-blob keys derived with HKDF-SHA-512 from the separate 256-bit **blob key**  |
+| Provider credentials (key-file installs)                                                                                                          | `<data-dir>/secrets.json`               | AES-256-GCM per entry, bound to the entry name, under the **secret-store key**                                                        |
+| Provider credentials (Keychain installs, desktop app)                                                                                             | macOS login Keychain                    | Keychain item encryption (protected by the user's login keychain)                                                                     |
+| Configuration                                                                                                                                     | `<data-dir>/offtray.toml`               | No secrets; mode 0600                                                                                                                 |
+
+Files are created 0600 and directories 0700. SQLite temporary data stays in
+memory (`temp_store=MEMORY`), and `secure_delete` is on. The store verifies at
+every open that the database is actually encrypted (it refuses a plaintext
+file) and checks integrity in `doctor`. Tests search every file of the data
+directory, including the WAL and backups, for canary strings in UTF-8 and
+UTF-16.
+
+## Where the keys are
+
+The database key, blob key and server secret are three independent random
+256-bit values (plus the secret-store key on key-file installs). Nothing is
+derived from or stored beside the data it protects.
+
+| Install                                         | Keys                                                                                                                      |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Headless on macOS (default)                     | Login Keychain, service `app.offtray.server`, not synchronizable                                                          |
+| Headless with `--key-files`; every other system | Key files (32 raw bytes, 0600) in a 0700 directory outside the data directory, by default `<data-dir>.keys`               |
+| Desktop app, host mode                          | Login Keychain, service `app.offtray.Offtray.database`; server secret and credentials under `app.offtray.Offtray.secrets` |
+
+The Keychain items use the login keychain rather than the data-protection
+keychain, because an unsigned or ad hoc signed binary cannot hold the
+entitlement the data-protection keychain needs.
+
+## What encryption at rest protects against
+
+- Someone who copies the data directory, a backup or the disk **without the
+  keys**: they get ciphertext only.
+- A stolen machine or disk, **if** the keys are not readable from it. With the
+  Keychain, items are protected by the login keychain (unlocked when the user
+  logs in). With key files on the same disk, the protection depends on
+  full-disk encryption (FileVault on macOS, LUKS or similar on Linux). Turn it
+  on.
+- Tampering with database pages or blob files: detected (HMAC per page, AEAD
+  per segment) rather than silently accepted.
+
+## What it does not protect against
+
+- **Code running as the same OS user** as the server: malware, a compromised
+  dependency, a browser extension with file access, or an unrestricted local
+  coding agent. Such code can read key files, request the Keychain items,
+  read the running server's memory or drive the running server through a
+  stolen session. Neither the Keychain nor database encryption stops it.
+- **Root or an administrator** on the server host.
+- **A running server**: while it runs, the keys are in its memory and the data
+  is readable through the API by anyone with a valid session.
+- **Mail at your providers**, and mail in transit between other mail servers.
+- It is **not end-to-end encryption**: the server, and your provider, handle
+  plaintext mail.
+
+Recommendations: full-disk encryption on the server host; a dedicated OS
+account (or machine) for the server; keys backed up separately from data
+backups; no untrusted software or unrestricted agents under the server's
+account.
+
+## Backups
+
+`offtray-server backup` writes an encrypted snapshot (database via
+`VACUUM INTO`, encrypted with the same key, plus the referenced encrypted blob
+files). It contains neither the keys nor provider credentials. A backup is
+only as safe as the place its keys are kept: store key backups apart from data
+backups. See [`../self-hosting/server.md`](../self-hosting/server.md).
+
+## Post-quantum note
+
+All at-rest encryption uses 256-bit symmetric keys, which keep about 128-bit
+strength against Grover's algorithm. Backups to a public-key recipient with
+hybrid ML-KEM-768 + X25519 are planned (the helper exists in
+`offtray-security`); today's backups use the installation's own symmetric
+keys.

@@ -1,0 +1,61 @@
+# Network destinations
+
+Every network connection Offtray's software makes, and why. If you observe a
+connection that is not on this list, that is a bug: please report it
+([`SECURITY.md`](../../SECURITY.md)).
+
+## `offtray-server`
+
+| Destination                                   | When                                                              | Why                                                          |
+| --------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------ |
+| The IMAP and SMTP hosts of accounts you added | While syncing, on actions, when sending, during "test connection" | Your mail. Hosts come from a preset or from what you entered |
+| Your system's DNS resolver                    | Before connecting to a configured mail host                       | Name resolution (the system resolver)                        |
+| `oauth2.googleapis.com` (HTTPS)               | Gmail accounts only: token exchange, refresh, revocation          | OAuth with your own Google client                            |
+| `gmail.googleapis.com` (HTTPS)                | Gmail accounts only: sync, actions, sending                       | The Gmail API                                                |
+
+Notes:
+
+- The Gmail adapter is not yet composed into `offtray-server`; today a server
+  build contacts no Google endpoint.
+- `accounts.google.com` is the consent page. Offtray builds the link; **your
+  browser** opens it, the server does not connect to it.
+- Gmail endpoints are constants in the code; no URL from a response is ever
+  used and redirects are never followed.
+- Demo mode makes no outbound connections.
+- **Update checks are off** (`updateChecks: false` by default) and there is no
+  update-check code. No telemetry, analytics, crash reports or phone-home.
+- Inbound: the server only listens (loopback by default, or the address you
+  configure).
+
+## The web UI (in your browser or the desktop app's webview)
+
+| Destination                         | When                                                                                 |
+| ----------------------------------- | ------------------------------------------------------------------------------------ |
+| Your Offtray server's origin        | Always: same-origin `/api/v1` and the event stream                                   |
+| Hosts of remote images in a message | Only after you choose "Load images" for that message                                 |
+| A link's destination                | Only after you click it and confirm the destination dialog; it opens in your browser |
+| `accounts.google.com`               | Only when you click the sign-in link while adding a Gmail account (once composed)    |
+
+The UI uses system fonts and bundled assets: no CDN, no remote fonts, no
+analytics. The desktop app enforces this with a content rule list that blocks
+every request except its server's origin (plus `https:` images while "Load
+images" is on).
+
+## The desktop app
+
+| Destination                     | When                                                                 |
+| ------------------------------- | -------------------------------------------------------------------- |
+| `127.0.0.1:<port>`              | Host mode: the local server                                          |
+| The server address you entered  | Client mode: `GET /api/v1/meta` to check it, then the UI             |
+| Your default browser / mail app | Only through an explicit click on a link (`http`, `https`, `mailto`) |
+
+No auto-update. Notarization (when signed builds exist) happens at build
+time, not in the app.
+
+## Mail content that would trigger requests
+
+Hostile mail tries to make clients fetch tracking URLs (images, CSS, fonts,
+prefetch hints, forms). The sanitizer removes them, the reader frame's CSP
+blocks them, and the test fixtures include sentinel URLs under
+`sentinel.invalid` that must never be requested. Previews, search results,
+notifications and quoted text never cause network requests.
