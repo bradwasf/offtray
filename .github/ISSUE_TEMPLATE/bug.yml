@@ -1,0 +1,70 @@
+name: Bug report
+description: Something does not work as documented
+title: 'bug: '
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## Never post private data here
+        This issue tracker is public. **Do not paste or attach** email content (subjects, bodies, attachments), email addresses, hostnames of private infrastructure, credentials, tokens, passwords, OAuth client secrets, setup, pairing or recovery codes, or unredacted logs and screenshots. Replace anything real with placeholders such as `user@example.com`. If you are unsure whether something is safe to share, leave it out.
+
+        **Security vulnerabilities** go to the [private advisory form](https://github.com/bradwasf/offtray/security/advisories/new), not here.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+      description: Describe the behaviour in your own words, without real mail content.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Ideally with the demo data (`make demo`), so anyone can follow them.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Server (offtray-server)
+        - Web UI
+        - Desktop app (macOS)
+        - A mail provider adapter
+        - Other / not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Offtray version
+      description: Output of `offtray-server version`, or the app version.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and architecture
+      placeholder: macOS 15, Apple Silicon
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted diagnostics
+      description: Output of `offtray-server doctor` (it redacts secrets) and any log lines, after you have checked them line by line for private data.
+      render: text
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Checklist
+      options:
+        - label: I removed all email content, addresses, credentials, tokens, codes and private hostnames from this report.
+          required: true
+        - label: This is not a security vulnerability (those go to the private advisory form).
+          required: true

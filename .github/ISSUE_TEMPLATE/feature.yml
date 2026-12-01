@@ -1,0 +1,38 @@
+name: Feature request
+description: Suggest an improvement
+title: 'feature: '
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## Never post private data here
+        This issue tracker is public. **Do not paste or attach** email content (subjects, bodies, attachments), email addresses, hostnames of private infrastructure, credentials, tokens, passwords, OAuth client secrets, setup, pairing or recovery codes, or unredacted logs and screenshots. Replace anything real with placeholders such as `user@example.com`. If you are unsure whether something is safe to share, leave it out.
+
+        **Security vulnerabilities** go to the [private advisory form](https://github.com/bradwasf/offtray/security/advisories/new), not here.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the situation, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to see?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and workarounds you considered
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Checklist
+      options:
+        - label: I removed all email content, addresses, credentials, tokens, codes and private hostnames from this request.
+          required: true
+        - label: I read the architecture notes and this does not need telemetry, remote content or weaker security defaults.
+          required: false

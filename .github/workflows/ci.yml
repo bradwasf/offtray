@@ -1,0 +1,199 @@
+# Continuous integration: Rust, TypeScript, the desktop app and the API contract.
+#
+# STATUS: NOT YET EXERCISED. This file was written and linted (actionlint)
+# but has never run on GitHub-hosted runners, because the repository was
+# private and unpublished when it was written. Every command below was run
+# locally on macOS (see the Makefile), except the Linux and Playwright-on-Linux
+# legs. Expect to fix small things on the first runs.
+#
+# Policy: read-only token, no secrets, `pull_request` only (never
+# `pull_request_target`), every third-party action pinned to a full commit SHA
+# with its version in a comment, caches keyed on lockfiles.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  RUST_BACKTRACE: '1'
+
+jobs:
+  rust:
+    name: rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    # The Ubuntu leg is an UNVERIFIED PLATFORM: the server has never been
+    # built on Linux. It may not fail the workflow until it has passed once;
+    # then remove `experimental` from the matrix.
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            experimental: false
+          - os: ubuntu-latest
+            experimental: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Linux: the default SQLCipher build links the system libcrypto
+      # (crates/offtray-storage/README.md, "SQLCipher build matrix"), so it
+      # needs the OpenSSL development files. pkg-config, a C compiler and
+      # cmake come with the runner image; add packages here if the first run
+      # reports more (the aws-lc-sys build may want clang).
+      - name: System packages (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev pkg-config
+
+      # The toolchain (channel, rustfmt, clippy) comes from rust-toolchain.toml.
+      - name: Rust toolchain
+        run: rustup toolchain install && rustc --version && cargo --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: rust-${{ matrix.os }}
+
+      # Some Rust tests spawn the Node protocol fakes (packages/testing-protocols).
+      - name: Enable corepack
+        run: corepack enable
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: cargo fmt
+        run: cargo fmt --all --check
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: cargo test
+        run: cargo test --workspace --locked
+
+  typescript:
+    name: typescript
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Enable corepack
+        run: corepack enable
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: ESLint
+        run: pnpm lint
+      - name: Prettier
+        run: pnpm format:check
+      - name: Unit tests
+        run: pnpm test
+      - name: Build the web UI
+        run: pnpm build:web
+
+      # Playwright browsers are large; cache them per Playwright version
+      # (the lockfile hash covers it). System libraries are installed each run.
+      - name: Playwright browser cache
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Playwright browsers and system dependencies
+        run: pnpm --filter @offtray/web exec playwright install --with-deps chromium webkit
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+      - name: Install Playwright system dependencies only (browsers cached)
+        run: pnpm --filter @offtray/web exec playwright install-deps chromium webkit
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+      - name: End-to-end tests (Chromium and WebKit)
+        run: pnpm e2e:web
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces
+          path: |
+            apps/web/test-results
+            apps/web/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+
+  desktop:
+    name: desktop (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: rustup toolchain install && rustc --version
+      # test-rust.sh builds offtray-ipc into target/ipc and the Tauri
+      # workspace into apps/desktop/src-tauri/target.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: rust-desktop
+          workspaces: |
+            . -> target/ipc
+            apps/desktop/src-tauri -> target
+      - name: Enable corepack
+        run: corepack enable
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Desktop Rust checks (fmt, clippy, tests)
+        run: apps/desktop/scripts/test-rust.sh
+      - name: Setup UI typecheck
+        run: pnpm --filter @offtray/desktop typecheck
+      - name: Setup UI tests
+        run: pnpm --filter @offtray/desktop test
+
+  contract:
+    name: contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Enable corepack
+        run: corepack enable
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+      # Fails if the generated OpenAPI and example files differ from what the
+      # Zod schemas in packages/contracts produce.
+      - name: Generated contract files are up to date
+        run: pnpm --filter @offtray/contracts openapi:check

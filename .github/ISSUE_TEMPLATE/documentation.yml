@@ -1,0 +1,36 @@
+name: Documentation
+description: Something in the documentation is wrong, missing or unclear
+title: 'docs: '
+labels: [documentation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## Never post private data here
+        This issue tracker is public. **Do not paste or attach** email content (subjects, bodies, attachments), email addresses, hostnames of private infrastructure, credentials, tokens, passwords, OAuth client secrets, setup, pairing or recovery codes, or unredacted logs and screenshots. Replace anything real with placeholders such as `user@example.com`. If you are unsure whether something is safe to share, leave it out.
+
+        **Security vulnerabilities** go to the [private advisory form](https://github.com/bradwasf/offtray/security/advisories/new), not here.
+  - type: input
+    id: page
+    attributes:
+      label: Where
+      description: Path or link of the page (for example `docs/self-hosting/server.md`).
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing?
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested wording (optional)
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Checklist
+      options:
+        - label: I removed all email content, addresses, credentials, tokens, codes and private hostnames from this report.
+          required: true

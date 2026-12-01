@@ -1,0 +1,167 @@
+# Security checks: secret scan, dependency policy, advisories, dependency
+# review and CodeQL.
+#
+# STATUS: NOT YET EXERCISED on GitHub-hosted runners (see ci.yml). The
+# commands were run locally: scripts/secret-audit.sh, `cargo deny check`,
+# `pnpm audit`.
+#
+# Policy: read-only token by default, elevated per job only where a job needs
+# it; no secrets; every third-party action pinned to a commit SHA.
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly, Monday 04:17 UTC: new advisories appear without any commit.
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # gitleaks release used by scripts/secret-audit.sh. The tarball is verified
+  # against this digest (taken from the release's own checksums file and
+  # recomputed independently) before it is unpacked.
+  GITLEAKS_VERSION: '8.30.1'
+  GITLEAKS_SHA256: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+
+jobs:
+  secrets:
+    name: secret and personal-data audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the audit scans the full history
+          persist-credentials: false
+      - name: Install gitleaks (pinned, checksum verified)
+        run: |
+          set -euo pipefail
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$RUNNER_TEMP/$tarball" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${tarball}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum --check -
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP/gitleaks" gitleaks
+          echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
+      - name: Audit (gitleaks over history and tree, plus the custom checks)
+        run: |
+          gitleaks version
+          bash scripts/secret-audit.sh
+
+  cargo-deny:
+    name: cargo-deny (server workspace)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The action's default `--all-features` would override deny.toml
+      # (`all-features = false`), so pass our own global arguments.
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
+          arguments: --locked
+          manifest-path: ./Cargo.toml
+
+  cargo-deny-desktop:
+    name: cargo-deny (desktop workspace)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Checked against the root deny.toml, which carries the per-crate
+    # exceptions for the crates Tauri pulls in.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
+          arguments: --locked --config deny.toml
+          manifest-path: ./apps/desktop/src-tauri/Cargo.toml
+
+  pnpm-audit:
+    name: pnpm audit (production dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Enable corepack
+        run: corepack enable
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      # Threshold: high and critical advisories in production dependencies
+      # fail the job. Moderate and low ones are listed (second step) but do
+      # not block, because they usually need no action in a self-hosted app
+      # and would otherwise break unrelated pull requests. Development-only
+      # dependencies are not audited here (they do not ship). Revisit when the
+      # first release is cut.
+      - name: Fail on high or critical
+        run: pnpm audit --prod --audit-level high
+      - name: Report everything else (not blocking)
+        if: always()
+        run: pnpm audit --prod || true
+
+  dependency-review:
+    name: dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Needs the dependency graph, which public repositories have by default.
+      # Posting a summary comment would need `pull-requests: write`, so it is
+      # off; the result is in the job summary.
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: never
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # Rust is listed as supported by CodeQL (editions 2021 and 2024,
+        # stable toolchains only; docs: codeql.github.com/docs/codeql-overview/
+        # supported-languages-and-frameworks). The docs do not say whether it
+        # is generally available or in preview, and this leg has never run:
+        # treat the Rust result as unverified until it has.
+        include:
+          - language: javascript-typescript
+            build-mode: none
+          - language: rust
+            build-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}

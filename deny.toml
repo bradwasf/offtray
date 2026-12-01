@@ -37,6 +37,8 @@ allow = [
   "Zlib",
   "Unicode-3.0",
   "CC0-1.0",
+  # Permissive, attribution-free (npm tslib in the web UI).
+  "0BSD",
 ]
 confidence-threshold = 0.93
 # The list is the policy, not an inventory: allowances not used yet are fine.
@@ -120,3 +122,24 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = []
+
+# Desktop app only (the Tauri workspace under apps/desktop/src-tauri is
+# checked against this same policy). These come from Tauri's own dependency
+# tree, are unmodified upstream sources, and never enter offtray-server.
+[[licenses.exceptions]]
+crate = "option-ext"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "selectors"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "cssparser-macros"
+allow = ["MPL-2.0"]
+
+# Mozilla's CA certificate list as data (permissive data license), used by the
+# desktop app's HTTP client for the client-mode server check.
+[[licenses.exceptions]]
+crate = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]

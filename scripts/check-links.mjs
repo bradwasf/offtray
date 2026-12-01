@@ -10,8 +10,10 @@
 // not fetched: this script makes no network requests. Exits 1 on any broken
 // link. Files under .private/, node_modules/ and build output are never read.
 import { execFileSync } from 'node:child_process';
+import console from 'node:console';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -21,6 +23,7 @@ const EXCLUDED_DIRS = new Set([
   '.git',
   '.private',
   'node_modules',
+  'target',
   'dist',
   'build',
   '.build',

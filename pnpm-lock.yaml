@@ -398,6 +398,21 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
 
+  tests/e2e:
+    devDependencies:
+      '@axe-core/playwright':
+        specifier: ^4.14.1
+        version: 4.14.1(playwright-core@1.65.1)
+      '@offtray/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@playwright/test':
+        specifier: ^1.65.1
+        version: 1.65.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
 packages:
 
   '@axe-core/playwright@4.14.1':

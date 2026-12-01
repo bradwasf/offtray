@@ -1,0 +1,49 @@
+name: Provider support
+description: Problems with, or a request for, a mail provider (Gmail, IMAP/SMTP servers, others)
+title: 'provider: '
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## Never post private data here
+        This issue tracker is public. **Do not paste or attach** email content (subjects, bodies, attachments), email addresses, hostnames of private infrastructure, credentials, tokens, passwords, OAuth client secrets, setup, pairing or recovery codes, or unredacted logs and screenshots. Replace anything real with placeholders such as `user@example.com`. If you are unsure whether something is safe to share, leave it out.
+
+        **Security vulnerabilities** go to the [private advisory form](https://github.com/bradwasf/offtray/security/advisories/new), not here.
+  - type: input
+    id: provider
+    attributes:
+      label: Provider or server software
+      description: For example a mail service or server software and its version. Do not post your own server's host name or address.
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is this about?
+      options:
+        - A provider that should be supported
+        - Something fails with a supported provider
+        - A capability or behaviour differs from the documented one
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Which protocol (IMAP, SMTP, API), which feature, what error category you see. Use the error category shown in the app, not the raw server response if it contains mail data.
+    validations:
+      required: true
+  - type: textarea
+    id: capabilities
+    attributes:
+      label: Server capabilities (optional)
+      description: The CAPABILITY line of an IMAP server is safe to share once private host names are removed.
+      render: text
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Checklist
+      options:
+        - label: I removed all email content, addresses, credentials, tokens, codes and private hostnames from this report.
+          required: true
