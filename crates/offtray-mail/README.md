@@ -157,7 +157,7 @@ and grapheme clusters, HTML escaping).
 | Elements created per HTML parse                                   | `2 x max_elements` (sanitizer), 200,000 (text extraction), 1,000,000 (canonical re-parse) | rest of the input ignored, `truncated`                                                                                                                   |
 | Inline image / all inline images                                  | 2 MiB / 6 MiB                                                                             | image source dropped                                                                                                                                     |
 | Attribute escape cost per document (`ammonia` stage)              | 64 MiB, cost of a value = (`&` + U+0080-U+00BF characters) x value bytes                  | the attribute is dropped before `ammonia` sees it, `truncated`                                                                                           |
-| Reserved code points U+100026 and U+100080-U+1000BF (65)          | never kept (internal escape placeholders)                                                 | replaced by U+FFFD                                                                                                                                       |
+| Reserved code points U+100026 and U+100080-U+1000BF (65)          | never kept in sanitized HTML (internal escape placeholders)                               | replaced by U+FFFD, however written (literal, character reference, MIME-decoded)                                                                         |
 | Inline style                                                      | 4,096 characters, 64 declarations, 16 tokens per value                                    | attribute or declaration dropped                                                                                                                         |
 | Link / remote image URL                                           | 4,096 bytes                                                                               | dropped / blocked                                                                                                                                        |
 | Search query                                                      | 512 characters, 32 terms, 128 per term                                                    | ignored with a warning                                                                                                                                   |
@@ -285,9 +285,17 @@ How it is fixed (`src/html.rs`, `src/sanitize/pipeline.rs`):
   behind `cfg(ammonia_unstable)`), so its input contains nothing it escapes
   slowly: in text nodes, `&` and U+0080-U+00BF are written as placeholders
   (U+100000 + the code point, plane-16 private use) that are restored to
-  `&amp;`, `&nbsp;` or the character after ammonia; the input's own
-  characters in that range are replaced by U+FFFD first, so a placeholder
-  cannot be forged. Attribute values are serialized by ammonia as is; their
+  `&amp;`, `&nbsp;` or the character after ammonia. A sender cannot drive
+  this: the reserved code points become U+FFFD in every text node and
+  attribute value of the parsed tree (`neutralize_tree`, right after the
+  stage-1 parse, before any validator or serializer reads it), so they are
+  caught however they were written: literally, as decimal or hex character
+  references (`&#x100026;`; no named reference maps there), or decoded from
+  quoted-printable, base64, a charset or an RFC 2047 header by
+  `parse_message`. The raw input is cleaned the same way, and the
+  placeholder serializer also writes U+FFFD for any reserved code point it
+  meets, so the only placeholders restored are the ones it wrote itself
+  (review note I-11; `tests/sanitize_standins.rs`). Attribute values are serialized by ammonia as is; their
   cost is bounded per document by the attribute escape budget above (the
   corpus uses a tiny fraction of it), which bounds that work to about 64 M
   byte comparisons.
@@ -524,6 +532,15 @@ Each requirement ammonia cannot express is handled around it:
 - `tests/sanitize_fuzz.rs`: 3,000 seeded mutations of the corpus and hostile
   messages (oracle, parse stability, idempotence, compose profile, 5 s bound
   per input) and generated 400 kB tag soup.
+- `tests/sanitize_standins.rs`: the 65 reserved code points as literals and
+  as decimal and hex references (with and without leading zeros), in text,
+  `pre`, table cells, `alt`, `title` (quoted and unquoted), `href` (query
+  and path), `face` and `style`, through the reader (both image modes),
+  compose and reply/forward quote paths, and decoded from quoted-printable,
+  base64 and RFC 2047: each output is identical to that of a literal U+FFFD
+  and contains no reserved code point, no stray `&amp;`/`&nbsp;` and no
+  U+0080-U+00BF. A proptest (256 cases) checks the same equivalence for
+  arbitrary tag soup mixing them with `&`, entities, U+00A0 and quotes.
 - `tests/perf.rs`: the timings above.
 - `src/sanitize/allowlist.rs` (unit test): the ammonia stage on its own
   (tags, `id`/`class`, comments, `rel`, relative and `data:` hrefs, remote
@@ -573,8 +590,8 @@ Each requirement ammonia cannot express is handled around it:
   inside a parse is bounded by the size limits, the attribute guard and the
   parser caps (measured above), not by the clock; every serialization is
   linear (own serializer, placeholders and the attribute escape budget
-  around ammonia's). A hard wall-clock stop
-  needs the caller to run parsing on a worker it can abandon.
+  around ammonia's). A hard wall-clock stop needs the caller to run parsing
+  on a worker it can abandon.
 - When the attribute guard cannot establish its bound (attribute floods
   hidden in a context the filter reads differently from some parser
   interpretation), the whole message HTML is shown as escaped text. No
@@ -584,6 +601,11 @@ Each requirement ammonia cannot express is handled around it:
   only white space then yields an empty body.
 - Attribute values over the per-document escape budget (64 MiB of
   (`&` + U+0080-U+00BF count) x length) are dropped; no fixture comes close.
+- The 65 reserved code points (U+100026, U+100080-U+1000BF, plane-16
+  private use) are shown as U+FFFD in sanitized HTML, whether written
+  literally, as character references or MIME-encoded. Plain-text outputs
+  (snippets, `QuotedContent::text`, the text part) keep them as they are:
+  no stand-in mechanism runs there.
 - `format=flowed` text is not unwrapped (`mail-parser` does not implement RFC
   3676 and this crate does not hand-roll it).
 - A `multipart/*` part without a boundary is reported as an opaque

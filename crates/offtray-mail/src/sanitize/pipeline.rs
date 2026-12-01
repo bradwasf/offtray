@@ -38,7 +38,7 @@ use crate::html::quote::{
 };
 use crate::html::{
     ParseCaps, attrs_of, children, has_attr, html_name, is_element, make_text,
-    neutralize_placeholders, parse_body_with, replace_attrs, restore_placeholders,
+    neutralize_placeholders, neutralize_tree, parse_body_with, replace_attrs, restore_placeholders,
     serialize_children, serialize_children_with_placeholders, set_attr, set_children, walk,
 };
 use crate::mime::{HtmlToTextOptions, html_to_text};
@@ -540,6 +540,9 @@ fn run_once(input: &str, policy: &Policy, ctx: &Context<'_, '_>) -> Run {
         },
     );
     counters.truncated |= report.limited();
+    // Placeholder code points that the parser decoded (character
+    // references) become U+FFFD too, before anything reads the tree.
+    neutralize_tree(&body);
     prepare(&body, policy, &ctx.limits, &mut counters);
     allowlist(&body, policy, ctx, &mut counters);
     let allowlisted = serialize_children(&body);

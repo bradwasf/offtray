@@ -536,6 +536,49 @@ pub(crate) fn neutralize_placeholders(input: &str) -> std::borrow::Cow<'_, str> 
     }
 }
 
+/// Replaces the placeholder code points with U+FFFD in every text node and
+/// attribute value of a parsed tree, wherever they came from (literal
+/// characters, numeric references such as `&#x100026;`, decoded headers or
+/// charsets). Runs on the tree before any placeholder serialization, so the
+/// only placeholders [`restore_placeholders`] sees are the serializer's own.
+/// Iterative and linear in the tree.
+pub(crate) fn neutralize_tree(root: &Handle) {
+    let mut stack = vec![Rc::clone(root)];
+    while let Some(node) = stack.pop() {
+        match &node.data {
+            NodeData::Text { contents } => {
+                let replaced = match neutralize_placeholders(&contents.borrow()) {
+                    Cow::Owned(clean) => Some(clean),
+                    Cow::Borrowed(_) => None,
+                };
+                if let Some(clean) = replaced {
+                    *contents.borrow_mut() = StrTendril::from(clean);
+                }
+            }
+            NodeData::Element {
+                attrs,
+                template_contents,
+                ..
+            } => {
+                for attr in attrs.borrow_mut().iter_mut() {
+                    let replaced = match neutralize_placeholders(&attr.value) {
+                        Cow::Owned(clean) => Some(clean),
+                        Cow::Borrowed(_) => None,
+                    };
+                    if let Some(clean) = replaced {
+                        attr.value = StrTendril::from(clean);
+                    }
+                }
+                if let Some(contents) = template_contents.borrow().as_ref() {
+                    stack.push(Rc::clone(contents));
+                }
+            }
+            _ => {}
+        }
+        stack.extend(node.children.borrow().iter().cloned());
+    }
+}
+
 /// Turns the placeholders back into what the serializer writes for them:
 /// `&amp;`, `&nbsp;`, or the character itself.
 pub(crate) fn restore_placeholders(serialized: &str) -> String {
@@ -565,6 +608,12 @@ fn push_escaped(out: &mut String, text: &str, attribute: bool, mode: TextMode) {
             }
             '\u{80}'..='\u{bf}' if mode == TextMode::Placeholders && !attribute => {
                 out.push(char::from_u32(PLACEHOLDER_BASE + u32::from(c)).unwrap_or('\u{fffd}'));
+            }
+            // Defence in depth: the tree was neutralized already
+            // (`neutralize_tree`), so a placeholder in the output can only be
+            // one written above.
+            c if mode == TextMode::Placeholders && placeholder_source(c).is_some() => {
+                out.push('\u{fffd}');
             }
             '&' => out.push_str("&amp;"),
             '\u{a0}' => out.push_str("&nbsp;"),
