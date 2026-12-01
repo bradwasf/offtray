@@ -37,6 +37,7 @@ impl ProtocolMessage for ServerToShell {
         "secret.get",
         "secret.set",
         "secret.delete",
+        "activity",
         "badge",
         "notify",
     ];

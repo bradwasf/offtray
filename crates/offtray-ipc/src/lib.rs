@@ -2,8 +2,7 @@
 //!
 //! The source of truth is `packages/contracts/src/desktop-ipc.ts`; this crate
 //! mirrors it exactly (same `type` tags, camelCase fields, same bounds, string
-//! lengths counted in UTF-16 code units like zod) and adds one field the
-//! contract does not have yet: `init.blobKey` (see the README).
+//! lengths counted in UTF-16 code units like zod).
 //!
 //! Transport: newline-delimited JSON over the server's stdin (shell ->
 //! server) and stdout (server -> shell). stderr carries logs only. Secrets

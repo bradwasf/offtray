@@ -205,6 +205,15 @@ fn decodes_server_messages() {
         ok_server(r#"{"type":"badge","count":0}"#),
         ServerToShell::Badge(Badge { count: 0 })
     );
+    for state in ActivityState::ALL {
+        assert_eq!(
+            ok_server(&format!(
+                "{{\"type\":\"activity\",\"state\":\"{}\"}}",
+                state.as_str()
+            )),
+            ServerToShell::Activity(Activity { state })
+        );
+    }
     assert!(matches!(
         ok_server(r#"{"type":"notify","title":"t","body":""}"#),
         ServerToShell::Notify(_)
@@ -233,6 +242,9 @@ fn server_messages_round_trip() {
         r#"{"type":"secret.get","id":7,"key":"gmail/a1"}"#,
         r#"{"type":"secret.set","id":8,"key":"k","value":"v"}"#,
         r#"{"type":"secret.delete","id":9,"key":"k"}"#,
+        r#"{"type":"activity","state":"idle"}"#,
+        r#"{"type":"activity","state":"syncing"}"#,
+        r#"{"type":"activity","state":"attention"}"#,
         r#"{"type":"badge","count":12}"#,
         r#"{"type":"notify","title":"t","body":"b"}"#,
     ];
@@ -334,6 +346,9 @@ fn invalid_fields() {
         r#"{"type":"secret.get","id":1,"key":"UPPER"}"#,
         r#"{"type":"secret.delete","id":1,"key":""}"#,
         r#"{"type":"secret.set","id":1,"key":"k","value":null}"#,
+        r#"{"type":"activity","state":"busy"}"#,
+        r#"{"type":"activity","state":null}"#,
+        r#"{"type":"activity"}"#,
         r#"{"type":"badge","count":-1}"#,
         r#"{"type":"badge","count":true}"#,
         r#"{"type":"notify","title":"t"}"#,
@@ -521,6 +536,16 @@ fn matches_typescript_contract_source() {
     assert!(ts.contains(r"SecretKey = z.string().regex(/^[a-z0-9][a-z0-9._/-]{0,127}$/)"));
     assert!(ts.contains(r"z.string().regex(/^[A-Za-z0-9+/_-]{43,88}={0,2}$/)"));
     assert!(ts.contains("bootstrapSecret: z.string().min(43).max(256)"));
+    assert!(ts.contains("blobKey: base64Key"));
+    let activity = format!(
+        "state: z.enum([{}])",
+        ActivityState::ALL
+            .iter()
+            .map(|s| format!("'{}'", s.as_str()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    assert!(ts.contains(&activity), "{activity}");
     assert!(ts.contains("value: z.string().max(65536)"));
     assert!(ts.contains("title: z.string().max(120), body: z.string().max(240)"));
     assert!(ts.contains("url: z.string().url().max(8192)"));

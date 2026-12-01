@@ -1,0 +1,356 @@
+//! Process-wide state shared by every request.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
+
+use offtray_contracts::api::{ListenInfo, ServerMode, ViewCounts};
+use offtray_contracts::events::ServerEvent;
+use offtray_contracts::provider::Clock;
+use offtray_contracts::{Instant, SessionId};
+use offtray_engine::MailEngine;
+use offtray_security::bootstrap::BootstrapSecret;
+use offtray_security::guards::{HostPolicy, InvalidPort, TrustedProxies};
+use offtray_security::host_config::ValidatedHostConfig;
+use offtray_security::rate_limit::{
+    AuthRateLimiter, DEFAULT_MAX_KEYS, InvalidRateLimit, RateLimit, TokenBucketLimiter,
+};
+use offtray_storage::Store;
+use tokio::sync::broadcast;
+use tokio_util::sync::CancellationToken;
+
+use crate::auth::Auth;
+
+/// Where the web UI comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WebRoot {
+    /// Built into the binary (or the placeholder page).
+    Embedded,
+    /// A directory on disk (development).
+    Dir(PathBuf),
+}
+
+/// The owner's host configuration and the guard built from it.
+#[derive(Debug, Clone)]
+pub struct HostState {
+    pub config: ValidatedHostConfig,
+    pub policy: HostPolicy,
+}
+
+/// Session-scoped limits for expensive routes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Expensive {
+    Search,
+    AccountTest,
+    AccountCreate,
+    OAuthStart,
+    Actions,
+    Upload,
+    PairingCode,
+}
+
+impl Expensive {
+    const ALL: [Self; 7] = [
+        Self::Search,
+        Self::AccountTest,
+        Self::AccountCreate,
+        Self::OAuthStart,
+        Self::Actions,
+        Self::Upload,
+        Self::PairingCode,
+    ];
+
+    const fn limit(self) -> RateLimit {
+        const fn ms(n: u64) -> Duration {
+            Duration::from_millis(n)
+        }
+        match self {
+            Self::Search => RateLimit::new(30, ms(500)),
+            Self::AccountTest | Self::AccountCreate | Self::OAuthStart => {
+                RateLimit::new(5, ms(10_000))
+            }
+            // Bulk actions cost more than one token (see dispatch).
+            Self::Actions => RateLimit::new(120, ms(250)),
+            Self::Upload => RateLimit::new(20, ms(2_000)),
+            Self::PairingCode => RateLimit::new(10, ms(30_000)),
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Search => "search",
+            Self::AccountTest => "account_test",
+            Self::AccountCreate => "account_create",
+            Self::OAuthStart => "oauth_start",
+            Self::Actions => "actions",
+            Self::Upload => "upload",
+            Self::PairingCode => "pairing_code",
+        }
+    }
+}
+
+/// Every rate limiter of the server (in memory, per process).
+#[derive(Debug)]
+pub struct Limits {
+    /// The public authentication routes (per client and global presets).
+    pub auth: AuthRateLimiter,
+    /// Other public routes (`/meta`, `/healthz`, the OAuth callback): per client.
+    pub public_client: TokenBucketLimiter,
+    /// Other public routes: global.
+    pub public_global: TokenBucketLimiter,
+    /// Expensive session routes, keyed by session.
+    pub expensive: BTreeMap<Expensive, TokenBucketLimiter>,
+}
+
+impl Limits {
+    /// The production limits.
+    pub fn new(clock: &Arc<dyn Clock>) -> Result<Self, InvalidRateLimit> {
+        Self::with_auth(AuthRateLimiter::with_defaults(clock)?, clock)
+    }
+
+    /// The production limits for everything but the public authentication
+    /// routes (tests use generous ones there).
+    pub fn with_auth(
+        auth: AuthRateLimiter,
+        clock: &Arc<dyn Clock>,
+    ) -> Result<Self, InvalidRateLimit> {
+        let mut expensive = BTreeMap::new();
+        for e in Expensive::ALL {
+            expensive.insert(
+                e,
+                TokenBucketLimiter::new(e.limit(), 1_000, Arc::clone(clock))?,
+            );
+        }
+        Ok(Self {
+            auth,
+            public_client: TokenBucketLimiter::new(
+                RateLimit::new(120, Duration::from_millis(100)),
+                DEFAULT_MAX_KEYS,
+                Arc::clone(clock),
+            )?,
+            public_global: TokenBucketLimiter::new(
+                RateLimit::new(1_000, Duration::from_millis(10)),
+                1,
+                Arc::clone(clock),
+            )?,
+            expensive,
+        })
+    }
+}
+
+/// Cached `GET /conversations/counts` (about 20 ms at 100 000 messages),
+/// invalidated by every engine event.
+#[derive(Debug, Default)]
+pub struct ViewCountCache {
+    inner: Mutex<(u64, Option<ViewCounts>)>,
+}
+
+impl ViewCountCache {
+    pub fn get(&self) -> (u64, Option<ViewCounts>) {
+        let g = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (g.0, g.1.clone())
+    }
+
+    /// Stores `counts` computed at `generation` unless invalidated since.
+    pub fn put(&self, generation: u64, counts: ViewCounts) {
+        let mut g = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if g.0 == generation {
+            g.1 = Some(counts);
+        }
+    }
+
+    pub fn invalidate(&self) {
+        let mut g = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        g.0 = g.0.wrapping_add(1);
+        g.1 = None;
+    }
+}
+
+/// Open event streams per session (bounded).
+#[derive(Debug, Default)]
+pub struct StreamRegistry {
+    inner: Mutex<(usize, HashMap<SessionId, usize>)>,
+}
+
+/// Most event streams one session may hold open.
+pub const MAX_STREAMS_PER_SESSION: usize = 4;
+/// Most event streams in total.
+pub const MAX_STREAMS: usize = 64;
+
+/// Releases a stream slot on drop.
+#[derive(Debug)]
+pub struct StreamSlot {
+    registry: Arc<AppState>,
+    session: SessionId,
+}
+
+impl Drop for StreamSlot {
+    fn drop(&mut self) {
+        let mut g = self
+            .registry
+            .streams
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        g.0 = g.0.saturating_sub(1);
+        if let Some(n) = g.1.get_mut(&self.session) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                g.1.remove(&self.session);
+            }
+        }
+    }
+}
+
+/// Inputs of [`AppState::new`].
+#[derive(Debug)]
+pub struct StateParts {
+    pub mode: ServerMode,
+    pub demo: bool,
+    pub store: Store,
+    pub engine: Arc<dyn MailEngine>,
+    pub clock: Arc<dyn Clock>,
+    /// 16 opaque bytes (WebAuthn user handle), derived from the server secret.
+    pub user_handle: [u8; 16],
+    pub bootstrap: Option<BootstrapSecret>,
+    pub port: u16,
+    pub listen: ListenInfo,
+    pub host_config: ValidatedHostConfig,
+    pub web_root: WebRoot,
+    pub shutdown: CancellationToken,
+    /// Rate limiters; `None` for the defaults.
+    pub limits: Option<Limits>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum StateError {
+    #[error(transparent)]
+    Session(#[from] offtray_security::sessions::SessionError),
+    #[error(transparent)]
+    RateLimit(#[from] InvalidRateLimit),
+    #[error(transparent)]
+    Port(#[from] InvalidPort),
+}
+
+/// Everything a request handler can reach.
+#[derive(Debug)]
+pub struct AppState {
+    pub mode: ServerMode,
+    pub demo: bool,
+    pub started_at: Instant,
+    pub store: Store,
+    pub engine: Arc<dyn MailEngine>,
+    pub auth: Auth,
+    pub bootstrap: Option<BootstrapSecret>,
+    host: RwLock<HostState>,
+    pub port: u16,
+    pub listen: ListenInfo,
+    pub limits: Limits,
+    pub counts: ViewCountCache,
+    /// Events the server itself emits (preferences changed, ...), merged
+    /// into every event stream with the engine's.
+    pub server_events: broadcast::Sender<ServerEvent>,
+    /// Sessions that ended (logout, revocation): their streams close.
+    pub ended: broadcast::Sender<SessionId>,
+    streams: StreamRegistry,
+    pub shutdown: CancellationToken,
+    pub web_root: WebRoot,
+    /// Reverse proxies whose forwarded headers may be used (for rate-limit
+    /// keys and logs only; never authentication). Always empty in this
+    /// version: forwarded and proxy identity headers are ignored.
+    pub trusted_proxies: TrustedProxies,
+}
+
+impl AppState {
+    pub fn new(parts: StateParts) -> Result<Arc<Self>, StateError> {
+        let policy = HostPolicy::new(parts.port, &parts.host_config)?;
+        let auth = Auth::new(
+            parts.store.clone(),
+            Arc::clone(&parts.clock),
+            parts.user_handle,
+        )?;
+        let limits = match parts.limits {
+            Some(l) => l,
+            None => Limits::new(&parts.clock)?,
+        };
+        let (server_events, _) = broadcast::channel(64);
+        let (ended, _) = broadcast::channel(64);
+        Ok(Arc::new(Self {
+            mode: parts.mode,
+            demo: parts.demo,
+            started_at: parts.clock.now(),
+            store: parts.store,
+            engine: parts.engine,
+            auth,
+            bootstrap: parts.bootstrap,
+            host: RwLock::new(HostState {
+                config: parts.host_config,
+                policy,
+            }),
+            port: parts.port,
+            listen: parts.listen,
+            limits,
+            counts: ViewCountCache::default(),
+            server_events,
+            ended,
+            streams: StreamRegistry::default(),
+            shutdown: parts.shutdown,
+            web_root: parts.web_root,
+            trusted_proxies: TrustedProxies::none(),
+        }))
+    }
+
+    /// A snapshot of the host configuration and guard.
+    pub fn host(&self) -> HostState {
+        self.host
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Replaces the host configuration (after it was stored).
+    pub fn set_host_config(&self, config: ValidatedHostConfig) -> Result<(), InvalidPort> {
+        let policy = HostPolicy::new(self.port, &config)?;
+        let mut g = self
+            .host
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *g = HostState { config, policy };
+        Ok(())
+    }
+
+    /// Reserves an event-stream slot for `session`, or `None` at the cap.
+    pub fn open_stream(self: &Arc<Self>, session: &SessionId) -> Option<StreamSlot> {
+        let mut g = self
+            .streams
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let per = g.1.get(session).copied().unwrap_or(0);
+        if g.0 >= MAX_STREAMS || per >= MAX_STREAMS_PER_SESSION {
+            return None;
+        }
+        g.0 += 1;
+        g.1.insert(session.clone(), per + 1);
+        drop(g);
+        Some(StreamSlot {
+            registry: Arc::clone(self),
+            session: session.clone(),
+        })
+    }
+
+    /// Tells open event streams of `session` that it ended.
+    pub fn session_ended(&self, session: &SessionId) {
+        let _ = self.ended.send(session.clone());
+    }
+}

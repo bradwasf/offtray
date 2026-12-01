@@ -62,22 +62,26 @@ writer.close().await?;                            // the peer sees EOF
 ```
 
 Types: `ShellToServer` (`Init`, `SecretResult`, `Shutdown`), `ServerToShell`
-(`Ready`, `Fatal`, `SecretGet/Set/Delete`, `Badge`, `Notify`), `WebToShell`
+(`Ready`, `Fatal`, `SecretGet/Set/Delete`, `Activity`, `Badge`, `Notify`), `WebToShell`
 (`OpenExternal`, `UiReady`, `ShowHostSettings`, `RemoteImages`),
-`ShellCommand`, `FatalCode`, and validated newtypes (`SecretKey`,
+`ShellCommand`, `FatalCode`, `ActivityState` (`idle` / `syncing` /
+`attention`), and validated newtypes (`SecretKey`,
 `Base64Key`, `BootstrapSecret`, `SecretValue`, `NotifyTitle`, `NotifyBody`,
 `ExternalUrl`, `UrlString`, `NonEmptyString`, `RequestId`,
 `RedactedString`). Secret-bearing types print `<redacted>` in `Debug`, have no
 `Display` and are zeroized on drop.
 
-## Protocol addition: `init.blobKey`
+## `init` fields worth knowing
 
-`Init` has a required `blobKey` (base64, 32 bytes, independent of
-`databaseKey`) for the AES-256-GCM blob store. The TypeScript schema does not
-have it yet (zod strips it, so TS consumers keep working); the contract owner
-needs to add `blobKey: base64Key` to `ShellToServer.init`. `webRoot` is kept
-because the contract requires it, although the Rust server embeds its UI; the
-desktop app sends `"embedded"`.
+`blobKey` (base64, 32 bytes, independent of `databaseKey`) keys the
+AES-256-GCM blob store. `webRoot` is `"embedded"` for the UI built into the
+server, or a directory (development only).
+
+## `activity`
+
+`{"type":"activity","state":"idle"|"syncing"|"attention"}`: coarse state for
+the menu-bar item, sent by the server when it changes. It never carries
+account or mail detail.
 
 ## The stub server (`examples/stub-server.rs`)
 

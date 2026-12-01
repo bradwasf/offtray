@@ -411,13 +411,13 @@ pub struct Init {
     pub protocol: u32,
     /// Absolute path of the per-install data directory.
     pub data_dir: NonEmptyString,
-    /// Directory holding the web UI to serve. The Rust server embeds its UI;
-    /// the field stays because the contract requires it (see README).
+    /// `embedded` to serve the UI built into the server, or a directory path
+    /// (development only).
     pub web_root: NonEmptyString,
     /// 256-bit database key from the Keychain, base64.
     pub database_key: Base64Key,
-    /// 256-bit blob-store key from the Keychain, base64. **Protocol
-    /// addition**: not yet in `desktop-ipc.ts` (zod strips it there).
+    /// Independent 256-bit key for the attachment and raw-message store
+    /// (AES-256-GCM blob store), base64.
     pub blob_key: Base64Key,
     /// Per-launch secret the shell later exchanges for its session cookie.
     pub bootstrap_secret: BootstrapSecret,
@@ -534,6 +534,37 @@ pub struct Badge {
     pub count: u64,
 }
 
+/// `activity.state`: coarse activity for the menu-bar item. Never carries
+/// account or mail detail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityState {
+    /// Nothing in progress and nothing needs the owner.
+    Idle,
+    /// At least one account is synchronizing.
+    Syncing,
+    /// At least one account needs the owner (authorization or a persistent error).
+    Attention,
+}
+
+impl ActivityState {
+    pub const ALL: [Self; 3] = [Self::Idle, Self::Syncing, Self::Attention];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Syncing => "syncing",
+            Self::Attention => "attention",
+        }
+    }
+}
+
+/// Coarse activity for the menu-bar item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Activity {
+    pub state: ActivityState,
+}
+
 /// A native notification request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Notify {
@@ -555,6 +586,8 @@ pub enum ServerToShell {
     SecretSet(SecretSet),
     #[serde(rename = "secret.delete")]
     SecretDelete(SecretDelete),
+    #[serde(rename = "activity")]
+    Activity(Activity),
     #[serde(rename = "badge")]
     Badge(Badge),
     #[serde(rename = "notify")]

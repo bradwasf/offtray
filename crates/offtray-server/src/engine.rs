@@ -1,0 +1,220 @@
+//! Composing the mail engine.
+//!
+//! With the `engine` feature the server calls the agreed constructor
+//! `offtray_engine::build_engine(EngineDeps { store, secrets, providers,
+//! clock, options })`. Without it (the engine crate does not export it yet)
+//! [`UnavailableEngine`] stands in: reads that the server serves from
+//! storage work, account lists are empty, and every operation that needs a
+//! provider answers `unavailable`.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use offtray_contracts::api::{
+    AccountTestResult, ActionRequest, ActionResult, CreateAccountRequest, CreateDraftRequest,
+    ImapSmtpSettings, OAuthAuthorization, OAuthCallbackQuery, ProviderCatalog, RawHeaders,
+    RecipientSuggestQuery, SearchPage, SearchQuery, SendDraftRequest, StartOAuthRequest,
+    UpdateAccountRequest, UpdateDraftRequest,
+};
+use offtray_contracts::domain::{Account, Draft, EmailAddress, MessageBody, OutboxItem};
+use offtray_contracts::events::ServerEvent;
+use offtray_contracts::provider::{Clock, ProviderFactory};
+use offtray_contracts::{
+    AccountId, ApiErrorCode, AttachmentId, DraftId, MessageId, OperationId, OutboxId,
+};
+use offtray_engine::{
+    AttachmentContent, DraftAttachmentUpload, EngineError, EngineStatus, MailEngine,
+};
+use offtray_security::secret_store::SecretStore;
+use offtray_storage::Store;
+use tokio::sync::broadcast;
+
+/// The provider factories this build composes: the mock provider (demo
+/// mode) and, with the `imap` feature, generic IMAP + SMTP.
+pub fn provider_factories() -> Vec<Arc<dyn ProviderFactory>> {
+    let mock: Arc<dyn ProviderFactory> = Arc::new(offtray_provider_mock::MockProviderFactory::new(
+        offtray_provider_mock::MockFactoryOptions::default(),
+    ));
+    #[cfg(feature = "imap")]
+    let imap: Option<Arc<dyn ProviderFactory>> = Some(Arc::new(
+        offtray_provider_imap::ImapSmtpProviderFactory::new(),
+    ));
+    #[cfg(not(feature = "imap"))]
+    let imap: Option<Arc<dyn ProviderFactory>> = None;
+    std::iter::once(mock).chain(imap).collect()
+}
+
+/// Builds the engine for this process.
+pub fn compose(
+    store: Store,
+    secrets: Arc<dyn SecretStore>,
+    clock: Arc<dyn Clock>,
+) -> Arc<dyn MailEngine> {
+    let providers = provider_factories();
+    #[cfg(feature = "engine")]
+    {
+        offtray_engine::build_engine(offtray_engine::EngineDeps {
+            store,
+            secrets,
+            providers,
+            clock,
+            options: offtray_engine::EngineOptions::default(),
+        })
+    }
+    #[cfg(not(feature = "engine"))]
+    {
+        let _ = (store, secrets, clock);
+        Arc::new(UnavailableEngine::new(&providers))
+    }
+}
+
+/// Stand-in used until the real engine is composed (see module docs).
+#[derive(Debug)]
+pub struct UnavailableEngine {
+    events: broadcast::Sender<ServerEvent>,
+    catalog: ProviderCatalog,
+}
+
+impl UnavailableEngine {
+    pub fn new(providers: &[Arc<dyn ProviderFactory>]) -> Self {
+        let (events, _) = broadcast::channel(16);
+        Self {
+            events,
+            catalog: ProviderCatalog {
+                presets: providers.iter().flat_map(|p| p.presets()).collect(),
+            },
+        }
+    }
+}
+
+fn unavailable() -> EngineError {
+    EngineError::new(
+        ApiErrorCode::Unavailable,
+        "The mail engine is not part of this build of the server.",
+    )
+}
+
+#[async_trait]
+impl MailEngine for UnavailableEngine {
+    async fn start(&self) -> Result<(), EngineError> {
+        Ok(())
+    }
+    async fn stop(&self) {}
+    fn subscribe(&self) -> broadcast::Receiver<ServerEvent> {
+        self.events.subscribe()
+    }
+    fn provider_catalog(&self) -> ProviderCatalog {
+        self.catalog.clone()
+    }
+    async fn list_accounts(&self) -> Result<Vec<Account>, EngineError> {
+        Ok(Vec::new())
+    }
+    async fn create_account(&self, _: CreateAccountRequest) -> Result<Account, EngineError> {
+        Err(unavailable())
+    }
+    async fn update_account(
+        &self,
+        _: &AccountId,
+        _: UpdateAccountRequest,
+    ) -> Result<Account, EngineError> {
+        Err(unavailable())
+    }
+    async fn remove_account(&self, _: &AccountId) -> Result<(), EngineError> {
+        Err(unavailable())
+    }
+    async fn request_sync(&self, _: &AccountId) -> Result<(), EngineError> {
+        Err(unavailable())
+    }
+    async fn test_imap_smtp(&self, _: ImapSmtpSettings) -> Result<AccountTestResult, EngineError> {
+        Err(unavailable())
+    }
+    async fn start_oauth(
+        &self,
+        _: StartOAuthRequest,
+        _: String,
+    ) -> Result<OAuthAuthorization, EngineError> {
+        Err(unavailable())
+    }
+    async fn oauth_authorization(&self, _: &str) -> Result<OAuthAuthorization, EngineError> {
+        Err(EngineError::new(
+            ApiErrorCode::NotFound,
+            "No such authorization.",
+        ))
+    }
+    async fn complete_oauth(&self, _: OAuthCallbackQuery) -> bool {
+        false
+    }
+    async fn message_body(&self, _: &MessageId, _: bool) -> Result<MessageBody, EngineError> {
+        Err(unavailable())
+    }
+    async fn raw_headers(&self, _: &MessageId) -> Result<RawHeaders, EngineError> {
+        Err(unavailable())
+    }
+    async fn open_attachment(
+        &self,
+        _: &MessageId,
+        _: &AttachmentId,
+    ) -> Result<AttachmentContent, EngineError> {
+        Err(unavailable())
+    }
+    async fn search(&self, _: SearchQuery) -> Result<SearchPage, EngineError> {
+        Err(unavailable())
+    }
+    async fn suggest_recipients(
+        &self,
+        _: RecipientSuggestQuery,
+    ) -> Result<Vec<EmailAddress>, EngineError> {
+        Ok(Vec::new())
+    }
+    async fn unread_inbox_count(&self) -> Result<u64, EngineError> {
+        Ok(0)
+    }
+    async fn status(&self) -> Result<EngineStatus, EngineError> {
+        Ok(EngineStatus {
+            accounts: Vec::new(),
+            outbox_pending: 0,
+        })
+    }
+    async fn perform_action(&self, _: ActionRequest) -> Result<ActionResult, EngineError> {
+        Err(unavailable())
+    }
+    async fn undo_action(&self, _: &OperationId) -> Result<ActionResult, EngineError> {
+        Err(unavailable())
+    }
+    async fn create_draft(&self, _: CreateDraftRequest) -> Result<Draft, EngineError> {
+        Err(unavailable())
+    }
+    async fn update_draft(&self, _: &DraftId, _: UpdateDraftRequest) -> Result<Draft, EngineError> {
+        Err(unavailable())
+    }
+    async fn delete_draft(&self, _: &DraftId) -> Result<(), EngineError> {
+        Err(unavailable())
+    }
+    async fn add_draft_attachment(
+        &self,
+        _: &DraftId,
+        _: DraftAttachmentUpload,
+    ) -> Result<Draft, EngineError> {
+        Err(unavailable())
+    }
+    async fn remove_draft_attachment(
+        &self,
+        _: &DraftId,
+        _: &AttachmentId,
+    ) -> Result<Draft, EngineError> {
+        Err(unavailable())
+    }
+    async fn send_draft(
+        &self,
+        _: &DraftId,
+        _: SendDraftRequest,
+    ) -> Result<OutboxItem, EngineError> {
+        Err(unavailable())
+    }
+    async fn list_outbox(&self) -> Result<Vec<OutboxItem>, EngineError> {
+        Ok(Vec::new())
+    }
+    async fn cancel_outbox_item(&self, _: &OutboxId) -> Result<OutboxItem, EngineError> {
+        Err(unavailable())
+    }
+}

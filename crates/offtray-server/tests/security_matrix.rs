@@ -1,0 +1,666 @@
+//! Table-driven security matrix over every route of `ROUTES`, against a
+//! real server on a loopback socket with real storage and security crates
+//! and an engine double.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::too_many_lines
+)]
+
+mod common;
+
+use std::time::Duration;
+
+use common::http::{Req, send_raw};
+use common::routes::{sample, sample_params, with_param};
+use common::{Client, Options, Seed, TestServer};
+use offtray_contracts::routes::{Method, ROUTES, Route, RouteAuth, RouteName};
+use offtray_server::http::dispatch::body_kind;
+use offtray_server::http::request::{BodyKind, NO_BODY_LIMIT};
+
+/// The sample request of `route` as `client` would send it.
+fn build(client: &Client, route: &Route, seed: &Seed) -> Req {
+    let s = sample(route, seed);
+    let mut req = client.req(s.method, &s.path);
+    if s.method == "GET" {
+        req = req.header("Sec-Fetch-Site", "same-origin");
+    }
+    if let Some(b) = &s.body {
+        req = req.json(b);
+    }
+    if let Some(raw) = s.raw {
+        req = req
+            .header("Content-Type", "application/octet-stream")
+            .header("X-Filename", "notes.txt")
+            .body(raw);
+    }
+    req
+}
+
+fn session_routes() -> impl Iterator<Item = &'static Route> {
+    ROUTES.iter().filter(|r| r.auth == RouteAuth::Session)
+}
+
+async fn expect(client: &Client, req: &Req, status: u16, code: &str, what: &str) {
+    let r = client.send(req).await;
+    assert_eq!(
+        r.status,
+        status,
+        "{what}: {} {} -> {}",
+        req.method,
+        req.target,
+        r.text()
+    );
+    if !code.is_empty() {
+        assert_eq!(r.code(), code, "{what}: {} {}", req.method, req.target);
+        assert!(
+            r.json()["error"]["requestId"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty())
+        );
+    }
+}
+
+#[tokio::test]
+async fn anonymous_requests_to_session_routes_are_401() {
+    let server = TestServer::start().await;
+    let anon = server.client();
+    for route in session_routes() {
+        let req = build(&anon, route, &server.seed);
+        expect(&anon, &req, 401, "unauthenticated", "anonymous").await;
+    }
+    // A cookie that is not a session (garbage, wrong name, tossed twice).
+    let mut forged = server.client();
+    for cookie in [
+        "offtray_session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "offtray_session=not a token",
+        "__Host-offtray_session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    ] {
+        forged.cookie = Some(cookie.to_owned());
+        let req = build(&forged, RouteName::GetSession.route(), &server.seed);
+        expect(&forged, &req, 401, "unauthenticated", cookie).await;
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn expired_idle_and_revoked_sessions_are_401() {
+    // Absolute expiry (30 days): stay active every 6 days until day 30.
+    let server = TestServer::start().await;
+    let c = server.signed_in().await;
+    for _ in 0..4 {
+        server.advance(Duration::from_hours(6 * 24));
+        let r = c.get("/api/v1/auth/session").await;
+        assert_eq!(r.status, 200, "still valid while active");
+    }
+    // Day 30 plus a second: past the absolute expiry, not idle.
+    server.advance(Duration::from_hours(6 * 24) + Duration::from_secs(1));
+    for route in session_routes() {
+        let req = build(&c, route, &server.seed);
+        expect(&c, &req, 401, "unauthenticated", "expired").await;
+    }
+    server.stop().await;
+
+    // Idle timeout (7 days without a request).
+    let server = TestServer::start().await;
+    let c = server.signed_in().await;
+    server.advance(Duration::from_hours(7 * 24) + Duration::from_secs(1));
+    for route in session_routes() {
+        let req = build(&c, route, &server.seed);
+        expect(&c, &req, 401, "unauthenticated", "idle").await;
+    }
+    server.stop().await;
+
+    // Revoked (signed out from another device).
+    let server = TestServer::start().await;
+    let victim = server.signed_in().await;
+    let other = server.signed_in().await;
+    let r = other
+        .send(&other.req(
+            "DELETE",
+            &format!(
+                "/api/v1/auth/devices/{}",
+                victim.session_id.as_deref().unwrap()
+            ),
+        ))
+        .await;
+    assert_eq!(r.status, 204, "{}", r.text());
+    for route in session_routes() {
+        let req = build(&victim, route, &server.seed);
+        expect(&victim, &req, 401, "unauthenticated", "revoked").await;
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn missing_or_wrong_csrf_is_403_on_every_non_get_session_route() {
+    let server = TestServer::start().await;
+    let c = server.signed_in().await;
+    let other = server.signed_in().await;
+    for route in session_routes().filter(|r| r.requires_csrf()) {
+        let base = build(&c, route, &server.seed);
+        expect(
+            &c,
+            &base.clone().without("X-CSRF-Token"),
+            403,
+            "csrf_failed",
+            "missing csrf",
+        )
+        .await;
+        expect(
+            &c,
+            &base.clone().set("X-CSRF-Token", "AAAA"),
+            403,
+            "csrf_failed",
+            "wrong csrf",
+        )
+        .await;
+        expect(
+            &c,
+            &base
+                .clone()
+                .set("X-CSRF-Token", other.csrf.as_deref().unwrap()),
+            403,
+            "csrf_failed",
+            "another session's csrf",
+        )
+        .await;
+        expect(
+            &c,
+            &base
+                .clone()
+                .without("X-CSRF-Token")
+                .header("X-CSRF-Token", c.csrf.as_deref().unwrap())
+                .header("X-CSRF-Token", c.csrf.as_deref().unwrap()),
+            403,
+            "csrf_failed",
+            "repeated csrf header",
+        )
+        .await;
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn wrong_missing_or_null_origin_is_403_on_every_non_get_route() {
+    let server = TestServer::with(Options {
+        mode: offtray_contracts::api::ServerMode::DesktopHost,
+        ..Options::default()
+    })
+    .await;
+    let c = server.signed_in().await;
+    let port = server.port;
+    let bad_origins = [
+        "null".to_owned(),
+        "http://evil.example".to_owned(),
+        format!("http://127.0.0.1:{}", port + 1),
+        format!("https://127.0.0.1:{port}"),
+        format!("http://127.0.0.1:{port}/"),
+        format!("http://localhost.:{port}"),
+        format!("http://127.0.0.1.:{port}"),
+        "https://mail.example.test".to_owned(),
+    ];
+    for route in ROUTES.iter().filter(|r| r.method != Method::Get) {
+        let base = build(&c, route, &server.seed);
+        expect(
+            &c,
+            &base.clone().without("Origin"),
+            403,
+            "origin_rejected",
+            "missing origin",
+        )
+        .await;
+        for o in &bad_origins {
+            expect(
+                &c,
+                &base.clone().set("Origin", o),
+                403,
+                "origin_rejected",
+                o,
+            )
+            .await;
+        }
+        expect(
+            &c,
+            &base.clone().header("Origin", &c.origin),
+            403,
+            "origin_rejected",
+            "repeated origin",
+        )
+        .await;
+        expect(
+            &c,
+            &base.clone().header("Sec-Fetch-Site", "cross-site"),
+            403,
+            "origin_rejected",
+            "cross-site fetch",
+        )
+        .await;
+        expect(
+            &c,
+            &base.clone().header("Sec-Fetch-Site", "same-site"),
+            403,
+            "origin_rejected",
+            "same-site fetch",
+        )
+        .await;
+    }
+    // The event stream: Origin if sent must match, and one of Origin or
+    // Sec-Fetch-Site: same-origin is required.
+    let events = RouteName::Events.route();
+    let base = build(&c, events, &server.seed).without("Sec-Fetch-Site");
+    expect(&c, &base, 403, "origin_rejected", "events without origin").await;
+    for o in &bad_origins {
+        expect(
+            &c,
+            &base.clone().header("Origin", o),
+            403,
+            "origin_rejected",
+            o,
+        )
+        .await;
+    }
+    for site in ["cross-site", "same-site", "none"] {
+        expect(
+            &c,
+            &base.clone().header("Sec-Fetch-Site", site),
+            403,
+            "origin_rejected",
+            site,
+        )
+        .await;
+    }
+    // Other GETs: a cross-site navigation or fetch is refused too.
+    for route in ROUTES.iter().filter(|r| {
+        r.method == Method::Get && r.auth != RouteAuth::OauthCallback && r.name != RouteName::Events
+    }) {
+        let base = build(&c, route, &server.seed).without("Sec-Fetch-Site");
+        expect(
+            &c,
+            &base.clone().header("Sec-Fetch-Site", "cross-site"),
+            403,
+            "origin_rejected",
+            "cross-site GET",
+        )
+        .await;
+        expect(
+            &c,
+            &base.clone().header("Origin", "http://evil.example"),
+            403,
+            "origin_rejected",
+            "foreign origin GET",
+        )
+        .await;
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn wrong_host_is_rejected_on_every_route() {
+    let server = TestServer::with(Options {
+        remote_origin: true,
+        ..Options::default()
+    })
+    .await;
+    let c = server.signed_in().await;
+    let port = server.port;
+    let bad_hosts = [
+        "evil.example".to_owned(),
+        format!("evil.example:{port}"),
+        format!("127.0.0.1:{}", port + 1),
+        "127.0.0.1".to_owned(),
+        format!("localhost.:{port}"),
+        format!("127.0.0.1.:{port}"),
+        format!("127.1:{port}"),
+        format!("2130706433:{port}"),
+        format!("0x7f.0.0.1:{port}"),
+        format!("[::1]:{port}"),
+        format!("user@127.0.0.1:{port}"),
+        "mail.example.test.".to_owned(),
+        "mail.example.test:8443".to_owned(),
+        "www.mail.example.test".to_owned(),
+        "attacker.mail-example.test".to_owned(),
+        String::new(),
+        format!("127.0.0.1:{port}, evil.example"),
+    ];
+    let mut paths: Vec<Req> = ROUTES.iter().map(|r| build(&c, r, &server.seed)).collect();
+    for p in [
+        "/healthz",
+        "/",
+        "/index.html",
+        "/assets/whatever.js",
+        "/settings",
+    ] {
+        paths.push(c.req("GET", p));
+    }
+    for base in &paths {
+        for h in &bad_hosts {
+            expect(&c, &base.clone().set("Host", h), 403, "forbidden", h).await;
+        }
+        expect(
+            &c,
+            &base.clone().without("Host"),
+            403,
+            "forbidden",
+            "no host",
+        )
+        .await;
+        expect(
+            &c,
+            &base.clone().header("Host", &c.host),
+            403,
+            "forbidden",
+            "two host headers",
+        )
+        .await;
+        // A forwarded host never stands in for the real one.
+        expect(
+            &c,
+            &base
+                .clone()
+                .set("Host", "evil.example")
+                .header("X-Forwarded-Host", &c.host)
+                .header("Forwarded", &format!("host={}", c.host)),
+            403,
+            "forbidden",
+            "forwarded host",
+        )
+        .await;
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn forwarded_and_proxy_identity_headers_change_nothing() {
+    let server = TestServer::with(Options {
+        remote_origin: true,
+        ..Options::default()
+    })
+    .await;
+    let anon = server.client();
+    let forged: &[(&str, &str)] = &[
+        ("X-Forwarded-For", "127.0.0.1"),
+        ("X-Forwarded-Host", "mail.example.test"),
+        ("X-Forwarded-Proto", "https"),
+        ("X-Forwarded-Port", "443"),
+        (
+            "Forwarded",
+            "for=127.0.0.1;proto=https;host=mail.example.test",
+        ),
+        ("X-Real-IP", "127.0.0.1"),
+        ("X-Forwarded-User", "owner"),
+        ("X-Forwarded-Email", "owner@example.com"),
+        ("X-Remote-User", "owner"),
+        ("Remote-User", "owner"),
+        ("X-Auth-Request-User", "owner"),
+        ("X-Authenticated-User", "owner"),
+        ("Tailscale-User-Login", "owner@example.com"),
+        ("Cf-Access-Authenticated-User-Email", "owner@example.com"),
+        ("X-Original-URL", "/api/v1/meta"),
+        ("X-Rewrite-URL", "/api/v1/meta"),
+        ("X-HTTP-Method-Override", "GET"),
+        (
+            "Authorization",
+            "Bearer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        ),
+    ];
+    for route in session_routes() {
+        let mut req = build(&anon, route, &server.seed);
+        for (k, v) in forged {
+            req = req.header(k, v);
+        }
+        expect(&anon, &req, 401, "unauthenticated", "forged identity").await;
+    }
+    // Forwarded HTTPS does not turn the loopback origin into the registered
+    // one: no passkeys and no `__Host-` cookie there.
+    let mut req = anon.req("GET", "/api/v1/meta");
+    for (k, v) in forged {
+        req = req.header(k, v);
+    }
+    let meta = anon.send(&req).await.json();
+    assert_eq!(meta["auth"]["passkeysAvailable"], false);
+    let code = server.setup_code().await;
+    let mut enroll = anon
+        .req("POST", "/api/v1/auth/enroll")
+        .json(&serde_json::json!({ "code": code, "deviceName": "Laptop" }));
+    for (k, v) in forged {
+        enroll = enroll.header(k, v);
+    }
+    let r = anon.send(&enroll).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let cookie = r.header("set-cookie").unwrap();
+    assert!(cookie.starts_with("offtray_session="), "{cookie}");
+    assert!(!cookie.contains("Secure"));
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn cors_is_never_enabled() {
+    let server = TestServer::start().await;
+    let c = server.signed_in().await;
+    for route in ROUTES {
+        let s = sample(route, &server.seed);
+        let preflight = Req::new("OPTIONS", &s.path)
+            .header("Host", &c.host)
+            .header("Origin", "http://evil.example")
+            .header("Access-Control-Request-Method", route.method.as_str())
+            .header(
+                "Access-Control-Request-Headers",
+                "x-csrf-token, content-type",
+            );
+        let r = c.send(&preflight).await;
+        assert!(r.status >= 400, "{} {}", s.path, r.status);
+        assert!(
+            r.headers
+                .iter()
+                .all(|(k, _)| !k.to_ascii_lowercase().starts_with("access-control-")),
+            "{}: {:?}",
+            s.path,
+            r.headers
+        );
+        let mut actual = build(&c, route, &server.seed).set("Origin", "http://evil.example");
+        actual = actual.without("Sec-Fetch-Site");
+        let r = c.send(&actual).await;
+        assert!(
+            r.headers
+                .iter()
+                .all(|(k, _)| !k.to_ascii_lowercase().starts_with("access-control-")),
+            "{}",
+            s.path
+        );
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn oversized_bodies_are_413() {
+    let server = TestServer::with(Options {
+        mode: offtray_contracts::api::ServerMode::DesktopHost,
+        ..Options::default()
+    })
+    .await;
+    let c = server.signed_in().await;
+    for route in ROUTES {
+        let limit = match body_kind(route.name) {
+            BodyKind::None => NO_BODY_LIMIT,
+            BodyKind::Json(n) | BodyKind::Raw(n) => n,
+        };
+        let declared = build(&c, route, &server.seed)
+            .body(Vec::new())
+            .set("Content-Length", &(limit + 1).to_string());
+        expect(&c, &declared, 413, "payload_too_large", "declared length").await;
+    }
+    // A chunked body without a length is cut off as soon as it exceeds.
+    let enroll = c
+        .req("POST", "/api/v1/auth/enroll")
+        .set("Content-Type", "application/json")
+        .header("Transfer-Encoding", "chunked");
+    let mut bytes = enroll.bytes();
+    let chunk = vec![b'a'; 1024];
+    for _ in 0..8 {
+        bytes.extend_from_slice(format!("{:x}\r\n", chunk.len()).as_bytes());
+        bytes.extend_from_slice(&chunk);
+        bytes.extend_from_slice(b"\r\n");
+    }
+    bytes.extend_from_slice(b"0\r\n\r\n");
+    let r = send_raw(server.addr, &bytes).await;
+    assert_eq!(r.status, 413, "{}", r.text());
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn json_routes_require_a_json_content_type() {
+    let server = TestServer::with(Options {
+        mode: offtray_contracts::api::ServerMode::DesktopHost,
+        ..Options::default()
+    })
+    .await;
+    let c = server.signed_in().await;
+    for route in ROUTES {
+        if !matches!(body_kind(route.name), BodyKind::Json(_)) {
+            continue;
+        }
+        let base = build(&c, route, &server.seed);
+        for ct in [
+            Some("text/plain"),
+            Some("application/x-www-form-urlencoded"),
+            Some("multipart/form-data; boundary=x"),
+            Some("application/jsonx"),
+            None,
+        ] {
+            let req = match ct {
+                Some(ct) => base.clone().set("Content-Type", ct),
+                None => base.clone().without("Content-Type"),
+            };
+            expect(
+                &c,
+                &req,
+                400,
+                "validation_failed",
+                ct.unwrap_or("no content type"),
+            )
+            .await;
+            // Refill the session's budget of the expensive routes.
+            server.advance(Duration::from_secs(10));
+        }
+        // And a JSON body that does not match is a 400 with no echo.
+        let canary = "CANARY-echo-7c1d";
+        let r = c
+            .send(
+                &base
+                    .clone()
+                    .body(format!("{{\"{canary}\": \"{canary}\"}}").into_bytes()),
+            )
+            .await;
+        assert_eq!(r.status, 400, "{}: {}", route.full_path(), r.text());
+        assert!(!r.text().contains(canary), "{}", r.text());
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn malformed_ids_are_400() {
+    let server = TestServer::start().await;
+    let c = server.signed_in().await;
+    for route in ROUTES.iter().filter(|r| r.path_params().next().is_some()) {
+        for (name, _) in sample_params(route, &server.seed) {
+            let bad = if name == "passkeyId" || name == "authorizationId" {
+                "x".repeat(200)
+            } else {
+                "not%20an%20id".to_owned()
+            };
+            let path = with_param(route, &server.seed, &name, &bad);
+            let mut req = build(&c, route, &server.seed);
+            req.target = path;
+            let r = c.send(&req).await;
+            assert_eq!(r.status, 400, "{} {}: {}", req.method, req.target, r.text());
+            assert_eq!(r.code(), "validation_failed");
+            assert_eq!(r.json()["error"]["details"][0]["path"], name.as_str());
+            assert!(!r.text().contains("not an id"));
+        }
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn ids_of_other_accounts_or_unknown_ids_are_404() {
+    let server = TestServer::start().await;
+    let c = server.signed_in().await;
+    let s = &server.seed;
+    let unknown = "01JK3V7Q9ZUNKNOWN0000000001";
+    let gets = [
+        format!(
+            "/api/v1/conversations?mailboxId={}&accountId={}",
+            s.inbox_b, s.account_a
+        ),
+        format!("/api/v1/messages/{}/attachments/{}", s.msg_a, s.att_b),
+        format!("/api/v1/messages/{}/attachments/{}", s.msg_b, s.att_pdf),
+        format!("/api/v1/mailboxes?accountId={unknown}"),
+        format!("/api/v1/drafts?accountId={unknown}"),
+        format!("/api/v1/search?q=x&accountId={unknown}"),
+        format!("/api/v1/recipients?q=x&accountId={unknown}"),
+        format!("/api/v1/conversations?view=inbox&accountId={unknown}"),
+        format!("/api/v1/conversations/{unknown}"),
+        format!("/api/v1/drafts/{unknown}"),
+        format!("/api/v1/messages/{unknown}/body"),
+        format!("/api/v1/messages/{unknown}/headers"),
+        "/api/v1/oauth/authorizations/gone".to_owned(),
+    ];
+    for path in &gets {
+        let r = c.get(path).await;
+        assert_eq!(r.status, 404, "{path}: {}", r.text());
+        assert_eq!(r.code(), "not_found");
+    }
+    let r = c
+        .post(
+            "/api/v1/drafts",
+            &serde_json::json!({ "accountId": unknown, "kind": "new" }),
+        )
+        .await;
+    assert_eq!(r.status, 404, "{}", r.text());
+    for path in [
+        format!("/api/v1/auth/devices/{unknown}"),
+        "/api/v1/auth/passkeys/unknown-passkey".to_owned(),
+        format!("/api/v1/accounts/{unknown}"),
+    ] {
+        let r = c.send(&c.req("DELETE", &path)).await;
+        assert_eq!(r.status, 404, "{path}: {}", r.text());
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn public_routes_are_rate_limited_per_client() {
+    let server = TestServer::with(Options {
+        real_limits: true,
+        mode: offtray_contracts::api::ServerMode::DesktopHost,
+        ..Options::default()
+    })
+    .await;
+    let anon = server.client();
+    for route in ROUTES.iter().filter(|r| {
+        matches!(
+            r.auth,
+            RouteAuth::Public | RouteAuth::Bootstrap | RouteAuth::OauthCallback
+        )
+    }) {
+        let req = build(&anon, route, &server.seed);
+        let mut limited = None;
+        for i in 0..200 {
+            let r = anon.send(&req).await;
+            if r.status == 429 {
+                limited = Some((i, r));
+                break;
+            }
+        }
+        let Some((_, r)) = limited else {
+            panic!("{} was never rate limited", route.full_path());
+        };
+        assert_eq!(r.code(), "rate_limited");
+        let secs = r.json()["error"]["retryAfterSeconds"].as_u64().unwrap();
+        assert!(secs >= 1);
+        assert_eq!(r.header("retry-after"), Some(secs.to_string().as_str()));
+    }
+    server.stop().await;
+}
