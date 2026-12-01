@@ -18,7 +18,7 @@ async-trait = "0.1.92"
 base64 = "0.22.1"
 bytes = "1.12.2"
 # Pure Rust inflate for the embedded demo packs (MIT/Zlib/Apache-2.0).
-miniz_oxide = "0.8.9"
+miniz_oxide = "0.9.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 tokio = { version = "1.54.1", default-features = false, features = ["sync", "time", "rt", "macros"] }
@@ -27,7 +27,7 @@ tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 
 [build-dependencies]
 base64 = "0.22.1"
-miniz_oxide = "0.8.9"
+miniz_oxide = "0.9.1"
 serde_json = "1.0.154"
 
 [dev-dependencies]
