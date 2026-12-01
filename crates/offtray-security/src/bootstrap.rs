@@ -5,8 +5,10 @@
 //! - Constant-time comparison of equal-length digests.
 //! - Single use: after one successful exchange every later attempt, including
 //!   a replay of the correct secret, returns [`BootstrapResult::Consumed`].
-//! - Locks permanently after `max_failures` wrong attempts (the desktop app
-//!   restarts the server with a new secret if that ever happens).
+//! - No lockout: wrong attempts are counted (for diagnostics) but never
+//!   disable the secret. 256 bits cannot be guessed online, and a lockout
+//!   let any local process deny the desktop app its sign-in (security review
+//!   F-06). The HTTP layer rate limits the exchange route.
 
 use std::fmt;
 use std::sync::Mutex;
@@ -14,8 +16,6 @@ use std::sync::Mutex;
 use aws_lc_rs::{constant_time, digest};
 use zeroize::Zeroize;
 
-/// Failed attempts allowed before the verifier locks, by default.
-pub const DEFAULT_MAX_FAILURES: u32 = 5;
 /// Shortest accepted secret: 43 characters (256 bits in base64url).
 pub const MIN_SECRET_CHARS: usize = 43;
 /// Candidates longer than this are treated as wrong without hashing them.
@@ -25,7 +25,6 @@ const MAX_CANDIDATE_BYTES: usize = 1024;
 pub enum BootstrapResult {
     Ok,
     Invalid,
-    Locked,
     Consumed,
 }
 
@@ -33,15 +32,12 @@ pub enum BootstrapResult {
 pub enum BootstrapState {
     Armed,
     Consumed,
-    Locked,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum BootstrapError {
     #[error("bootstrap secret must be at least 43 characters (256 bits)")]
     TooShort,
-    #[error("max_failures must be at least 1")]
-    InvalidMaxFailures,
 }
 
 struct Inner {
@@ -52,7 +48,6 @@ struct Inner {
 
 pub struct BootstrapSecret {
     inner: Mutex<Inner>,
-    max_failures: u32,
 }
 
 impl fmt::Debug for BootstrapSecret {
@@ -65,12 +60,9 @@ impl fmt::Debug for BootstrapSecret {
 }
 
 impl BootstrapSecret {
-    pub fn new(secret: &str, max_failures: u32) -> Result<Self, BootstrapError> {
+    pub fn new(secret: &str) -> Result<Self, BootstrapError> {
         if secret.len() < MIN_SECRET_CHARS {
             return Err(BootstrapError::TooShort);
-        }
-        if max_failures == 0 {
-            return Err(BootstrapError::InvalidMaxFailures);
         }
         Ok(Self {
             inner: Mutex::new(Inner {
@@ -78,7 +70,6 @@ impl BootstrapSecret {
                 failures: 0,
                 consumed: false,
             }),
-            max_failures,
         })
     }
 
@@ -91,10 +82,8 @@ impl BootstrapSecret {
 
     pub fn state(&self) -> BootstrapState {
         let inner = self.lock();
-        if inner.consumed {
+        if inner.consumed || inner.digest.is_none() {
             BootstrapState::Consumed
-        } else if inner.digest.is_none() {
-            BootstrapState::Locked
         } else {
             BootstrapState::Armed
         }
@@ -111,7 +100,7 @@ impl BootstrapSecret {
             return BootstrapResult::Consumed;
         }
         let Some(mut expected) = inner.digest else {
-            return BootstrapResult::Locked;
+            return BootstrapResult::Consumed;
         };
         let presented = if candidate.len() <= MAX_CANDIDATE_BYTES {
             candidate.as_bytes()
@@ -128,10 +117,6 @@ impl BootstrapSecret {
             return BootstrapResult::Ok;
         }
         inner.failures = inner.failures.saturating_add(1);
-        if inner.failures >= self.max_failures {
-            wipe(&mut inner.digest);
-            return BootstrapResult::Locked;
-        }
         BootstrapResult::Invalid
     }
 }

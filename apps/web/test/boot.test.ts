@@ -1,6 +1,7 @@
 import type { ServerMeta, SessionInfo } from '@offtray/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { classifyMetaResponse, loadBoot, resolveBoot } from '../src/app/boot';
+import { setCsrfToken } from '../src/api/client';
 import { setTransport } from '../src/api/transport';
 import { apiError, json, recordingTransport } from './fakeFetch';
 
@@ -81,8 +82,11 @@ describe('resolveBoot', () => {
       ).kind,
     ).toBe('desktop-signed-out');
     expect(
-      resolveBoot({ kind: 'ok', meta: meta() }, { kind: 'none' }, { online: true, inShell: true })
-        .kind,
+      resolveBoot(
+        { kind: 'ok', meta: meta({ mode: 'desktop-host' }) },
+        { kind: 'none' },
+        { online: true, inShell: true },
+      ).kind,
     ).toBe('desktop-signed-out');
     // After a session ends inside the shell, the normal sign-in methods are offered.
     expect(
@@ -92,6 +96,42 @@ describe('resolveBoot', () => {
         { online: true, inShell: true, sessionEnded: true },
       ),
     ).toMatchObject({ kind: 'sign-in', sessionEnded: true });
+  });
+
+  it('covers the matrix of shell, server mode and session', () => {
+    const cases: Array<{
+      shell: boolean;
+      mode: 'headless' | 'desktop-host';
+      setup: 'ready' | 'needs_owner';
+      session: 'none' | 'ok';
+      expected: string;
+    }> = [];
+    for (const shell of [false, true])
+      for (const mode of ['headless', 'desktop-host'] as const)
+        for (const setup of ['ready', 'needs_owner'] as const)
+          for (const session of ['none', 'ok'] as const) {
+            let expected: string;
+            if (session === 'ok') expected = 'signed-in';
+            else if (mode === 'desktop-host' && (shell || setup === 'needs_owner'))
+              expected = 'desktop-signed-out';
+            else if (setup === 'needs_owner') expected = 'setup';
+            else expected = 'sign-in';
+            cases.push({ shell, mode, setup, session, expected });
+          }
+    for (const c of cases) {
+      const state = resolveBoot(
+        { kind: 'ok', meta: meta({ mode: c.mode, setup: c.setup }) },
+        c.session === 'ok' ? { kind: 'ok', session: session() } : { kind: 'none' },
+        { online: true, inShell: c.shell },
+      );
+      expect(state.kind, JSON.stringify(c)).toBe(c.expected);
+    }
+    // Desktop client mode (shell present, headless server): sign-in, never
+    // "this window isn't signed in".
+    expect(
+      resolveBoot({ kind: 'ok', meta: meta() }, { kind: 'none' }, { online: true, inShell: true })
+        .kind,
+    ).toBe('sign-in');
   });
 
   it('treats a failing session probe like the server being unreachable', () => {
@@ -134,16 +174,29 @@ describe('classifyMetaResponse', () => {
 });
 
 describe('loadBoot', () => {
-  afterEach(() => setTransport({ fetch: globalThis.fetch, openEvents: () => new EventSource('') }));
+  afterEach(() => {
+    setCsrfToken(null);
+    setTransport({ fetch: globalThis.fetch, openEvents: () => new EventSource('') });
+  });
 
   it('asks for meta, then the session, and signs in', async () => {
     const { transport, calls } = recordingTransport((url) =>
       url.endsWith('/meta') ? json(200, meta()) : json(200, session()),
     );
     setTransport(transport);
+    setCsrfToken('stored-token');
     const state = await loadBoot();
     expect(calls.map((c) => c.url)).toEqual(['/api/v1/meta', '/api/v1/auth/session']);
     expect(state.kind).toBe('signed-in');
+  });
+
+  it('without a stored session token it shows sign-in and never probes the cookie alone', async () => {
+    const { transport, calls } = recordingTransport((url) =>
+      url.endsWith('/meta') ? json(200, meta()) : json(200, session()),
+    );
+    setTransport(transport);
+    expect((await loadBoot()).kind).toBe('sign-in');
+    expect(calls.map((c) => c.url)).toEqual(['/api/v1/meta']);
   });
 
   it('does not probe the session of something that is not a matching server', async () => {
@@ -158,6 +211,7 @@ describe('loadBoot', () => {
       url.endsWith('/meta') ? json(200, meta()) : apiError(401, 'unauthenticated'),
     );
     setTransport(transport);
+    setCsrfToken('revoked');
     expect(await loadBoot()).toMatchObject({ kind: 'sign-in', sessionEnded: false });
   });
 

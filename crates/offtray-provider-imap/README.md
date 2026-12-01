@@ -14,14 +14,14 @@ been tested against a live provider.**
 
 ## Crate choices
 
-| crate | license | why |
-| --- | --- | --- |
-| `async-imap` 0.12 | MIT OR Apache-2.0 | Maintained (Delta Chat, release 2026-09), Tokio, **bring-your-own stream** (`Client::new(stream)`), UID commands, IDLE with timeout, raw `run_command` + `read_response`. |
-| `imap-proto` 0.17 | MIT OR Apache-2.0 | async-imap's parser; used directly to read responses (COPYUID, APPENDUID, HIGHESTMODSEQ, ENVELOPE, BODYSTRUCTURE). |
-| `async-smtp` 0.10 | MIT OR Apache-2.0 | Delta Chat's SMTP client: BYO stream, `starttls()` hands the plaintext stream back for **our** TLS upgrade, typed MAIL/RCPT/DATA/AUTH commands and reply parsing, one command at a time (so "rejected before the data" and "lost after the data" are distinguishable). |
-| `mail-parser` 1.0 | Apache-2.0 OR MIT | Decodes RFC 2047 encoded words and RFC 5322 dates in ENVELOPE fields. |
-| `async-channel` 2 | Apache-2.0 OR MIT | Only to collect the pre-auth CAPABILITY response from async-imap. |
-| `base64`, `bytes`, `serde(_json)`, `tokio`, `tracing`, `async-trait`, `log` | MIT/Apache-2.0 | |
+| crate                                                                       | license           | why                                                                                                                                                                                                                                                                    |
+| --------------------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `async-imap` 0.12                                                           | MIT OR Apache-2.0 | Maintained (Delta Chat, release 2026-09), Tokio, **bring-your-own stream** (`Client::new(stream)`), UID commands, IDLE with timeout, raw `run_command` + `read_response`.                                                                                              |
+| `imap-proto` 0.17                                                           | MIT OR Apache-2.0 | async-imap's parser; used directly to read responses (COPYUID, APPENDUID, HIGHESTMODSEQ, ENVELOPE, BODYSTRUCTURE).                                                                                                                                                     |
+| `async-smtp` 0.10                                                           | MIT OR Apache-2.0 | Delta Chat's SMTP client: BYO stream, `starttls()` hands the plaintext stream back for **our** TLS upgrade, typed MAIL/RCPT/DATA/AUTH commands and reply parsing, one command at a time (so "rejected before the data" and "lost after the data" are distinguishable). |
+| `mail-parser` 1.0                                                           | Apache-2.0 OR MIT | Decodes RFC 2047 encoded words and RFC 5322 dates in ENVELOPE fields.                                                                                                                                                                                                  |
+| `async-channel` 2                                                           | Apache-2.0 OR MIT | Only to collect the pre-auth CAPABILITY response from async-imap.                                                                                                                                                                                                      |
+| `base64`, `bytes`, `serde(_json)`, `tokio`, `tracing`, `async-trait`, `log` | MIT/Apache-2.0    |                                                                                                                                                                                                                                                                        |
 
 Rejected: **`imap-next`/`imap-client`** (imap-client pins `tokio-rustls`
 with `ring` and its own `rustls-platform-verifier` setup; both sit on the
@@ -149,7 +149,7 @@ text is never formatted into them. EHLO is `[127.0.0.1]`.
   `<mailboxKey>:<UIDVALIDITY>:<UID>`, never Message-ID.
 - **Pull-based sync** (`sync.rs`): the cursor (JSON) holds per folder
   `{UIDVALIDITY, baseline UIDNEXT, HIGHESTMODSEQ, reported UID set (ranges),
-  initial-window marker, re-poll offset, remembered flags (no CONDSTORE)}`
+initial-window marker, re-poll offset, remembered flags (no CONDSTORE)}`
   plus the pass in progress (folder queue, stage, resume points), so each
   call resumes exactly where the previous batch ended, mid-folder included.
   A pass reports mailbox structure first (removals, upserts, resets of
@@ -160,7 +160,7 @@ text is never formatted into them. EHLO is `[127.0.0.1]`.
   window newest first within `since` (searched in adaptive UID windows; SEARCH
   SINCE is day-granular, so the exact bound is applied to INTERNALDATE),
   metadata only (`UID FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE
-  BODY.PEEK[HEADER.FIELDS (REFERENCES IN-REPLY-TO)]`), at most 100 UIDs per
+BODY.PEEK[HEADER.FIELDS (REFERENCES IN-REPLY-TO)]`), at most 100 UIDs per
   FETCH; new UIDs at or above the baseline; flags via
   `CHANGEDSINCE` (CONDSTORE) or a bounded re-poll (newest half plus a
   rotating window, `flag_poll_limit`, reporting only changes against the
@@ -232,16 +232,16 @@ for provider presets (never exercised against the real service),
 consulted page says SMTP submissions are saved to Sent; a duplicate is
 recoverable, a missing copy is not).
 
-| id | IMAP | SMTP | auth | source |
-| --- | --- | --- | --- | --- |
-| `icloud` | imap.mail.me.com:993 TLS | smtp.mail.me.com:587 STARTTLS | app password | https://support.apple.com/en-us/102525 |
-| `fastmail` | imap.fastmail.com:993 TLS | smtp.fastmail.com:465 TLS | app password | https://www.fastmail.help/hc/en-us/articles/1500000278342-Server-names-and-ports |
-| `yahoo` | imap.mail.yahoo.com:993 TLS | smtp.mail.yahoo.com:465 TLS | app password | https://help.yahoo.com/kb/SLN4075.html |
-| `zoho` | imap.zoho.com:993 TLS | smtp.zoho.com:465 TLS | app password / password | https://www.zoho.com/mail/help/imap-access.html |
-| `zoho-pro` | imappro.zoho.com:993 TLS | smtppro.zoho.com:465 TLS | app password / password | https://www.zoho.com/mail/help/imap-access.html |
-| `gmx` | imap.gmx.com:993 TLS | mail.gmx.com:465 TLS | password | https://support.gmx.com/pop-imap/imap/server.html |
-| `mail-com` | imap.mail.com:993 TLS | smtp.mail.com:465 TLS | password | https://support.mail.com/pop-imap/imap/server.html |
-| `custom` | user supplied | user supplied | password / app password | |
+| id         | IMAP                        | SMTP                          | auth                    | source                                                                           |
+| ---------- | --------------------------- | ----------------------------- | ----------------------- | -------------------------------------------------------------------------------- |
+| `icloud`   | imap.mail.me.com:993 TLS    | smtp.mail.me.com:587 STARTTLS | app password            | https://support.apple.com/en-us/102525                                           |
+| `fastmail` | imap.fastmail.com:993 TLS   | smtp.fastmail.com:465 TLS     | app password            | https://www.fastmail.help/hc/en-us/articles/1500000278342-Server-names-and-ports |
+| `yahoo`    | imap.mail.yahoo.com:993 TLS | smtp.mail.yahoo.com:465 TLS   | app password            | https://help.yahoo.com/kb/SLN4075.html                                           |
+| `zoho`     | imap.zoho.com:993 TLS       | smtp.zoho.com:465 TLS         | app password / password | https://www.zoho.com/mail/help/imap-access.html                                  |
+| `zoho-pro` | imappro.zoho.com:993 TLS    | smtppro.zoho.com:465 TLS      | app password / password | https://www.zoho.com/mail/help/imap-access.html                                  |
+| `gmx`      | imap.gmx.com:993 TLS        | mail.gmx.com:465 TLS          | password                | https://support.gmx.com/pop-imap/imap/server.html                                |
+| `mail-com` | imap.mail.com:993 TLS       | smtp.mail.com:465 TLS         | password                | https://support.mail.com/pop-imap/imap/server.html                               |
+| `custom`   | user supplied               | user supplied                 | password / app password |                                                                                  |
 
 - **AOL is not listed.** Its official help pages
   (help.aol.com, including the IMAP and third-party-app articles) render

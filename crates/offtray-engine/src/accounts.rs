@@ -282,6 +282,36 @@ async fn finish_create(
 
 /// Deletes the account's secret and every local row (blobs, FTS, adapter
 /// state included). Provider mail is never touched.
+/// Best effort: asks the provider to revoke the account's credentials (an
+/// OAuth refresh token, for example) before they are deleted here. A
+/// failure is logged by category and never blocks the removal.
+async fn revoke_at_provider(shared: &Shared, id: &AccountId) {
+    let a = id.clone();
+    let Ok(Some(account)) = shared.store.read(move |rx| rx.accounts().get(&a)).await else {
+        return;
+    };
+    let Some(factory) = shared.factory(account.provider) else {
+        return;
+    };
+    let Ok(key) = credentials_key(id) else { return };
+    let Ok(credentials) = crate::runtime::load_credentials(shared.secrets.as_ref(), &key).await
+    else {
+        return;
+    };
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let call = factory.revoke(&credentials, &cancel);
+    match tokio::time::timeout(std::time::Duration::from_secs(20), call).await {
+        Ok(Ok(())) => tracing::info!(event = "credentials_revoked"),
+        Ok(Err(e)) => {
+            tracing::warn!(event = "credentials_revoke_failed", category = ?e.category);
+        }
+        Err(_) => {
+            cancel.cancel();
+            tracing::warn!(event = "credentials_revoke_timed_out");
+        }
+    }
+}
+
 async fn purge(shared: &Shared, id: &AccountId) -> Result<()> {
     if let Ok(key) = credentials_key(id) {
         shared
@@ -311,6 +341,7 @@ pub(crate) async fn remove_account(shared: &Arc<Shared>, id: &AccountId) -> Resu
     if let Some(rt) = shared.take_runtime(id) {
         rt.shutdown(shared).await;
     }
+    revoke_at_provider(shared, id).await;
     purge(shared, id).await?;
     shared.events.forget_account(id);
     tracing::info!(event = "account_removed");

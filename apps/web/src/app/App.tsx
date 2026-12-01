@@ -1,5 +1,5 @@
 import type { ServerMeta, SessionInfo } from '@offtray/contracts';
-import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Component,
   lazy,
@@ -10,13 +10,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import {
-  call,
-  isApiError,
-  onUnauthenticated,
-  setCsrfToken,
-  setSessionRefresher,
-} from '../api/client';
+import { call, isApiError, onUnauthenticated, setCsrfToken } from '../api/client';
 import { connectionStore, startEventClient } from '../api/events';
 import {
   applyServerEvent,
@@ -203,15 +197,6 @@ function SignedIn({ meta, session }: { meta: ServerMeta; session: SessionInfo })
   const prefs = usePreferences();
 
   useEffect(() => {
-    setSessionRefresher(async () => {
-      const s = await call('getSession');
-      setCsrfToken(s.csrfToken);
-      qc.setQueryData(qk.session, s);
-    });
-    return () => setSessionRefresher(null);
-  }, [qc]);
-
-  useEffect(() => {
     const client = startEventClient({
       onEvent: (ev) => applyServerEvent(qc, ev),
       onResync: () => resyncAll(qc),
@@ -237,13 +222,34 @@ function SignedIn({ meta, session }: { meta: ServerMeta; session: SessionInfo })
 
 function Workspace({ meta, session }: { meta: ServerMeta; session: SessionInfo }) {
   const accounts = useAccounts();
+  // A headless server has no desktop app to fall back on: until recovery codes
+  // exist, setup continues (also when demo accounts were created at start).
+  const headless = session.mode === 'headless';
+  const recovery = useQuery({
+    queryKey: qk.recovery,
+    enabled: headless,
+    queryFn: () => call('getRecoveryStatus'),
+  });
   // Once shown, the setup flow stays until the owner finishes it, even after an account exists.
   const [wizard, setWizard] = useState<boolean | null>(null);
+  const recoveryKnown = !headless || recovery.isSuccess || recovery.isError;
 
   useEffect(() => {
     if (accounts.isSuccess) postToShell({ type: 'ui_ready' });
-    if (accounts.isSuccess && wizard === null) setWizard(accounts.data.length === 0);
-  }, [accounts.isSuccess, accounts.data, wizard]);
+    if (accounts.isSuccess && recoveryKnown && wizard === null)
+      setWizard(
+        accounts.data.length === 0 ||
+          (headless && (recovery.data?.generatedAt ?? null) === null && recovery.isSuccess),
+      );
+  }, [
+    accounts.isSuccess,
+    accounts.data,
+    wizard,
+    recoveryKnown,
+    headless,
+    recovery.data,
+    recovery.isSuccess,
+  ]);
 
   if (accounts.isError && !accounts.data) {
     return (

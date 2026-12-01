@@ -68,7 +68,7 @@ fn main() {
                 return code;
             }
             Command::SetupCode(l) => commands::setup_code::setup_code(l).await,
-            Command::Doctor(l) => commands::doctor::doctor(l).await,
+            Command::Doctor { locate, backup } => commands::doctor::doctor(locate, backup).await,
             Command::Backup { locate, out } => commands::backup::backup(locate, out).await,
             Command::Help(_) | Command::Version => Ok(()),
         };

@@ -14,13 +14,12 @@ import { cx } from '../../lib/cx';
 import { isApplePlatform } from '../../lib/keyboard';
 import { isMacShell } from '../../lib/shell';
 import { formatFull } from '../../lib/time';
-import { passkeySupport } from '../../lib/webauthn';
 import { ConfirmHost, confirmAction } from '../overlays/Confirm';
 import { Toasts } from '../overlays/Toasts';
 import { AddAccount } from '../settings/AddAccount';
 import { HostConfigEditor, HostingIntro, ListeningInfo, RemoteAccessGuide } from './Hosting';
 import { PasskeyCreate, PasskeyUnavailable } from './Passkeys';
-import { useHostConfig, usePasskeys, useRecoveryStatus } from './queries';
+import { useHostConfig, usePasskeySupport, usePasskeys, useRecoveryStatus } from './queries';
 import { RecoveryCodesReveal } from './Recovery';
 import { type AuthFailure, CodeField, describeAuthError, LockoutNotice, Note } from './shared';
 
@@ -293,12 +292,13 @@ function SecureStep({ hostMode, onContinue }: { hostMode: boolean; onContinue: (
   const qc = useQueryClient();
   const passkeys = usePasskeys();
   const recovery = useRecoveryStatus();
-  const support = passkeySupport();
+  const support = usePasskeySupport();
   const [skippedPasskey, setSkippedPasskey] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
   const list = passkeys.data ?? [];
   const generatedAt = recovery.data?.generatedAt ?? null;
-  const passkeyPhaseDone = list.length > 0 || skippedPasskey || !support.available;
+  const passkeyPhaseDone =
+    list.length > 0 || skippedPasskey || (!support.available && !support.pending);
 
   return (
     <div className="step-body">
@@ -438,6 +438,38 @@ function RemoteStep({ onContinue }: { onContinue: () => void }) {
 /* --------------------------------------------------------------------- mail */
 
 function MailStep({ onAdded }: { onAdded: () => void }) {
+  const accounts = useAccounts();
+  const existing = accounts.data ?? [];
+  const [adding, setAdding] = useState(false);
+  if (existing.length > 0 && !adding) {
+    // Accounts already exist (for example the demo accounts of `--demo`).
+    return (
+      <div className="step-body">
+        <p className="step-lead">
+          {existing.length === 1
+            ? 'This server already has a mail account.'
+            : `This server already has ${existing.length} mail accounts.`}{' '}
+          You can add more now or later in Settings › Accounts.
+        </p>
+        <ul className="setup-accounts" aria-label="Mail accounts">
+          {existing.map((a) => (
+            <li key={a.id}>
+              <CircleCheck aria-hidden="true" className="inline-icon" />{' '}
+              <strong>{a.displayName}</strong> <span>{a.emailAddress}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="step-footer">
+          <Button variant="primary" onClick={onAdded}>
+            Continue
+          </Button>
+          <Button variant="ghost" onClick={() => setAdding(true)}>
+            Add another account
+          </Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="step-body">
       <p className="step-lead">

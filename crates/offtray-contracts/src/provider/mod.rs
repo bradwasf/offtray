@@ -381,4 +381,17 @@ pub trait ProviderFactory: Send + Sync + fmt::Debug {
     fn oauth(&self) -> Option<&dyn ProviderOAuthFlow> {
         None
     }
+
+    /// Revokes the stored credentials at the provider when the account is
+    /// removed (for example an OAuth refresh token). Best effort: the host
+    /// deletes the credentials whatever this returns. The default does
+    /// nothing (providers with nothing to revoke).
+    async fn revoke(
+        &self,
+        credentials: &SecretJson,
+        cancel: &CancellationToken,
+    ) -> Result<(), ProviderError> {
+        let _ = (credentials, cancel);
+        Ok(())
+    }
 }

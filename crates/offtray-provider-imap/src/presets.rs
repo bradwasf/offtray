@@ -67,7 +67,7 @@ pub fn presets() -> Vec<ProviderPreset> {
             "https://support.apple.com/en-us/102525",
             &[
                 "Requires an app-specific password created in your Apple Account settings; your Apple Account password will not work.",
-                "Use your full iCloud Mail address as the user name.",
+                "Apple's page names the IMAP user name as the part of your iCloud Mail address before the @ (try the full address if that fails) and the SMTP user name as the full address. This client uses one user name for both, so the full address is the one that can work for both; not yet tested against a live iCloud account.",
             ],
         ),
         public(

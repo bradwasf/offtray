@@ -105,30 +105,30 @@ read method and sees uncommitted changes). Lookups by id take a
 `Scope = Option<&AccountId>`: an id of another account behaves exactly like a
 missing one. Timestamps come from the injected `Clock` (`rx.now()`).
 
-| Repo | Read (`rx` and `tx`) | Write (`tx` only) |
-| --- | --- | --- |
-| `accounts` | `get`, `list`, `exists`, `identities`, `identity_key`, `to_account` (contracts `Account` incl. `SyncState`), `list_accounts` | `create(NewAccount)` (refuses credential-like config keys), `update(AccountPatch)`, `delete` (full purge, see below), `set_identities`, `set_signature` |
-| `mailboxes` | `get`, `list`, `id_by_key`, `key_of`, `by_role` | `upsert(ProviderMailbox)` (role change re-places members), `remove` (folder: copies; label: memberships), `drop_all_locations` (UIDVALIDITY reset, keeps app-local data) |
-| `messages` | `get` -> `MessageSummary`, `id_by_key`, `key_of`, `keys_of_conversation`, `mailbox_ids`, `body` -> `StoredBody { text, unsafe_html, raw_headers, truncated }`, `raw_blob_id`, `attachment` | `upsert(&ProviderMessage, &UpsertOptions)` -> `UpsertResult`, `set_flags`, `set_local_flags`, `apply_mailbox_delta`, `remove`, `rekey`, `move_to_conversation`, `update_derived`, `set_raw_blob`, `put_body(BodyInput)` (ORIGINAL HTML; FTS updated in the same tx), `delete_body`, `set_attachments` |
-| `conversations` | `list(&ConversationListQuery)`, `counts()` -> `ViewCounts`, `get`, `detail` -> `ConversationDetail`, `find_by_thread_key`, `find_by_message_ids`, `account_of`, `require_in_scope` | `create`, `merge`, `set_pinned`, `set_priority` |
-| `sync` | `cursor`, `state` -> contracts `SyncState` | `apply(&SyncChange)` -> `AppliedChange`, `set_cursor`, `update(&SyncStatePatch)` |
-| `search` | `search(&SearchFilter, account, cursor, limit)` -> `ConversationPage`, `coverage` -> `CoverageInfo` (`Into<SearchCoverage>`) | `clear_index`, `reindex_batch`, `optimize` |
-| `correspondents` | `suggest(prefix, account, limit)` -> `Vec<EmailAddress>`, `ranked` (with counters) | (maintained by `messages.upsert`) |
-| `drafts` | `get`, `list`, `threading`, `attachment_blobs` | `create(NewDraft)`, `update(id, expected_revision, &DraftContent)` -> `DraftUpdate::{Updated, Conflict(current), NotFound}`, `set_sync_state`, `delete`, `add_attachment`, `remove_attachment` |
-| `mutations` | `get`, `by_operation`, `list_failed`, `counts` | `enqueue(&NewMutation)`, `claim_next(account)` (FIFO, single-flight per account), `complete`, `fail(id, category, message, retry_at)`, `retry`, `discard`, `recover_in_flight`, `prune_applied` |
-| `operations` | `get` | `run_once(op, kind, fingerprint, \|tx\| ...) -> (T, replayed)` (savepoint; `IdempotencyConflict` on a different kind/fingerprint), `update_result`, `prune` |
-| `outbox` | `get`, `list`, `pending_count` | `create(&NewSendJob)` (idempotent by key), `claim_due()` (atomic across connections and processes; returns a `claim_token`), `mark_sent` / `mark_failed` / `mark_unknown(id, token, ...)`, `cancel`, `retry_failed` (owner), `resolve_unknown` (owner), `recover_interrupted(stale_after)` (**call at startup**: `sending` -> `unknown`, never auto-retried) |
-| `snoozes` | `active`, `list_due`, `next_wake_at`, `list_active` | `snooze(conv, wake_at, timezone)`, `cancel`, `mark_woken` |
-| `blobs` | `info`, `usage` | `register_sealed`, `delete` |
-| `preferences` | `get` (defaults merged, validated) | `patch(PreferencesPatch)` (validated as a whole) |
-| `security_events` | `list(limit, before_seq)` | `append(kind, session_id, account_id, detail)` (scalar detail values, capped) |
-| `host_config` | `get` -> `UpdateHostConfig { origins, relying_party_id }` | `set` (contracts validation) |
-| `adapter_state` | `get` | `set` (<= 1 Mi chars), `clear` |
-| `sessions` | `find_by_token_hash`, `get`, `list_active` | `insert(&NewSession)` -> `SessionRecord`, `touch`, `revoke`, `revoke_all(except)`, `delete_inactive` |
-| `passkeys` | `by_credential_id`, `list`, `count` | `insert(&NewPasskey)`, `record_use(credential_id, credential)`, `rename`, `delete`, `delete_all` |
-| `recovery_codes` | `status` -> `RecoveryStatus` | `replace(&[hash])` -> generation, `consume(hash)` (true exactly once) |
-| `one_time_codes` | `active_count(purpose)` | `insert(&NewOneTimeCode)` (a new `owner_setup` code replaces an unused one), `verify(purpose, hash)` -> `CodeVerification::{Accepted, Rejected, Expired, AlreadyUsed, Exhausted}` |
-| `owner` | `enrolled()`, `enrolled_at()` (set once any session or passkey is created; never reset) | |
+| Repo              | Read (`rx` and `tx`)                                                                                                                                                                       | Write (`tx` only)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accounts`        | `get`, `list`, `exists`, `identities`, `identity_key`, `to_account` (contracts `Account` incl. `SyncState`), `list_accounts`                                                               | `create(NewAccount)` (refuses credential-like config keys), `update(AccountPatch)`, `delete` (full purge, see below), `set_identities`, `set_signature`                                                                                                                                                                                                                                                                                                                                                               |
+| `mailboxes`       | `get`, `list`, `id_by_key`, `key_of`, `by_role`                                                                                                                                            | `upsert(ProviderMailbox)` (role change re-places members), `remove` (folder: copies; label: memberships), `drop_all_locations` (UIDVALIDITY reset, keeps app-local data)                                                                                                                                                                                                                                                                                                                                              |
+| `messages`        | `get` -> `MessageSummary`, `id_by_key`, `key_of`, `keys_of_conversation`, `mailbox_ids`, `body` -> `StoredBody { text, unsafe_html, raw_headers, truncated }`, `raw_blob_id`, `attachment` | `upsert(&ProviderMessage, &UpsertOptions)` -> `UpsertResult`, `set_flags`, `set_local_flags`, `apply_mailbox_delta`, `remove`, `rekey`, `move_to_conversation`, `update_derived`, `set_raw_blob`, `put_body(BodyInput)` (ORIGINAL HTML; FTS updated in the same tx), `delete_body`, `set_attachments`                                                                                                                                                                                                                 |
+| `conversations`   | `list(&ConversationListQuery)`, `counts()` -> `ViewCounts`, `get`, `detail` -> `ConversationDetail`, `find_by_thread_key`, `find_by_message_ids`, `account_of`, `require_in_scope`         | `create`, `merge`, `set_pinned`, `set_priority`                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `sync`            | `cursor`, `state` -> contracts `SyncState`                                                                                                                                                 | `apply(&SyncChange)` -> `AppliedChange`, `set_cursor`, `update(&SyncStatePatch)`                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `search`          | `search(&SearchFilter, account, cursor, limit)` -> `ConversationPage`, `coverage` -> `CoverageInfo` (`Into<SearchCoverage>`)                                                               | `clear_index`, `reindex_batch`, `optimize`                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `correspondents`  | `suggest(prefix, account, limit)` -> `Vec<EmailAddress>`, `ranked` (with counters)                                                                                                         | (maintained by `messages.upsert`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `drafts`          | `get`, `list`, `threading`, `attachment_blobs`                                                                                                                                             | `create(NewDraft)`, `update(id, expected_revision, &DraftContent)` -> `DraftUpdate::{Updated, Conflict(current), NotFound}`, `set_sync_state`, `delete`, `add_attachment`, `remove_attachment`                                                                                                                                                                                                                                                                                                                        |
+| `mutations`       | `get`, `by_operation`, `list_failed`, `counts`                                                                                                                                             | `enqueue(&NewMutation)`, `claim_next(account)` (FIFO, single-flight per account), `complete`, `fail(id, category, message, retry_at)`, `retry`, `discard`, `recover_in_flight`, `prune_applied`                                                                                                                                                                                                                                                                                                                       |
+| `operations`      | `get`                                                                                                                                                                                      | `run_once(op, kind, fingerprint, \|tx\| ...) -> (T, replayed)` (savepoint; `IdempotencyConflict` on a different kind/fingerprint), `update_result`, `prune`                                                                                                                                                                                                                                                                                                                                                           |
+| `outbox`          | `get`, `list`, `pending_count`                                                                                                                                                             | `create(&NewSendJob)` (idempotent by key), `claim_due()` (atomic across connections and processes; returns a `claim_token`), `mark_sent` / `mark_failed` / `mark_unknown(id, token, ...)`, `cancel`, `retry_failed` (owner), `resolve_unknown` (owner), `restore` (owner: an `unknown` or held `failed` job ends `cancelled`), `release_raw_blob` (drops the sealed source of a job that can no longer be sent), `recover_interrupted(stale_after)` (**call at startup**: `sending` -> `unknown`, never auto-retried) |
+| `snoozes`         | `active`, `list_due`, `next_wake_at`, `list_active`                                                                                                                                        | `snooze(conv, wake_at, timezone)`, `cancel`, `mark_woken`                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `blobs`           | `info`, `usage`                                                                                                                                                                            | `register_sealed`, `delete`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `preferences`     | `get` (defaults merged, validated)                                                                                                                                                         | `patch(PreferencesPatch)` (validated as a whole)                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `security_events` | `list(limit, before_seq)`                                                                                                                                                                  | `append(kind, session_id, account_id, detail)` (scalar detail values, capped)                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `host_config`     | `get` -> `UpdateHostConfig { origins, relying_party_id }`                                                                                                                                  | `set` (contracts validation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `adapter_state`   | `get`                                                                                                                                                                                      | `set` (<= 1 Mi chars), `clear`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `sessions`        | `find_by_token_hash`, `get`, `list_active`                                                                                                                                                 | `insert(&NewSession)` -> `SessionRecord` (the caller's id, `created_at` and `authenticated_at`; duplicate id or token hash refused), `touch`, `revoke`, `revoke_all(except)`, `delete_inactive`                                                                                                                                                                                                                                                                                                                       |
+| `passkeys`        | `get(id)`, `by_credential_id`, `list`, `count`                                                                                                                                             | `insert(&NewPasskey)` (the caller's id), `replace_credential_if(id, expected, new)` (compare-and-set on the stored credential, for the signature counter), `record_use(credential_id, credential)`, `rename`, `delete`, `delete_all`                                                                                                                                                                                                                                                                                  |
+| `recovery_codes`  | `status` -> `RecoveryStatus`                                                                                                                                                               | `replace(&[hash])` -> generation, `consume(hash)` (true exactly once)                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `one_time_codes`  | `active_count(purpose)`                                                                                                                                                                    | `insert(&NewOneTimeCode)` (the caller's id; duplicate id or hash refused), `take(hash, purposes)` -> `Option<OneTimeCodeRecord>` (atomically consumes an unused code, expired ones included: the caller reports them), `delete_purpose(purpose)` (cancel / replace), `delete_inactive`. Wrong guesses change nothing: redemption logic and policies are `offtray-security`'s `CodeManager`                                                                                                                            |
+| `owner`           | `enrolled()`, `enrolled_at()` (set once any session or passkey is created; never reset)                                                                                                    |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 **Authentication tables.** Session tokens, recovery codes and one-time codes
 arrive as hashes computed by the security layer (32-64 bytes; anything else is
@@ -143,13 +143,13 @@ server; a restart only means the user retries.
 
 ## Encryption and file safety
 
-| Item | Setting (verified at open, not assumed) |
-| --- | --- |
-| Cipher | SQLCipher 4.20.0 (SQLite 3.54.1) defaults: AES-256-CBC per page, HMAC-SHA512 per page (`cipher_use_hmac = 1`), 4096-byte pages, random 16-byte salt per file, no plaintext header |
-| Key | `PRAGMA key = "x'<64 hex>'"`: the 32 random bytes are the raw key, the PBKDF2 passphrase KDF is bypassed. The literal is built in a zeroizing buffer from the key bytes only |
-| Files | `<data>/mail.db` (+ `-wal`, `-shm`), `<data>/blobs/<shard>/<id>.otb`, `<data>/blobs/tmp/` |
-| Permissions | data and blob directories 0700 (tightened if they exist); database pre-created 0600 so SQLite gives `-wal`/`-shm` the same mode; blob files created 0600 |
-| Pragmas | `journal_mode=WAL`, `synchronous=FULL` + `fullfsync=ON` + `checkpoint_fullfsync=ON` (F_FULLFSYNC on Apple platforms: a committed `sending` outbox state reaches stable storage before the commit returns), `foreign_keys=ON`, `temp_store=MEMORY` (SQLite temp files are not encrypted), `secure_delete=ON`, `trusted_schema=OFF`, `cell_size_check=ON`, busy timeout 5 s, `journal_size_limit` 32 MiB; readers `query_only=ON`; no URI filenames; no `SQLITE_OPEN_CREATE` |
+| Item        | Setting (verified at open, not assumed)                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cipher      | SQLCipher 4.20.0 (SQLite 3.54.1) defaults: AES-256-CBC per page, HMAC-SHA512 per page (`cipher_use_hmac = 1`), 4096-byte pages, random 16-byte salt per file, no plaintext header                                                                                                                                                                                                                                                                                          |
+| Key         | `PRAGMA key = "x'<64 hex>'"`: the 32 random bytes are the raw key, the PBKDF2 passphrase KDF is bypassed. The literal is built in a zeroizing buffer from the key bytes only                                                                                                                                                                                                                                                                                               |
+| Files       | `<data>/mail.db` (+ `-wal`, `-shm`), `<data>/blobs/<shard>/<id>.otb`, `<data>/blobs/tmp/`                                                                                                                                                                                                                                                                                                                                                                                  |
+| Permissions | data and blob directories 0700 (tightened if they exist); database pre-created 0600 so SQLite gives `-wal`/`-shm` the same mode; blob files created 0600                                                                                                                                                                                                                                                                                                                   |
+| Pragmas     | `journal_mode=WAL`, `synchronous=FULL` + `fullfsync=ON` + `checkpoint_fullfsync=ON` (F_FULLFSYNC on Apple platforms: a committed `sending` outbox state reaches stable storage before the commit returns), `foreign_keys=ON`, `temp_store=MEMORY` (SQLite temp files are not encrypted), `secure_delete=ON`, `trusted_schema=OFF`, `cell_size_check=ON`, busy timeout 5 s, `journal_size_limit` 32 MiB; readers `query_only=ON`; no URI filenames; no `SQLITE_OPEN_CREATE` |
 
 At open the store **verifies** encryption: an existing file starting with the
 plaintext SQLite magic is refused before anything touches it
@@ -177,7 +177,7 @@ and the header plus blob id as GCM associated data. Primitives from AWS-LC
 construction.
 
 - Per-blob key: `HKDF-SHA-512(salt = header.salt, ikm = blob key,
-  info = "offtray-blob-v1" || 0x00 || blob_id)` -> AES-256-GCM key. A fresh
+info = "offtray-blob-v1" || 0x00 || blob_id)` -> AES-256-GCM key. A fresh
   random 256-bit salt per blob gives every blob its own key, so nonces never
   repeat under one key.
 - Segment `i`: `nonce = nonce_prefix(7) || BE32(i) || last(1)`,
@@ -186,7 +186,7 @@ construction.
   0..64 KiB-1 (an empty final segment is appended when the length is a
   multiple of 64 KiB) and is sealed with `last = 1`.
 - File: `"OTBL" | version 1 | log2(segment) = 16 | 0x0000 | salt(32) |
-  nonce_prefix(7) | 0x00` (48 bytes), then the segments.
+nonce_prefix(7) | 0x00` (48 bytes), then the segments.
 - Detected (each tested): modified byte, truncation at or inside a segment,
   appended bytes, reordered segments, a segment or a whole file moved from
   another blob, modified header (salt, nonce prefix, magic, reserved), wrong
@@ -220,11 +220,11 @@ but it copies free pages as they are, so the store uses `VACUUM INTO`.
 `SQLITE_DEFAULT_FOREIGN_KEYS=1`; FTS5 and `contentless_delete` are confirmed
 by the tests (`compile_options` lists `ENABLE_FTS5`).
 
-| Target | Build | Crypto provider | OpenSSL? |
-| --- | --- | --- | --- |
-| macOS (default) | `cargo build` | CommonCrypto (`SQLCIPHER_CRYPTO_CC`; links Security.framework and CoreFoundation) | **None.** Verified: `otool -L` of a release binary shows only libSystem, libiconv, Security, CoreFoundation; `PRAGMA cipher_provider` = `commoncrypto` |
-| Linux (default) | `cargo build` | system `libcrypto` (dynamic, `-lcrypto`) | System libcrypto at link and run time (needs OpenSSL dev headers/libs on the build host). No `openssl-sys` crate in the graph |
-| Linux static | `cargo build --features offtray-storage/vendored-openssl` | OpenSSL built from source by `openssl-src`, statically linked through `openssl-sys` (only for SQLCipher's page cipher; TLS stays Rustls/AWS-LC) | Static libcrypto inside the binary |
+| Target          | Build                                                     | Crypto provider                                                                                                                                 | OpenSSL?                                                                                                                                               |
+| --------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| macOS (default) | `cargo build`                                             | CommonCrypto (`SQLCIPHER_CRYPTO_CC`; links Security.framework and CoreFoundation)                                                               | **None.** Verified: `otool -L` of a release binary shows only libSystem, libiconv, Security, CoreFoundation; `PRAGMA cipher_provider` = `commoncrypto` |
+| Linux (default) | `cargo build`                                             | system `libcrypto` (dynamic, `-lcrypto`)                                                                                                        | System libcrypto at link and run time (needs OpenSSL dev headers/libs on the build host). No `openssl-sys` crate in the graph                          |
+| Linux static    | `cargo build --features offtray-storage/vendored-openssl` | OpenSSL built from source by `openssl-src`, statically linked through `openssl-sys` (only for SQLCipher's page cipher; TLS stays Rustls/AWS-LC) | Static libcrypto inside the binary                                                                                                                     |
 
 Notes and findings:
 
@@ -253,7 +253,7 @@ Notes and findings:
 
 ## Migrations
 
-`MIGRATIONS` is a numbered, forward-only list; `SCHEMA_VERSION` = 2. Each
+`MIGRATIONS` is a numbered, forward-only list; `SCHEMA_VERSION` = 4. Each
 migration runs in one `BEGIN IMMEDIATE` transaction with its `schema_version`
 row (mirrored to `PRAGMA user_version`); a failure rolls back completely
 (`StorageError::Migration`, tested by sabotaging migration 2); preflight
@@ -271,10 +271,17 @@ migration: append one.
   `recovery_codes`, `one_time_codes`, `host_config`, `server_meta`, and two
   indexes. The split makes the migration test real: a version-1 database with
   synthetic data is migrated to head and its backfills are checked.
+- 3: the engine's additions (reconciliation generations, folder copies,
+  drafts in the outbox; see the engine README).
+- 4: authentication: `sessions.authenticated_at` (the sign-in time the
+  re-authentication rule uses; `NULL` reads as `created_at`) and
+  `one_time_codes.authenticated_at` (the sign-in time a session created with
+  the code inherits). The `attempts`/`max_attempts` columns stay but are no
+  longer used (codes are not burned by wrong guesses).
 
 ## Model, placement, views
 
-Ported from the legacy store; see its README for the long form.
+Ported from the TypeScript store that preceded this crate.
 
 - Each message has exactly one placement from its mailboxes' roles,
   precedence `trash > junk > drafts > inbox > sent > archive`; no special
@@ -373,20 +380,20 @@ async API, including the hop to the blocking pool. Measured 2026-11-30 on an
 Apple M5 Pro (18 cores, 48 GB), macOS 27.2, release build, default options
 (writer cache 4 MiB, 3 readers at 2 MiB):
 
-| Operation | p50 ms | p95 ms |
-| --- | ---: | ---: |
-| inbox, first page (50) | 0.14 | 0.15 |
-| inbox, page 11 | 0.15 | 0.15 |
-| inbox, one account | 0.14 | 0.14 |
-| done, first page | 0.11 | 0.11 |
-| view counts (incl. totals) | 20.5 | 20.7 |
-| search common word (30) | 5.5 | 5.6 |
-| search long-tail word | 2.8 | 3.0 |
-| search unique old token | 0.07 | 0.07 |
-| search two words | 6.7 | 6.7 |
-| search `from:` filter | 6.7 | 6.9 |
-| search unread only (filter) | 0.12 | 0.13 |
-| recipient suggestions (8) | 0.43 | 0.43 |
+| Operation                   | p50 ms | p95 ms |
+| --------------------------- | -----: | -----: |
+| inbox, first page (50)      |   0.14 |   0.15 |
+| inbox, page 11              |   0.15 |   0.15 |
+| inbox, one account          |   0.14 |   0.14 |
+| done, first page            |   0.11 |   0.11 |
+| view counts (incl. totals)  |   20.5 |   20.7 |
+| search common word (30)     |    5.5 |    5.6 |
+| search long-tail word       |    2.8 |    3.0 |
+| search unique old token     |   0.07 |   0.07 |
+| search two words            |    6.7 |    6.7 |
+| search `from:` filter       |    6.7 |    6.9 |
+| search unread only (filter) |   0.12 |   0.13 |
+| recipient suggestions (8)   |   0.43 |   0.43 |
 
 - Load: 100 000 messages with bodies in 10.1 s (9 900 messages/s).
 - Sizes: database 287.7 MiB (WAL 1.9 MiB after the run).

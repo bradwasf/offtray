@@ -14,34 +14,40 @@ implementations for tests and demo mode; the server adapts the storage
 crate's tables to them. Among workspace crates it depends only on
 `offtray-contracts`.
 
-Ported from `legacy/ts-backend/security` (whose README and tests were the
-specification for sessions, bootstrap, guards, cookies, rate limiting, the
-file secret store, AEAD, hybrid KEM/signatures, Argon2id and redaction).
-Domain labels changed from `shm-*` to `offtray-*`; nothing is wire-compatible
-with the legacy server, and nothing needs to be.
+Ported from the TypeScript backend that preceded it (removed from the
+repository), whose tests were the specification for sessions, bootstrap,
+guards, cookies, rate limiting, the file secret store, AEAD, hybrid
+KEM/signatures, Argon2id and redaction. Domain labels changed from `shm-*` to
+`offtray-*`; nothing is wire-compatible with that server, and nothing needs
+to be.
+
+The traits and managers most users need are re-exported at the crate root:
+`SecretStore`, `SessionStore`/`SessionManager`, `CodeStore`/`CodeManager`,
+`RecoveryStore`/`RecoveryCodeManager`, `PasskeyStore`/`PasskeyManager`
+(feature `passkeys`), `StoreError`, `SecretString`, `SecretBytes`, `Key32`.
 
 ## Modules
 
-| Module          | Contents                                                                                                    |
-| --------------- | ----------------------------------------------------------------------------------------------------------- |
-| `tokens`        | CSPRNG tokens and ids, constant-time comparison, SHA-384 token hashing, HMAC-SHA-512                        |
-| `secret`        | `SecretString`, `SecretBytes`, `Key32`: redacted `Debug`, wiped on drop                                     |
-| `clock`         | the contract's `Clock`/`SystemClock` re-exported, `ManualClock` for tests                                   |
-| `sessions`      | `SessionManager`, `SessionStore`, `MemorySessionStore`, CSRF                                                 |
-| `bootstrap`     | `BootstrapSecret` (desktop sidecar)                                                                         |
-| `codes`         | one-time codes (`owner_setup`, `pairing`): `CodeManager`, `CodeStore`, `MemoryCodeStore`                      |
-| `recovery`      | `RecoveryCodeManager`, `RecoveryStore`, `MemoryRecoveryStore`                                               |
-| `enrollment`    | `enroll_with_code`, `sign_in_with_recovery_code` (code/recovery + new session)                              |
-| `passkeys`      | `PasskeyManager`, `PasskeyStore`, `MemoryPasskeyStore`, `ChallengeStore` (feature `passkeys`, default on)    |
-| `guards`        | `HostPolicy` (Host and Origin checks), `OriginRule`, `HeaderInput`, `decide_forwarded`, `TrustedProxies`      |
-| `cookies`       | session cookie builder/parser                                                                               |
-| `host_config`   | `validate_host_config`, `ValidatedHostConfig`, `rp_id_change_invalidates_passkeys`                           |
-| `rate_limit`    | `TokenBucketLimiter`, `AuthRateLimiter` presets for the public routes                                       |
-| `secret_store`  | `SecretStore`, `MemorySecretStore`, `FileSecretStore`, `KeychainSecretStore` (macOS)                          |
-| `keys`          | `KeyMaterial`: database key, blob key, server secret                                                        |
-| `crypto`        | `aead`, `hkdf`, `hybrid_kem`, `hybrid_sig`, `kdf`                                                          |
-| `redact`        | sensitive header/field lists, `redact_json`, `scrub_credentials`, `SecurityEvent`                           |
-| `error`         | `StoreError`, shared by every persistence trait                                                             |
+| Module         | Contents                                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------------------------- |
+| `tokens`       | CSPRNG tokens and ids, constant-time comparison, SHA-384 token hashing, HMAC-SHA-512                      |
+| `secret`       | `SecretString`, `SecretBytes`, `Key32`: redacted `Debug`, wiped on drop                                   |
+| `clock`        | the contract's `Clock`/`SystemClock` re-exported, `ManualClock` for tests                                 |
+| `sessions`     | `SessionManager`, `SessionStore`, `MemorySessionStore`, CSRF                                              |
+| `bootstrap`    | `BootstrapSecret` (desktop sidecar)                                                                       |
+| `codes`        | one-time codes (`owner_setup`, `pairing`): `CodeManager`, `CodeStore`, `MemoryCodeStore`                  |
+| `recovery`     | `RecoveryCodeManager`, `RecoveryStore`, `MemoryRecoveryStore`                                             |
+| `enrollment`   | `enroll_with_code`, `sign_in_with_recovery_code` (code/recovery + new session)                            |
+| `passkeys`     | `PasskeyManager`, `PasskeyStore`, `MemoryPasskeyStore`, `ChallengeStore` (feature `passkeys`, default on) |
+| `guards`       | `HostPolicy` (Host and Origin checks), `OriginRule`, `HeaderInput`, `decide_forwarded`, `TrustedProxies`  |
+| `cookies`      | session cookie builder/parser                                                                             |
+| `host_config`  | `validate_host_config`, `ValidatedHostConfig`, `rp_id_change_invalidates_passkeys`                        |
+| `rate_limit`   | `TokenBucketLimiter`, `AuthRateLimiter` presets for the public routes                                     |
+| `secret_store` | `SecretStore`, `MemorySecretStore`, `FileSecretStore`, `KeychainSecretStore` (macOS)                      |
+| `keys`         | `KeyMaterial`: database key, blob key, server secret                                                      |
+| `crypto`       | `aead`, `hkdf`, `hybrid_kem`, `hybrid_sig`, `kdf`                                                         |
+| `redact`       | sensitive header/field lists, `redact_json`, `scrub_credentials`, `SecurityEvent`                         |
+| `error`        | `StoreError`, shared by every persistence trait                                                           |
 
 ## Traits the server implements over storage
 
@@ -67,7 +73,10 @@ pub trait SessionStore {                       // table `sessions`
     async fn delete_expired(&self, now: Instant) -> Result<u64, StoreError>;          // expires_at <= now
 }
 // SessionRecord { id: SessionId, token_hash: TokenHash /* 48 bytes */, csrf_secret: Key32,
-//                 kind: DeviceKind, device_name: String, created_at, last_seen_at, expires_at: Instant }
+//                 kind: DeviceKind, device_name: String, created_at, authenticated_at,
+//                 last_seen_at, expires_at: Instant }
+// authenticated_at: when the owner last signed in for this session (a pairing
+// code passes on its minter's; rotation keeps it): the re-authentication rule.
 
 #[async_trait]
 pub trait CodeStore {                          // table `one_time_codes`
@@ -75,14 +84,12 @@ pub trait CodeStore {                          // table `one_time_codes`
     /// Atomic consume (delete or mark used) of the unused code with this hash
     /// whose purpose is in `purposes`; expired codes are consumed and returned too.
     async fn take(&self, hash: &CodeHash, purposes: &[CodePurpose]) -> Result<Option<CodeRecord>, StoreError>;
-    /// +1 attempt on every unused code of `purpose` with expires_at > now;
-    /// delete those reaching max_attempts.
-    async fn record_failure(&self, purpose: CodePurpose, now: Instant) -> Result<FailureOutcome, StoreError>;
     async fn delete_purpose(&self, purpose: CodePurpose) -> Result<u64, StoreError>;
     async fn delete_expired(&self, now: Instant) -> Result<u64, StoreError>;
 }
 // CodeRecord { id: String, purpose: CodePurpose /* "owner_setup" | "pairing" */, hash: CodeHash /* 48 bytes */,
-//              created_at, expires_at: Instant, attempts: u32, max_attempts: u32, created_by: Option<SessionId> }
+//              created_at, expires_at: Instant, created_by: Option<SessionId>,
+//              authenticated_at: Option<Instant> /* inherited by a session created with it */ }
 
 #[async_trait]
 pub trait RecoveryStore {                      // table `recovery_codes`
@@ -141,18 +148,21 @@ fn csrf_token_for(&self, record: &SessionRecord) -> SecretString
 fn verify_csrf(&self, record: &SessionRecord, presented: Option<&str>) -> bool
 ```
 
-Bootstrap: `BootstrapSecret::new(secret: &str, max_failures: u32)`,
-`verify(&self, candidate: &str) -> BootstrapResult` (`Ok | Invalid | Locked |
-Consumed`), `state()`, `failures()`. Thread safe; exactly one caller wins.
+Bootstrap: `BootstrapSecret::new(secret: &str)`,
+`verify(&self, candidate: &str) -> BootstrapResult` (`Ok | Invalid |
+Consumed`), `state()`, `failures()` (diagnostics only: wrong attempts never
+lock it). Thread safe; exactly one caller wins.
 
 One-time codes (`codes`), recovery (`recovery`) and enrolment (`enrollment`):
 
 ```rust
 CodeManager::new(store: Arc<dyn CodeStore>, clock: Arc<dyn Clock>)   // or with_policies(..)
 async fn mint_owner_setup(&self) -> Result<IssuedCode, CodeError>          // print issued.code on the server console only
-async fn mint_pairing(&self, created_by: &SessionId) -> Result<IssuedCode, CodeError>   // issued.to_pairing_code()
+async fn mint_pairing(&self, minted_by: Option<(&SessionId, Instant /* its authenticated_at */)>) -> Result<IssuedCode, CodeError>
 async fn redeem(&self, input: &str, accept: &[CodePurpose]) -> Result<CodeRedemption, CodeError>
-    // Redeemed(record) | Rejected(Malformed | Invalid | Expired | LockedOut)
+    // Redeemed(record) | Rejected(Malformed | Invalid | Expired); a wrong guess changes nothing
+async fn cancel(&self, purpose: CodePurpose) -> Result<u64, CodeError>      // deletes unused codes
+// The one redemption implementation: the server runs it over the storage table.
 generate_code(format) / normalize_code(input) / CodeHash::of_code(canonical)
 
 RecoveryCodeManager::new(store: Arc<dyn RecoveryStore>, clock: Arc<dyn Clock>)
@@ -276,33 +286,35 @@ Request bodies of the authentication routes are never logged at all.
 
 ## Defaults
 
-| Setting                                  | Default                                                                  |
-| ---------------------------------------- | ------------------------------------------------------------------------ |
-| Session absolute lifetime                | 30 days (rotation does not extend it)                                    |
-| Session idle timeout                     | 7 days                                                                   |
-| Last-seen write throttle                 | at most once per 60 s per session                                        |
-| Session token                            | 256 bits, base64url (43 chars); stored as SHA-384                        |
-| Session id                               | 128 bits, base64url (22 chars)                                           |
-| CSRF token                               | HMAC-SHA-512, base64url (86 chars), per-session 256-bit key              |
-| Bootstrap secret                         | at least 43 chars; 5 wrong attempts lock it; single use                  |
-| Owner setup code                         | 20 chars (5x4) = 100 bits; 24 h; burned after 10 wrong attempts          |
-| Pairing code                             | 12 chars (3x4) = 60 bits; 10 min; burned after 5 wrong attempts; one active at a time |
-| Recovery codes                           | 10 codes, 28 chars (7x4) = 140 bits each; SHA-384; no lockout            |
-| Passkey challenge                        | 256 bits (generated by `webauthn-rs`); valid 120 s; single use; 64 pending at most |
-| Passkey policy                           | UV required; discoverable credential required; any attachment; attestation `none`; ES256, ES384, RS256 (`webauthn-rs` `secure_algs`; no EdDSA) |
-| Rate limits (per client / global)        | enroll 5 then 1/min / 20 then 1 per 15 s; passkey options 20, 1 per 3 s / 120, 1 per 0.5 s; passkey verify 10, 1 per 6 s / 60, 1/s; recovery 5, 1/min / 10, 1/min; bootstrap 5, 1 per 10 s / 10, 1 per 10 s |
-| Limiter memory                           | 10 000 keys per route (LRU), keys truncated to 128 bytes                 |
-| Argon2id                                 | 64 MiB, 3 passes, 4 lanes, 32-byte output, 16-byte salt; refuses < 19 MiB or < 2 passes, > 1 GiB, > 64 passes, > 16 lanes |
-| Secret value limit                       | 65 536 UTF-16 code units                                                 |
+| Setting                           | Default                                                                                                                                                                                                     |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Session absolute lifetime         | 30 days (rotation does not extend it)                                                                                                                                                                       |
+| Session idle timeout              | 7 days                                                                                                                                                                                                      |
+| Last-seen write throttle          | at most once per 60 s per session                                                                                                                                                                           |
+| Session token                     | 256 bits, base64url (43 chars); stored as SHA-384                                                                                                                                                           |
+| Session id                        | 128 bits, base64url (22 chars)                                                                                                                                                                              |
+| CSRF token                        | HMAC-SHA-512, base64url (86 chars), per-session 256-bit key                                                                                                                                                 |
+| Bootstrap secret                  | at least 43 chars; single use; never locked (rate limited by the server)                                                                                                                                    |
+| Owner setup code                  | 20 chars (5x4) = 100 bits; 24 h; single use; never burned by guesses                                                                                                                                        |
+| Pairing code                      | 12 chars (3x4) = 60 bits; 10 min; single use; one active at a time; never burned by guesses                                                                                                                 |
+| Recovery codes                    | 10 codes, 28 chars (7x4) = 140 bits each; SHA-384; no lockout                                                                                                                                               |
+| Passkey challenge                 | 256 bits (generated by `webauthn-rs`); valid 120 s; single use; 64 pending at most                                                                                                                          |
+| Passkey policy                    | UV required; discoverable credential required; any attachment; attestation `none`; ES256, ES384, RS256 (`webauthn-rs` `secure_algs`; no EdDSA)                                                              |
+| Rate limits (per client / global) | enroll 5 then 1/min / 20 then 1 per 15 s; passkey options 20, 1 per 3 s / 120, 1 per 0.5 s; passkey verify 10, 1 per 6 s / 60, 1/s; recovery 5, 1/min / 10, 1/min; bootstrap 5, 1 per 10 s / 10, 1 per 10 s |
+| Limiter memory                    | 10 000 keys per route (LRU), keys truncated to 128 bytes                                                                                                                                                    |
+| Argon2id                          | 64 MiB, 3 passes, 4 lanes, 32-byte output, 16-byte salt; refuses < 19 MiB or < 2 passes, > 1 GiB, > 64 passes, > 16 lanes                                                                                   |
+| Secret value limit                | 65 536 UTF-16 code units                                                                                                                                                                                    |
 
 Code entropy: the alphabet is Crockford base32 without `I L O U`
 (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`), 32 symbols, so each character is
 exactly 5 bits (`byte & 31` of a uniform byte is uniform). Input is
-upper-cased, `-`/space/tab are ignored, `O`→`0` and `I`/`L`→`1`. Every wrong
-attempt (including malformed input) is charged to all active codes of the
-accepted purposes; the probability of guessing a pairing code before it is
-burned is at most 5 / 2^60. The global enrol limiter additionally bounds how
-fast codes can be burned (at most 260 attempts in the first hour).
+upper-cased, `-`/space/tab are ignored, `O`→`0` and `I`/`L`→`1`. Wrong
+attempts are not charged to codes (security review F-06: burning codes on
+wrong guesses let anyone deny the owner sign-in). Guessing is bounded by the
+server's rate limits: the global enrolment bucket (20, then one per 15 s)
+allows about 60 attempts during a pairing code's 10 minutes against 2^60
+values (below 1e-16), and about 5 780 during a setup code's 24 hours against
+2^100.
 
 ## Request guards
 
@@ -317,11 +329,11 @@ character outside `[a-z0-9.:-]`.
 Origin (compared byte for byte; allowed: `http://127.0.0.1:<port>`,
 `http://localhost:<port>`, every registered `https://` origin):
 
-| `OriginRule`    | Requests                                         | `Sec-Fetch-Site` if sent   | `Origin`                                                     |
-| --------------- | ------------------------------------------------ | -------------------------- | ------------------------------------------------------------ |
-| `StateChanging` | every method except GET/HEAD (plus CSRF header)   | `same-origin`              | required, not `null`, allowed                                |
-| `EventStream`   | `GET /api/v1/events`                             | `same-origin`              | if sent: allowed, not `null`; one of the two headers required |
-| `SafeRead`      | other GET/HEAD, including navigations            | `same-origin` or `none`    | may be absent; if sent: allowed, not `null`                  |
+| `OriginRule`    | Requests                                        | `Sec-Fetch-Site` if sent | `Origin`                                                      |
+| --------------- | ----------------------------------------------- | ------------------------ | ------------------------------------------------------------- |
+| `StateChanging` | every method except GET/HEAD (plus CSRF header) | `same-origin`            | required, not `null`, allowed                                 |
+| `EventStream`   | `GET /api/v1/events`                            | `same-origin`            | if sent: allowed, not `null`; one of the two headers required |
+| `SafeRead`      | other GET/HEAD, including navigations           | `same-origin` or `none`  | may be absent; if sent: allowed, not `null`                   |
 
 A same-origin GET (navigation, fetch, `EventSource`) carries no `Origin`
 (fetch "basic" tainting); a typed URL or bookmark sends `Sec-Fetch-Site:
@@ -456,17 +468,17 @@ tests.
 
 ## Library choices
 
-| Crate                   | Version | License                                 | Use                                                                                 |
-| ----------------------- | ------- | --------------------------------------- | ----------------------------------------------------------------------------------- |
-| `aws-lc-rs`             | 1.19.0  | ISC AND (Apache-2.0 OR ISC)             | every primitive: AES-256-GCM, HKDF, HMAC, SHA-2/SHA-3, X25519, Ed25519, ML-KEM-768, ML-DSA-65, CSPRNG |
-| `argon2` (RustCrypto)   | 0.6.0   | MIT OR Apache-2.0                       | Argon2id (`alloc`, `zeroize`)                                                       |
-| `webauthn-rs`           | 0.6.2   | **MPL-2.0** (deny.toml exception)       | WebAuthn relying party, feature `conditional-ui` only (see below)                   |
-| `security-framework`    | 3.7.0   | MIT OR Apache-2.0                       | macOS Keychain (macOS targets only)                                                 |
-| `rustix`                | 1.1.6   | Apache-2.0 (LLVM exc.) OR Apache-2.0 OR MIT | safe `getuid()` for file ownership checks (Unix only)                           |
-| `zeroize`               | 1.9.2   | Apache-2.0 OR MIT                       | wiping secrets                                                                      |
-| `unicode-normalization` | 0.1.26  | (MIT OR Apache-2.0) AND Unicode-3.0     | NFC for passphrases                                                                 |
-| `base64`, `serde`, `serde_json`, `thiserror`, `async-trait`, `tokio` (`sync`, `rt`) | | MIT/Apache-2.0 | plumbing                                                            |
-| dev: `ml-dsa` 0.1.2, `ciborium` 0.2.2 | | Apache-2.0 OR MIT / Apache-2.0  | cross-check ML-DSA-65; CBOR for the test authenticator                              |
+| Crate                                                                               | Version | License                                     | Use                                                                                                   |
+| ----------------------------------------------------------------------------------- | ------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `aws-lc-rs`                                                                         | 1.19.0  | ISC AND (Apache-2.0 OR ISC)                 | every primitive: AES-256-GCM, HKDF, HMAC, SHA-2/SHA-3, X25519, Ed25519, ML-KEM-768, ML-DSA-65, CSPRNG |
+| `argon2` (RustCrypto)                                                               | 0.6.0   | MIT OR Apache-2.0                           | Argon2id (`alloc`, `zeroize`)                                                                         |
+| `webauthn-rs`                                                                       | 0.6.2   | **MPL-2.0** (deny.toml exception)           | WebAuthn relying party, feature `conditional-ui` only (see below)                                     |
+| `security-framework`                                                                | 3.7.0   | MIT OR Apache-2.0                           | macOS Keychain (macOS targets only)                                                                   |
+| `rustix`                                                                            | 1.1.6   | Apache-2.0 (LLVM exc.) OR Apache-2.0 OR MIT | safe `getuid()` for file ownership checks (Unix only)                                                 |
+| `zeroize`                                                                           | 1.9.2   | Apache-2.0 OR MIT                           | wiping secrets                                                                                        |
+| `unicode-normalization`                                                             | 0.1.26  | (MIT OR Apache-2.0) AND Unicode-3.0         | NFC for passphrases                                                                                   |
+| `base64`, `serde`, `serde_json`, `thiserror`, `async-trait`, `tokio` (`sync`, `rt`) |         | MIT/Apache-2.0                              | plumbing                                                                                              |
+| dev: `ml-dsa` 0.1.2, `ciborium` 0.2.2                                               |         | Apache-2.0 OR MIT / Apache-2.0              | cross-check ML-DSA-65; CBOR for the test authenticator                                                |
 
 **ML-DSA source.** ML-DSA-44/65/87 are **stable** in `aws-lc-rs` since
 1.18.0 (`aws_lc_rs::signature::{ML_DSA_65, ML_DSA_65_SIGNING, PqdsaKeyPair}`;
@@ -501,12 +513,12 @@ file-level weak-copyleft license on a mature, widely deployed library.
 Candidates evaluated against `deny.toml` in throwaway projects (November
 2026):
 
-| Library                     | Crypto backend                     | `cargo deny` (before the exception)                                               | Maturity                                           |
-| --------------------------- | ---------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `webauthn-rs` 0.6.2         | RustCrypto via `crypto-glue` (no OpenSSL since 0.6) | licenses: MPL-2.0 (now excepted per crate)                       | the reference Rust RP (kanidm), ~10M downloads     |
-| `webauthn_rp` 0.3.0         | RustCrypto (`rsa` 0.9, `p256` 0.13) | advisories FAILED: RUSTSEC-2023-0071 (Marvin, `rsa` 0.9), RUSTSEC-2026-0620, RUSTSEC-2026-0387 | single maintainer, last release April 2025 |
-| `structured-webauthn` 0.1.1 | RustCrypto                         | ok                                                                                | fork of `webauthn_rp`, first release October 2026  |
-| `passkey-auth` 0.3.2        | RustCrypto                         | ok                                                                                | since May 2026, single maintainer, 0.3.x days old  |
+| Library                     | Crypto backend                                      | `cargo deny` (before the exception)                                                            | Maturity                                          |
+| --------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `webauthn-rs` 0.6.2         | RustCrypto via `crypto-glue` (no OpenSSL since 0.6) | licenses: MPL-2.0 (now excepted per crate)                                                     | the reference Rust RP (kanidm), ~10M downloads    |
+| `webauthn_rp` 0.3.0         | RustCrypto (`rsa` 0.9, `p256` 0.13)                 | advisories FAILED: RUSTSEC-2023-0071 (Marvin, `rsa` 0.9), RUSTSEC-2026-0620, RUSTSEC-2026-0387 | single maintainer, last release April 2025        |
+| `structured-webauthn` 0.1.1 | RustCrypto                                          | ok                                                                                             | fork of `webauthn_rp`, first release October 2026 |
+| `passkey-auth` 0.3.2        | RustCrypto                                          | ok                                                                                             | since May 2026, single maintainer, 0.3.x days old |
 
 What this crate adds on top of `webauthn-rs`, and why:
 
@@ -552,13 +564,14 @@ parsing beside AWS-LC.
 - **Public suffixes.** The RP ID check does not embed the Public Suffix
   List; an RP ID that is a public suffix (e.g. `ts.net`) passes here and
   then fails in the browser. It cannot weaken anything.
-- **Lockout as denial of service.** Wrong guesses burn the active pairing or
-  setup code; an attacker within the rate limits can force the owner to mint
-  a new pairing code (or restart the server for a new setup code). Passkey
-  challenges are evicted oldest-first beyond 64 pending, so a flood within
-  the rate limit can evict a legitimate ceremony.
-- **Rate limiter state is per process** and resets on restart; it does not
-  replace the per-code attempt limits.
+- **Rate-limit exhaustion as denial of service.** Codes are no longer burned
+  by guesses, but an attacker within reach of the sign-in routes can keep
+  the global buckets empty for a while (the per-client buckets and a trusted
+  proxy setting limit this). Passkey challenges are evicted oldest-first
+  beyond 64 pending, so a flood within the rate limit can evict a legitimate
+  ceremony.
+- **Rate limiter state is per process** and resets on restart; with no
+  per-code attempt limit, the entropy plus the limits are the bound.
 - **Forwarded headers** support `X-Forwarded-*` only, not RFC 7239
   `Forwarded`.
 - **ML-KEM KATs.** AWS-LC does not expose deterministic encapsulation, so

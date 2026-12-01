@@ -465,6 +465,19 @@ pub enum OutboxStatus {
     Cancelled,
 }
 
+/// An owner decision an outbox item waits for (see `OutboxItem::actions`).
+/// Sends are never retried automatically.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutboxAction {
+    /// An `unknown` send did go out: finalise as sent, discard the draft.
+    MarkSent,
+    /// Return the draft to Drafts (an `unknown` send or a held one).
+    RestoreDraft,
+    /// Send a held scheduled send now.
+    SendNow,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OutboxItem {
@@ -483,6 +496,10 @@ pub struct OutboxItem {
     pub error_category: Option<ErrorCategory>,
     #[serde(deserialize_with = "crate::wire::nullable")]
     pub error_message: Option<String>,
+    /// Owner decisions this item waits for (usually none): `unknown` sends
+    /// offer `MarkSent`/`RestoreDraft`, held scheduled sends
+    /// `SendNow`/`RestoreDraft`.
+    pub actions: Vec<OutboxAction>,
 }
 
 /* -------------------------------------------------------------- preferences */
@@ -758,6 +775,7 @@ crate::no_bounds!(
     SyncCoverage,
     SyncProgress,
     OutboxItem,
+    OutboxAction,
 );
 
 impl Validate for EmailAddress {

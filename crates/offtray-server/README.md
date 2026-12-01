@@ -23,7 +23,7 @@ environment.
 ```sh
 offtray-server init                 # creates ~/Library/Application Support/app.offtray.server
                                     # (macOS) or ~/.local/share/offtray, keys and offtray.toml
-offtray-server run                  # prints: Owner setup code: XXXX-XXXX-XXXX-XXXX-XXXX
+offtray-server run                  # on a terminal, prints: Owner setup code: XXXX-XXXX-XXXX-XXXX-XXXX
 open http://127.0.0.1:8484          # enter the code: you are the owner
 ```
 
@@ -53,7 +53,7 @@ existing Keychain items stop it before anything is written.
   directory **outside** the data directory, by default the sibling
   `<data-dir>.keys`. The path is printed; back it up separately.
 
-### `run [--config FILE] [--data-dir DIR] [--listen ADDR:PORT] [--allow-non-loopback] [--tls-cert FILE --tls-key FILE] [--origin URL]... [--relying-party-id NAME] [--demo] [--web-root DIR] [--log LEVEL]`
+### `run [--config FILE] [--data-dir DIR] [--listen ADDR:PORT] [--allow-non-loopback] [--tls-cert FILE --tls-key FILE] [--origin URL]... [--relying-party-id NAME] [--demo] [--demo-fixture FILE] [--web-root DIR] [--log LEVEL]`
 
 Headless mode. Listens on `127.0.0.1:8484` unless configured otherwise. A
 non-loopback address needs `--allow-non-loopback` (or `allow_non_loopback =
@@ -61,33 +61,58 @@ true`) **and** prints a warning; it never relaxes any guard. With
 `--tls-cert/--tls-key` the listener speaks HTTPS through `offtray-tls`'s
 server configuration (TLS 1.3 only, `X25519MLKEM768` preferred).
 
-While nobody owns the server, it mints an **owner setup code** and prints it
-to stderr with one sentence on what to do. `--origin` (repeatable) and
+While nobody owns the server, it mints an **owner setup code**. When stderr
+is a terminal it is printed there with one sentence on what to do. When it is
+not (a service manager, whose logs other accounts may read: security review
+F-07), the code is **not printed**: it is written to `<data-dir>/setup-code.txt`
+(0600, replaced at every start) and only that path is printed. The file is
+deleted once the code was used (and at a start that finds the server owned). `--origin` (repeatable) and
 `--relying-party-id` register HTTPS origins at first start, so the very
 first enrolment can happen through a proxy such as Tailscale Serve; later
 changes are made in the UI (Settings > Hosting). `--demo` creates the two mock
 accounts when the database has none. SIGINT/SIGTERM stop it gracefully.
+
+`--demo-fixture FILE` is **test data only** (the end-to-end suite uses it):
+together with `--demo` it delivers the synthetic messages of a fixture pack
+(`fixtures/*.json`, `messages[].rawBase64`, e.g. `hostile-html.json`) into the
+personal demo account through the mock provider, once (idempotent by
+Message-ID), and makes a demo send whose subject contains `[e2e:uncertain]`
+report an uncertain outcome (to exercise "delivery uncertain"). It is refused
+without `--demo`, is not a configuration key or an API option, and never
+touches a real provider.
 
 ### `setup-code`
 
 Before the owner enrolled: a new owner setup code (24 h; the previous one stops
 working). Afterwards: a **pairing code** (10 min) that signs in one device.
 That is the console's way back in for whoever controls the machine; it works
-while the server runs (the store is shared between processes).
+while the server runs (the store is shared between processes). Like `run`, it
+prints the code only on a terminal; otherwise it writes `setup-code.txt` in
+the data directory (0600) and prints where (the file is deleted once a code
+was redeemed). A session signed in with a console pairing code counts as a
+fresh sign-in (the console proves local presence).
 
-### `doctor`
+### `doctor [--backup DIR]`
 
 Checks modes of the configuration, data and key directories and files, that
 the keys are available, that the database file has no plaintext header, opens
 with the keys and passes an integrity check, that the secret store opens, the
-listen address, the TLS files and the configured origins. Prints a report with
-paths and outcomes, never key material; exits 1 when something fails.
+listen address, the TLS files and the configured origins. With `--backup DIR`
+it also checks a backup: directory mode, encryption, that it opens with this
+installation's keys and passes an integrity check (on a private temporary
+copy: the backup is not modified), and that its attachment files are there.
+Prints a report with paths and outcomes, never key material; exits 1 when
+something fails.
 
 ### `backup --out DIR`
 
 A consistent, encrypted snapshot (storage's `VACUUM INTO` plus the encrypted
 blob files it references) into a new or empty directory outside the data
-directory, while the server runs. It opens only with the same keys.
+directory, while the server runs. It opens only with the same keys. The
+summary it prints says what is **not** included and why: the keys (kept apart
+from the data on purpose; the backup is useless without them) and the provider
+credentials (`secrets.json` and `secret-store.key` for key-file installs, the
+Keychain otherwise): back both up separately. `doctor --backup DIR` checks it.
 
 ### `desktop-host`
 
@@ -95,20 +120,21 @@ The desktop app's sidecar; see "Desktop host mode".
 
 ## Configuration (`<data-dir>/offtray.toml`)
 
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `data_dir` | | Absolute path of the data directory |
-| `keys.source` | `keychain` (macOS), `files` | Where the three keys live |
-| `keys.key_dir` | `<data_dir>.keys` | Key files; must be outside `data_dir` |
-| `keys.keychain_service` | `app.offtray.server` | Keychain service of the keys; provider credentials use `<service>.secrets` |
-| `listen.address` | `127.0.0.1:8484` | Listen address |
-| `listen.allow_non_loopback` | `false` | Required for any other address |
-| `listen.tls_cert`, `listen.tls_key` | unset | PEM chain and key for built-in HTTPS |
-| `access.origins` | `[]` | HTTPS origins registered at first start (`https://host[:port]`) |
-| `access.relying_party_id` | unset | WebAuthn RP ID for those origins (enables passkeys) |
-| `server.demo` | `false` | Demo accounts when there are none |
-| `server.log` | `normal` | `quiet`, `normal` or `debug` (stderr) |
-| `server.web_root` | embedded | Serve the UI from a directory (development) |
+| Key                                 | Default                     | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ----------------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `data_dir`                          |                             | Absolute path of the data directory                                                                                                                                                                                                                                                                                                                                                                                           |
+| `keys.source`                       | `keychain` (macOS), `files` | Where the three keys live                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `keys.key_dir`                      | `<data_dir>.keys`           | Key files; must be outside `data_dir`                                                                                                                                                                                                                                                                                                                                                                                         |
+| `keys.keychain_service`             | `app.offtray.server`        | Keychain service of the keys; provider credentials use `<service>.secrets`                                                                                                                                                                                                                                                                                                                                                    |
+| `listen.address`                    | `127.0.0.1:8484`            | Listen address                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `listen.allow_non_loopback`         | `false`                     | Required for any other address                                                                                                                                                                                                                                                                                                                                                                                                |
+| `listen.tls_cert`, `listen.tls_key` | unset                       | PEM chain and key for built-in HTTPS                                                                                                                                                                                                                                                                                                                                                                                          |
+| `access.origins`                    | `[]`                        | HTTPS origins registered at first start (`https://host[:port]`)                                                                                                                                                                                                                                                                                                                                                               |
+| `access.relying_party_id`           | unset                       | WebAuthn RP ID for those origins (enables passkeys)                                                                                                                                                                                                                                                                                                                                                                           |
+| `access.trusted_proxies`            | `[]`                        | Exact addresses of reverse proxies in front of the server (e.g. `["127.0.0.1"]` for Tailscale Serve or a local proxy). Only for requests from these addresses is the client address taken from `X-Forwarded-For` (right-most untrusted entry), and only for **rate limiting**: never for authentication, the scheme, or the Host/Origin guards. Without it, every client behind a proxy shares the proxy's rate-limit buckets |
+| `server.demo`                       | `false`                     | Demo accounts when there are none                                                                                                                                                                                                                                                                                                                                                                                             |
+| `server.log`                        | `normal`                    | `quiet`, `normal` or `debug` (stderr)                                                                                                                                                                                                                                                                                                                                                                                         |
+| `server.web_root`                   | embedded                    | Serve the UI from a directory (development)                                                                                                                                                                                                                                                                                                                                                                                   |
 
 Unknown keys are refused. Command-line flags override the file.
 
@@ -120,6 +146,7 @@ Unknown keys are refused. Command-line flags override the file.
   mail.db, -wal, -shm      0600  SQLCipher database (offtray-storage)
   blobs/                   0700  AES-256-GCM blob store
   secrets.json             0600  provider credentials, AES-256-GCM (key-file installs only)
+  setup-code.txt           0600  the console code when stderr is not a terminal; deleted once used
 <data-dir>.keys/           0700  (key-file installs)
   database.key blob.key server-secret.key secret-store.key   0600, 32 raw bytes each
 ```
@@ -138,10 +165,11 @@ no route can skip a step:
    registered origin's host (`HostPolicy` from `offtray-security`, rebuilt
    when the host configuration changes). Anything else is `403 forbidden`.
 2. **Forwarded and proxy identity headers are ignored** (`X-Forwarded-*`,
-   `Forwarded`, `X-Real-IP`, `Remote-User`, ...). The rate-limit key goes
-   through `decide_forwarded` with an empty `TrustedProxies`, so a trusted
-   proxy can be configured later without restructuring; none can be in this
-   version.
+   `Forwarded`, `X-Real-IP`, `Remote-User`, ...) for everything but one
+   thing: when the request comes from an address listed in
+   `access.trusted_proxies`, the rate-limit key is the client address from
+   `X-Forwarded-For` (`decide_forwarded`, right-most untrusted entry). Never
+   authentication, never the Host/Origin guards (security review F-05).
 3. **Origin**: required and exact on every non-GET/HEAD request; on the event
    stream `Origin` or `Sec-Fetch-Site: same-origin` is required; on other GETs a
    foreign `Origin` or a cross-site `Sec-Fetch-Site` is refused. The OAuth
@@ -152,46 +180,76 @@ no route can skip a step:
    callback) and the expensive session routes per session (search, account
    test/create, OAuth start, actions with a bulk cost, uploads, pairing
    codes). `429 rate_limited` with `retryAfterSeconds` and `Retry-After`.
-5. **Session**: the cookie (`offtray_session`, or `__Host-offtray_session`
-   with `Secure` on a registered HTTPS origin; `HttpOnly`, `SameSite=Strict`,
-   `Path=/`, never `Domain`) is validated on every request: absolute expiry
-   (30 days), idle timeout (7 days), revocation. `401 unauthenticated`.
-6. **CSRF**: `X-CSRF-Token` on every non-GET session route, exactly once.
-   `403 csrf_failed`.
-7. **Body**: per-route size limits (declared length refused before reading;
-   streamed bodies cut off as soon as they exceed), `application/json`
-   required for JSON bodies, no body on routes without one. `413`, `400`.
-8. **Handler** under a timeout (30 s; account test/create 90 s; bodies,
+   Requests without a session (public routes) also share a budget of 32 in
+   flight at once, so anonymous clients can never occupy every handler.
+5. **Session: two credentials** (security review F-02). The cookie
+   (`offtray_session`, or `__Host-offtray_session` with `Secure` on a
+   registered HTTPS origin; `HttpOnly`, `SameSite=Strict`, `Path=/`, never
+   `Domain`) **and** the session token in `X-CSRF-Token` (the header keeps
+   its name; exactly once) on **every** session route, GET, attachment
+   downloads and the event stream included. Browser cookies are not
+   isolated by port, so every other service on `127.0.0.1` that the owner's
+   browser visits sees the loopback cookie; it is worthless alone. The token
+   is issued only in the `SessionInfo` of a sign-in (`enroll`,
+   `passkeyLoginVerify`, `recoverySignIn`, `desktopExchange`) and of a
+   passkey registration (rotation); `GET /auth/session` needs it like every
+   other route, so a cookie-only request cannot obtain it. Missing, wrong,
+   foreign or repeated: `401 unauthenticated`. Absolute expiry (30 days),
+   idle timeout (7 days) and revocation are checked on every request.
+   Headless owners should still prefer the registered HTTPS origin
+   (`__Host-` cookie, nothing shared with other loopback services).
+6. **Body**: per-route size limits (declared length refused before reading;
+   streamed bodies cut off as soon as they exceed), a total read deadline
+   (15 s; 60 s for large drafts; 120 s for uploads, which need a session),
+   `application/json` required for JSON bodies. `413`, `400`.
+7. **Handler** under a timeout (30 s; account test/create 90 s; bodies,
    attachments and uploads 120 s; the event stream none). Inputs are validated
    with the contract types and `validate()`; validation errors carry field
    paths, never values. Engine errors map to their code; unknown failures are
    `500 internal` with nothing leaked.
 
-Connections: at most 256 (64 in desktop host mode), 10 s to send request
-headers, 10 s for the TLS handshake. No CORS: no `OPTIONS` route, no
+Connections (security review F-03): at most 256 (64 in desktop host mode)
+and 64 per client address; when either cap is reached the **oldest
+connection that never carried an authenticated request** is closed to make
+room (a new connection is refused only when every candidate is signed in), so
+idle or slow anonymous connections cannot lock the owner out. 10 s to send
+request headers, which hyper also applies to the idle time between keep-alive
+requests; 10 s for the TLS handshake; the body deadline above. The event
+stream is a response, so these read timeouts do not end it; it stays bounded
+per session (4) and in total (64). No CORS: no `OPTIONS` route, no
 `Access-Control-*` header on any response. Unknown `/api/*` paths and wrong
 methods on API paths are JSON `404 not_found`.
 
 ### Sign-in
 
-- **Owner setup**: printed to the console only, 20 characters (100 bits), 24 h,
-  burned after 10 wrong attempts, single use. The first successful enrolment
-  makes the server owned; setup codes are never accepted again (a setup-format
-  code after that answers `409 conflict`).
-- **Pairing codes**: minted by a signed-in device (or `setup-code` on the
-  console), 12 characters (60 bits), 10 min, one active at a time, burned after
-  5 wrong attempts; the attempt that burns it answers `429` with
-  `retryAfterSeconds`. Wrong, used or expired codes are `401`.
+- **Owner setup**: to the console only (terminal, or the 0600 file), 20
+  characters (100 bits), 24 h, single use. The first successful enrolment
+  makes the server owned; setup codes are never accepted again (a
+  setup-format code after that answers `409 conflict`).
+- **Pairing codes**: minted by a signed-in device with a recent sign-in (or
+  `setup-code` on the console), 12 characters (60 bits), 10 min, one active
+  at a time. Cancelling deletes them. Wrong, used or expired codes are `401`.
+- **No lockout** (security review F-06): wrong guesses never burn a code or
+  lock the bootstrap secret; that only gave an attacker a way to deny the
+  owner sign-in. Guessing is bounded by the rate limits instead: the global
+  enrolment bucket allows 20 attempts, then one per 15 s, so a pairing code's
+  10 minutes allow at most about 60 guesses against 2^60 values (success
+  probability below 1e-16), and a setup code's 24 hours about 5 780 against
+  2^100. Codes stay single use, expire, and are compared in constant time.
+  The UI's countdown follows `429 rate_limited` only.
 - **Passkeys** (WebAuthn through `PasskeyManager`, `webauthn-rs`): only on a
   registered HTTPS origin with a relying-party ID; elsewhere the passkey routes
   answer `412 precondition_failed`. Registration rotates the session (new
-  token, id and CSRF token). Ceremony state stays in memory (a restart means
+  token, id and session token, returned in the response as
+  `PasskeyRegistration.session`; the sign-in time is kept). Registration
+  needs a recent sign-in. Ceremony state stays in memory (a restart means
   the user retries). Changing the RP ID deletes the passkeys registered under
   the old one, records how many in the security log and logs a warning.
 - **Recovery codes**: 10 codes, shown once, stored as hashes, single use;
   regenerating invalidates the previous set.
-- **Desktop bootstrap**: the per-launch secret from `init`, single use, locked
-  after 5 wrong attempts; creates a `desktop` session.
+- **Desktop bootstrap**: the per-launch secret from `init` (256 bits),
+  single use, rate limited, never locked by wrong attempts; creates a
+  `desktop` session.
 - **Fixation**: every sign-in creates a new token; a token the client brings is
   never adopted, and a valid session presented while signing in again is
   revoked.
@@ -200,13 +258,23 @@ Codes are case-insensitive and ignore `-` and whitespace.
 
 ### Sensitive changes (re-authentication rule)
 
-Changing the host configuration, regenerating recovery codes, deleting a
-passkey and removing an account require, in addition to the session, CSRF token
-and Origin check every write has, a **recent sign-in**: a browser session
-created less than **60 minutes** ago, or a **desktop** session (proved local
-presence through the app's private pipe and is renewed at every launch).
-Otherwise `403 forbidden` asks the owner to sign out and in again. Note that a
-session rotation (passkey registration) counts as a new sign-in.
+Changing the host configuration, regenerating recovery codes, registering
+or deleting a passkey, **minting a pairing code** and removing an account
+require, in addition to the session, its token and the Origin check every
+write has, a **recent sign-in**: a browser session whose owner signed in less
+than **60 minutes** ago, or a **desktop** session (proved local presence
+through the app's private pipe and is renewed at every launch). Otherwise
+`403 forbidden`; the UI offers "Sign out and sign in again".
+
+The sign-in time is the session's `authenticated_at` (security review
+F-01), which nothing a session can mint for itself renews: a session signed
+in with a pairing code inherits the **minting session's** sign-in time (a
+console `setup-code` pairing code counts as a fresh sign-in, the console
+proves local presence), and a rotation (passkey registration) keeps it.
+Because pairing and passkey registration themselves need a recent sign-in,
+an old or stolen session cannot turn itself into a fresh one. The owner's
+first session (setup code) is fresh, so first-run setup (recovery codes,
+a passkey, pairing a second device) works within the hour.
 
 ### Last-passkey rule
 
@@ -279,7 +347,7 @@ cookies, tokens, codes, keys, addresses, subjects or filenames. `webauthn_rs*`
 and third-party crates stay at `warn`. Auth events (sign-ins, failures,
 lockouts, codes issued, passkeys added/removed, recovery codes, host changes,
 revocations, accounts added/removed, backups) go to the `security_events`
-table without secrets. Guard rejections (Host, Origin, CSRF, rate limits) are
+table without secrets. Guard rejections (Host, Origin, session token, rate limits) are
 logged only, so an attacker cannot turn them into database writes.
 
 ## HTTP API
@@ -380,10 +448,10 @@ corepack pnpm --filter @offtray/web exec vite build --watch --outDir /tmp/offtra
 offtray-server run --data-dir /tmp/offtray-demo --web-root /tmp/offtray-web
 ```
 
-The Vite dev server's proxy (`OFFTRAY_API_TARGET`) does not work against a
-real server: it keeps `Host: localhost:5173` and the page's `Origin`, which the
-Host and Origin guards reject by design. `pnpm --filter @offtray/web dev:fake`
-runs the UI against its in-memory fake API.
+A Vite dev-server proxy cannot work against a real server: it keeps `Host:
+localhost:5173` and the page's `Origin`, which the Host and Origin guards
+reject by design (the web package no longer offers one). `pnpm --filter
+@offtray/web dev:fake` runs the UI against its in-memory fake API.
 
 ## Runtime, footprint, QoS
 
@@ -396,6 +464,14 @@ runs the UI against its in-memory fake API.
   no-op (use the service manager's `Nice=`).
 - No timers of its own while idle except one keep-alive per open event stream
   every 50 s (which also re-validates the session).
+- **Regression guard**: `tests/process.rs` `idle_footprint` (ignored by
+  default) runs the real release binary in demo mode, waits for the sync,
+  the backfill and the prefetch, holds one event stream open, and asserts
+  that over 60 idle seconds CPU time grows by at most 20 ms (`ps`, 10 ms
+  resolution) and that the engine and providers log nothing (debug level):
+  `cargo test --release -p offtray-server --test process -- --ignored --nocapture idle_footprint`.
+  Measured 2026-11-30 (macOS, Apple Silicon): `cpu 120 ms -> 120 ms (+0 ms
+over 60 s); engine/provider log lines in the window: 0`.
 - Measured 2026-11-30 (release build, demo data with both accounts synced,
   one open event stream, macOS 27 on Apple Silicon), after 5.5 minutes idle:
   `top -l 4 -s 30 -stats cpu,mem,idlew,th` showed 0.0 % CPU and 0 idle
@@ -408,10 +484,11 @@ runs the UI against its in-memory fake API.
 
 ## Features
 
-| Feature | Default | Meaning |
-| --- | --- | --- |
-| `engine` | on | Compose the real engine (`offtray_engine::build_engine`). Off: a stand-in answers `unavailable` for provider work (reads from storage still work) |
-| `imap` | on | The generic IMAP + SMTP provider (`offtray-provider-imap`, `offtray-tls`) |
+| Feature  | Default | Meaning                                                                                                                                                                                                                                                                                                                 |
+| -------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `engine` | on      | Compose the real engine (`offtray_engine::build_engine`). Off: a stand-in answers `unavailable` for provider work (reads from storage still work)                                                                                                                                                                       |
+| `imap`   | on      | The generic IMAP + SMTP provider (`offtray-provider-imap`, `offtray-tls`)                                                                                                                                                                                                                                               |
+| `gmail`  | on      | The Gmail API provider with bring-your-own OAuth client (`offtray-provider-gmail`), always Google's endpoints. Its `test-endpoints` feature is enabled only in this crate's dev-dependencies (`tests/gmail.rs` proves a build cannot point it elsewhere). Removing an account revokes its token at Google (best effort) |
 
 The mock provider is always composed (demo mode).
 
@@ -425,7 +502,8 @@ cargo test -p offtray-server
 - `tests/security_matrix.rs`: every route of `ROUTES` against a real server
   on a loopback socket (real storage and security, an engine double):
   anonymous, expired, idle and revoked sessions (401); missing, wrong, foreign
-  and repeated CSRF tokens (403); missing, `null`, foreign, other-port and
+  and repeated session tokens on every session route, GET and the event
+  stream included (401: the cookie alone never authenticates); missing, `null`, foreign, other-port and
   repeated `Origin`, cross-site and same-site fetches (403); 17 hostile `Host`
   forms plus missing and duplicated `Host` and forwarded hosts on every route,
   `/healthz` and static paths (403); forged forwarded and proxy identity
@@ -436,8 +514,10 @@ cargo test -p offtray-server
 - `tests/routes.rs`: the registered set equals the table; every table route
   reaches its handler and nothing else does.
 - `tests/auth_flows.rs`: owner setup end to end, pairing codes (mint, second
-  client, reuse, cancel, replacement, expiry, lockout), enrolment rate limit,
-  recovery codes, bootstrap single use / replay / lockout, fixation, devices
+  client, reuse, cancel, replacement, expiry, wrong guesses never burning a
+  code), the re-authentication rule for pairing and passkeys and pairing
+  never renewing it (F-01), enrolment rate limit, recovery codes, bootstrap
+  single use / replay / never locked, fixation, devices
   and revocation, logout/revocation ending the event stream, stream caps, the
   re-authentication rule, passkeys with a software authenticator on a
   simulated HTTPS origin (registration, rotation, login, replay, last-passkey
@@ -446,10 +526,19 @@ cargo test -p offtray-server
 - `tests/http_rules.rs`: attachment header matrix, hostile filenames, uploads,
   draft conflict without leaks, embedded UI and SPA fallback, directory web
   root without escapes, security headers on every response class, `/healthz`,
-  the OAuth callback page, event fan-out and lag.
+  the OAuth callback page, event fan-out and lag, and connection exhaustion
+  (F-03): idle and slow-body anonymous connections never lock out new
+  clients, idle keep-alive connections close, slow bodies are cut off.
+- `tests/security_matrix.rs` also: a trusted proxy keys rate limits by the
+  forwarded client, an untrusted one cannot (F-05).
 - `tests/contract.rs`: real responses of every route validated against
   `packages/contracts/openapi.json` (`jsonschema`, formats on), error bodies
-  against `ApiError`.
+  against `ApiError`. The REAL engine's responses (demo mode) are validated
+  against the same contract by the end-to-end suite (`tests/e2e`, every
+  response through the route's Zod schema; `specs/contract.spec.ts`).
+- `tests/gmail.rs`: Gmail end to end with the real engine against the fake
+  Gmail API (redirect URI, OAuth start/consent/callback/status, account
+  creation, revocation on removal) and that a build always uses Google.
 - `tests/logs.rs`: canaries (bootstrap secret, cookies, CSRF tokens, codes,
   recovery codes, passwords, OAuth material, queries, filenames, hosts) never
   reach the logs at debug level.
@@ -457,7 +546,8 @@ cargo test -p offtray-server
   `X25519MLKEM768`; `__Host-` cookies and HSTS there.
 - `tests/broker.rs`, `tests/notifier.rs`: the secret broker; badge, activity
   and notifications.
-- `tests/process.rs`: the real binary: `desktop-host` (`init`/`ready`, secret
+- `tests/process.rs`: the real binary (the setup code is read from
+  `setup-code.txt`, never from stderr, which is a pipe there: F-07): `desktop-host` (`init`/`ready`, secret
   round trips, `fatal` on malformed init and on a wrong key, exit on
   `shutdown` and stdin EOF with the port released, stdout only protocol
   lines, port fallback), headless `init` + `run` with the setup code,
@@ -469,10 +559,10 @@ cargo test -p offtray-server
 
 - Built-in HTTPS serves registered origins only: `https://127.0.0.1:<port>` is
   not an allowed origin, so register the name you reach it by (`--origin`).
-- Rate limiters are per process; behind a reverse proxy every client shares
-  the proxy's address (no trusted-proxy configuration in this version).
+- Rate limiters are per process; behind a reverse proxy configure
+  `access.trusted_proxies`, or every client shares the proxy's buckets.
 - Dead event-stream connections are noticed at the next keep-alive (≤ 50 s).
-- Storage assigns its own ids to sessions and passkeys and has no "delete by
-  purpose" for one-time codes; see `src/auth/stores.rs` and
-  `src/auth/codes.rs` for how the adapters handle that.
+- Earlier desktop sessions are not revoked when the app exchanges a new
+  bootstrap secret at its next launch (they expire normally); changing that
+  touches the bootstrap exchange semantics the desktop app relies on.
 - No Linux build was run here.

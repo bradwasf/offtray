@@ -3,6 +3,7 @@ import { Banner, Button, IconButton, SegmentedControl, Spinner, TextField } from
 import { useQueryClient } from '@tanstack/react-query';
 import { Ban, Check, Globe, Lock, Plus, ShieldCheck, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { offerReauth } from '../overlays/reauth';
 import { call, errorMessage } from '../../api/client';
 import { qk } from '../../api/queries';
 import { PRODUCT_NAME, SERVER_BINARY } from '../../app/identity';
@@ -279,6 +280,7 @@ export function HostConfigEditor({ onSaved }: { onSaved?: (h: HostConfig) => voi
       onSaved?.(next);
     } catch (e) {
       setSaveError(`Not saved. ${errorMessage(e)}`);
+      offerReauth(e);
     } finally {
       setSaving(false);
     }

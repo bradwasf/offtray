@@ -35,3 +35,11 @@ pub mod tokens;
 
 pub use error::StoreError;
 pub use secret::{Key32, SecretBytes, SecretString};
+
+// The traits and types every user of the crate needs, at the root.
+pub use codes::{CodeManager, CodeStore};
+#[cfg(feature = "passkeys")]
+pub use passkeys::{PasskeyManager, PasskeyStore};
+pub use recovery::{RecoveryCodeManager, RecoveryStore};
+pub use secret_store::SecretStore;
+pub use sessions::{SessionManager, SessionStore};

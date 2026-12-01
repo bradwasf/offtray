@@ -101,10 +101,11 @@ impl Route {
             .filter_map(|seg| seg.strip_prefix('{').and_then(|s| s.strip_suffix('}')))
     }
 
-    /// True when the request must carry a valid CSRF token: session routes
-    /// with a method other than GET.
+    /// True when the request must carry the session token header
+    /// (`X-CSRF-Token`): every session route, GET and the event stream
+    /// included. The cookie alone never authenticates.
     pub fn requires_csrf(&self) -> bool {
-        matches!(self.auth, RouteAuth::Session) && !matches!(self.method, Method::Get)
+        matches!(self.auth, RouteAuth::Session)
     }
 }
 
@@ -205,6 +206,7 @@ route_table! {
     SendDraft => "sendDraft", Post, "/drafts/{draftId}/send", Session;
     ListOutbox => "listOutbox", Get, "/outbox", Session;
     CancelOutboxItem => "cancelOutboxItem", Post, "/outbox/{outboxId}/cancel", Session;
+    ResolveOutboxItem => "resolveOutboxItem", Post, "/outbox/{outboxId}/resolve", Session;
     // events
     Events => "events", Get, "/events", Session;
 }
@@ -245,7 +247,8 @@ mod tests {
             "/api/v1/drafts/{draftId}/attachments/{attachmentId}"
         );
         assert!(r.requires_csrf());
-        assert!(!RouteName::GetSession.route().requires_csrf());
+        assert!(RouteName::GetSession.route().requires_csrf());
+        assert!(RouteName::Events.route().requires_csrf());
         assert!(!RouteName::Enroll.route().requires_csrf());
     }
 }

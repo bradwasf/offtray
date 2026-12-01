@@ -871,6 +871,7 @@
         "pattern": "^[A-Za-z0-9_-]+$",
         "type": "string"
       },
+      "OutboxAction": { "enum": ["mark_sent", "restore_draft", "send_now"], "type": "string" },
       "OutboxId": {
         "maxLength": 64,
         "minLength": 1,
@@ -881,6 +882,7 @@
         "additionalProperties": false,
         "properties": {
           "accountId": { "$ref": "#/components/schemas/AccountId" },
+          "actions": { "items": { "$ref": "#/components/schemas/OutboxAction" }, "type": "array" },
           "createdAt": { "$ref": "#/components/schemas/Instant" },
           "draftId": { "anyOf": [{ "$ref": "#/components/schemas/DraftId" }, { "type": "null" }] },
           "errorCategory": {
@@ -905,7 +907,8 @@
           "createdAt",
           "updatedAt",
           "errorCategory",
-          "errorMessage"
+          "errorMessage",
+          "actions"
         ],
         "type": "object"
       },
@@ -982,6 +985,15 @@
           "name": { "maxLength": 64, "minLength": 1, "type": "string" }
         },
         "required": ["challengeId", "name", "credential"],
+        "type": "object"
+      },
+      "PasskeyRegistration": {
+        "additionalProperties": false,
+        "properties": {
+          "passkey": { "$ref": "#/components/schemas/Passkey" },
+          "session": { "$ref": "#/components/schemas/SessionInfo" }
+        },
+        "required": ["passkey", "session"],
         "type": "object"
       },
       "PasswordAuth": {
@@ -1204,6 +1216,12 @@
           "remaining": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
         },
         "required": ["remaining", "generatedAt"],
+        "type": "object"
+      },
+      "ResolveOutboxRequest": {
+        "additionalProperties": false,
+        "properties": { "action": { "$ref": "#/components/schemas/OutboxAction" } },
+        "required": ["action"],
         "type": "object"
       },
       "SearchPage": {
@@ -2201,7 +2219,9 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Passkey" } }
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PasskeyRegistration" }
+              }
             },
             "description": "OK"
           },
@@ -3103,6 +3123,43 @@
             "schema": { "$ref": "#/components/schemas/OutboxId" }
           }
         ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/OutboxItem" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/outbox/{outboxId}/resolve": {
+      "post": {
+        "operationId": "resolveOutboxItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outboxId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/OutboxId" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ResolveOutboxRequest" }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

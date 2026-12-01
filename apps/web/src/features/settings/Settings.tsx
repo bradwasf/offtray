@@ -15,6 +15,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Info, Monitor, Moon, Plus, RefreshCw, Server, Smartphone, Sun, X } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
+import { offerReauth } from '../overlays/reauth';
 import { call, errorMessage } from '../../api/client';
 import { qk, useAccounts, usePrefs, useSession, useUpdatePreferences } from '../../api/queries';
 import { Wordmark } from '../../app/BootScreens';
@@ -60,6 +61,10 @@ export default function Settings({ section }: { section: SettingsSection }) {
       <Dialog.Portal>
         <Dialog.Overlay className="dialog-scrim" />
         <Dialog.Content className="settings" aria-describedby={undefined}>
+          {isMacShell() ? (
+            // The window's title-bar strip stays draggable over the settings sheet.
+            <div className="drag-strip" data-tauri-drag-region="" aria-hidden="true" />
+          ) : null}
           <nav className="settings__nav" aria-label="Settings sections">
             <Dialog.Title className="settings__title">Settings</Dialog.Title>
             <ul>
@@ -444,6 +449,7 @@ function AccountItem({ account: a }: { account: Account }) {
       await qc.invalidateQueries();
       showToast({ message: `${a.displayName} was removed from this server` });
     } catch (e) {
+      if (offerReauth(e)) return;
       showToast({ tone: 'danger', message: errorMessage(e) });
     }
   };
@@ -619,6 +625,7 @@ function Security() {
       await qc.invalidateQueries({ queryKey: qk.passkeys });
       showToast({ message: `Removed “${name}”` });
     } catch (e) {
+      if (offerReauth(e)) return;
       showToast({ tone: 'danger', message: errorMessage(e) });
     }
   };

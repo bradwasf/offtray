@@ -53,10 +53,20 @@ test('bridge: menu commands still arrive as shell-command events', async ({ page
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
 });
 
-test('boot screens in the shell keep the drag strip clear', async ({ page }) => {
+test('desktop client mode: a shell window on a headless server offers sign-in', async ({
+  page,
+}) => {
   await installShell(page);
   await page.goto(fakeUrl({ fake: { auth: 'signed-out', mode: 'headless' } }));
-  // Inside the desktop app with no session: the shell is expected to sign the window in.
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'This window isn’t signed in' })).toHaveCount(0);
+  await expect(page.locator('.drag-strip')).toHaveAttribute('data-tauri-drag-region', '');
+});
+
+test('boot screens in the shell keep the drag strip clear', async ({ page }) => {
+  await installShell(page);
+  await page.goto(fakeUrl({ fake: { auth: 'signed-out', mode: 'desktop-host' } }));
+  // Desktop host mode with no session: the app is expected to sign the window in.
   await expect(
     page.getByRole('heading', { level: 1, name: 'This window isn’t signed in' }),
   ).toBeVisible();

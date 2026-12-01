@@ -10,6 +10,7 @@ import {
   DraftKind,
   Mailbox,
   MessageBody,
+  OutboxAction,
   OutboxItem,
   Preferences,
   Priority,
@@ -127,6 +128,15 @@ export const PasskeyChallenge = z.object({
   options: z.record(z.string(), z.unknown()),
 });
 export type PasskeyChallenge = z.infer<typeof PasskeyChallenge>;
+
+/**
+ * A registered passkey and the session it rotated to: registration is a
+ * privilege change, so the session gets a new token, id and session token
+ * (the sign-in time is kept). Replace the stored session token with
+ * `session.csrfToken`.
+ */
+export const PasskeyRegistration = z.object({ passkey: Passkey, session: SessionInfo });
+export type PasskeyRegistration = z.infer<typeof PasskeyRegistration>;
 
 export const PasskeyRegisterVerify = z.object({
   challengeId: z.string().min(1).max(128),
@@ -431,6 +441,10 @@ export const SendDraftRequest = z.object({
 export type SendDraftRequest = z.infer<typeof SendDraftRequest>;
 
 export const OutboxList = z.object({ items: z.array(OutboxItem) });
+
+/** One owner decision about an outbox item (see `OutboxItem.actions`). */
+export const ResolveOutboxRequest = z.object({ action: OutboxAction });
+export type ResolveOutboxRequest = z.infer<typeof ResolveOutboxRequest>;
 export type OutboxList = z.infer<typeof OutboxList>;
 
 /* ------------------------------------------------------------------- search */
@@ -513,7 +527,12 @@ export interface RouteDef<
   /** Path below API_PREFIX, with `:name` placeholders. */
   path: string;
   /**
-   * `session`: valid session; non-GET also needs CSRF.
+   * `session`: the session cookie AND the session token in the `X-CSRF-Token`
+   *   header (`CSRF_HEADER`) on every request, GET and the event stream
+   *   included: the cookie alone never authenticates (another service on the
+   *   same loopback host may see it). Missing or wrong: `401 unauthenticated`.
+   *   The token is `SessionInfo.csrfToken`, issued only by the sign-in routes
+   *   and by `passkeyRegisterVerify` (rotation). Non-GET also needs `Origin`.
    * `public`: no session; strictly rate limited, Host and Origin still checked.
    * `bootstrap`: desktop sidecar exchange only.
    * `oauth_callback`: sessionless browser redirect authenticated by its single-use `state`.
@@ -582,12 +601,13 @@ export const routes = {
     auth: 'session',
     response: PasskeyChallenge,
   }),
+  /** Needs a recent sign-in. Rotates the session: store `session.csrfToken`. */
   passkeyRegisterVerify: route({
     method: 'POST',
     path: '/auth/passkeys/register/verify',
     auth: 'session',
     body: PasskeyRegisterVerify,
-    response: Passkey,
+    response: PasskeyRegistration,
   }),
   passkeyLoginOptions: route({
     method: 'POST',
@@ -907,6 +927,20 @@ export const routes = {
     params: z.object({ outboxId: OutboxId }),
     response: OutboxItem,
   }),
+  /**
+   * The owner's decision about an item that waits for one (`actions`): a
+   * send with an uncertain outcome, or a scheduled send held after its time
+   * passed while the server was offline. `409 conflict` when the item does
+   * not offer that action (any more).
+   */
+  resolveOutboxItem: route({
+    method: 'POST',
+    path: '/outbox/:outboxId/resolve',
+    auth: 'session',
+    params: z.object({ outboxId: OutboxId }),
+    body: ResolveOutboxRequest,
+    response: OutboxItem,
+  }),
 
   /** Server-sent events stream of `ServerEvent`. */
   events: route({ method: 'GET', path: '/events', auth: 'session' }),
@@ -914,7 +948,11 @@ export const routes = {
 
 export type RouteName = keyof typeof routes;
 
-/** Request header carrying the CSRF token on every non-GET session route. */
+/**
+ * Request header carrying the session token (`SessionInfo.csrfToken`) on
+ * EVERY session route, GET and the event stream included. The name is kept
+ * for compatibility; it is the second credential next to the cookie.
+ */
 export const CSRF_HEADER = 'x-csrf-token';
 /** Session cookie name on loopback HTTP. HTTPS deployments use the `__Host-` prefixed name. */
 export const SESSION_COOKIE = 'offtray_session';

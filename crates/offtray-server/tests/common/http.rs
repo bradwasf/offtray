@@ -242,15 +242,16 @@ impl Client {
         Self::new(addr, &host, &origin, false)
     }
 
-    /// A request with the headers a same-origin `fetch` would send: Host,
-    /// Origin on non-GET, the cookie, and the CSRF token on non-GET.
+    /// A request with the headers the web client sends: Host, Origin on
+    /// non-GET, the cookie, and the session token (`X-CSRF-Token`) on every
+    /// request (the cookie alone never authenticates).
     pub fn req(&self, method: &str, path: &str) -> Req {
         let mut r = Req::new(method, path).header("Host", &self.host);
         if method != "GET" && method != "HEAD" {
             r = r.header("Origin", &self.origin);
-            if let Some(t) = &self.csrf {
-                r = r.header("X-CSRF-Token", t);
-            }
+        }
+        if let Some(t) = &self.csrf {
+            r = r.header("X-CSRF-Token", t);
         }
         if let Some(c) = &self.cookie {
             r = r.header("Cookie", c);
@@ -281,11 +282,18 @@ impl Client {
         }
         if r.status == 200 {
             let v = r.json();
-            if let Some(t) = v["csrfToken"].as_str() {
+            // A sign-in answers `SessionInfo`; a passkey registration
+            // answers `{ passkey, session }` (the rotated session).
+            let s = if v["session"].is_object() {
+                &v["session"]
+            } else {
+                &v
+            };
+            if let Some(t) = s["csrfToken"].as_str() {
                 self.csrf = Some(t.to_owned());
             }
-            if let Some(s) = v["sessionId"].as_str() {
-                self.session_id = Some(s.to_owned());
+            if let Some(id) = s["sessionId"].as_str() {
+                self.session_id = Some(id.to_owned());
             }
         }
     }

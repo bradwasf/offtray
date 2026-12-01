@@ -30,29 +30,29 @@ engine.start().await?;             // recovery, then workers and schedulers
 engine.stop().await;               // graceful, idempotent; a new engine can start on the same store
 ```
 
-`SecretStore` is `offtray_security::secret_store::SecretStore` (the crate
-does not re-export it at its root).
+`SecretStore` is `offtray_security::SecretStore` (re-exported at the crate
+root).
 
 ### `EngineOptions` (defaults)
 
-| Field | Default | Meaning |
-| --- | --- | --- |
-| `timer` | `None` (Tokio timers on `clock`) | Every wait goes through this `Timer`; tests pass a `ManualClock` |
-| `initial_sync_window` | 90 days | Initial sync covers recent mail first; `None` = everything at once |
-| `backfill_history` | `true` | After the window, a second full pass fetches the rest; coverage becomes complete |
-| `sync_batch_size` | 500 | Upper bound of changes per `adapter.sync` call |
-| `poll_interval` | 5 min (+ up to 10 % jitter) | Incremental sync cadence for adapters without push |
-| `provider_call_timeout` | 5 min | Every provider call except waiting and sending is cancelled after this |
-| `retry_policy` | `offtray_mail::retry` defaults (1 s base, 5 min cap, 12 attempts, Retry-After clamp 1 h) | Sync, mutations, sends |
-| `prefetch_window` | 14 days | Background body prefetch covers mail received within this window |
-| `prefetch_max_bytes` | 2 MiB | Larger messages are opened on demand only |
-| `prefetch_concurrency` / `fetch_concurrency` | 2 / 4 | Concurrent background / on-demand body fetches (whole engine) |
-| `max_message_bytes` | 50 MiB | Larger messages are never downloaded (`too_large`) |
-| `max_attachment_bytes` / `max_draft_attachments` / `max_draft_attachment_total_bytes` | 25 MiB / 50 / 25 MiB | Draft attachment caps |
-| `scheduled_send_grace` | 15 min | A scheduled send overdue by more is held (see below) |
-| `send_concurrency` | 2 | Concurrent sends (whole engine) |
-| `oauth_ttl` / `max_pending_oauth` | 10 min / 16 | Pending OAuth authorizations |
-| `event_capacity` | 256 | Broadcast channel capacity |
+| Field                                                                                 | Default                                                                                  | Meaning                                                                          |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `timer`                                                                               | `None` (Tokio timers on `clock`)                                                         | Every wait goes through this `Timer`; tests pass a `ManualClock`                 |
+| `initial_sync_window`                                                                 | 90 days                                                                                  | Initial sync covers recent mail first; `None` = everything at once               |
+| `backfill_history`                                                                    | `true`                                                                                   | After the window, a second full pass fetches the rest; coverage becomes complete |
+| `sync_batch_size`                                                                     | 500                                                                                      | Upper bound of changes per `adapter.sync` call                                   |
+| `poll_interval`                                                                       | 5 min (+ up to 10 % jitter)                                                              | Incremental sync cadence for adapters without push                               |
+| `provider_call_timeout`                                                               | 5 min                                                                                    | Every provider call except waiting and sending is cancelled after this           |
+| `retry_policy`                                                                        | `offtray_mail::retry` defaults (1 s base, 5 min cap, 12 attempts, Retry-After clamp 1 h) | Sync, mutations, sends                                                           |
+| `prefetch_window`                                                                     | 14 days                                                                                  | Background body prefetch covers mail received within this window                 |
+| `prefetch_max_bytes`                                                                  | 2 MiB                                                                                    | Larger messages are opened on demand only                                        |
+| `prefetch_concurrency` / `fetch_concurrency`                                          | 2 / 4                                                                                    | Concurrent background / on-demand body fetches (whole engine)                    |
+| `max_message_bytes`                                                                   | 50 MiB                                                                                   | Larger messages are never downloaded (`too_large`)                               |
+| `max_attachment_bytes` / `max_draft_attachments` / `max_draft_attachment_total_bytes` | 25 MiB / 50 / 25 MiB                                                                     | Draft attachment caps                                                            |
+| `scheduled_send_grace`                                                                | 15 min                                                                                   | A scheduled send overdue by more is held (see below)                             |
+| `send_concurrency`                                                                    | 2                                                                                        | Concurrent sends (whole engine)                                                  |
+| `oauth_ttl` / `max_pending_oauth`                                                     | 10 min / 16                                                                              | Pending OAuth authorizations                                                     |
+| `event_capacity`                                                                      | 256                                                                                      | Broadcast channel capacity                                                       |
 
 ## Architecture
 
@@ -209,20 +209,20 @@ conversation failures.
 
 `message_ids` narrow an action to those messages. Otherwise:
 
-| Action | Messages of each conversation | Provider operation | Capability |
-| --- | --- | --- | --- |
-| `done` | inbox-placed | `Archive` (labels: drop INBOX; folders: move to Archive) | `archive` |
-| `restore` | placed in archive, trash or junk | `RestoreToInbox` | - |
-| `mark_read` | unread | `SetFlags +seen` | - |
-| `mark_unread` | the latest message that is not the owner's sent mail or a draft, if read | `SetFlags -seen` | - |
-| `star` | the latest received message, only if none is starred | `SetFlags +flagged` | `star` |
-| `unstar` | starred | `SetFlags -flagged` | `star` |
-| `trash` | not already in trash | `Trash` | `trash` |
-| `spam` | not in junk, sent or drafts | `Spam` | `spam` |
-| `not_spam` | junk-placed | `RestoreToInbox` | `spam` |
-| `move` (`mailboxId`) | not already there, not sent or drafts | `Move` | `move`; target not Sent/Drafts |
-| `add_label` / `remove_label` (`mailboxId`) | lacking / carrying the label | `AddMailbox` / `RemoveMailbox` | labels model and a label (folders: `unsupported`, never a copy or expunge) |
-| `pin`, `unpin`, `set_priority`, `snooze` (`snoozeUntil`), `unsnooze` | conversation-level, app-only | none, ever | - |
+| Action                                                               | Messages of each conversation                                            | Provider operation                                       | Capability                                                                 |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `done`                                                               | inbox-placed                                                             | `Archive` (labels: drop INBOX; folders: move to Archive) | `archive`                                                                  |
+| `restore`                                                            | placed in archive, trash or junk                                         | `RestoreToInbox`                                         | -                                                                          |
+| `mark_read`                                                          | unread                                                                   | `SetFlags +seen`                                         | -                                                                          |
+| `mark_unread`                                                        | the latest message that is not the owner's sent mail or a draft, if read | `SetFlags -seen`                                         | -                                                                          |
+| `star`                                                               | the latest received message, only if none is starred                     | `SetFlags +flagged`                                      | `star`                                                                     |
+| `unstar`                                                             | starred                                                                  | `SetFlags -flagged`                                      | `star`                                                                     |
+| `trash`                                                              | not already in trash                                                     | `Trash`                                                  | `trash`                                                                    |
+| `spam`                                                               | not in junk, sent or drafts                                              | `Spam`                                                   | `spam`                                                                     |
+| `not_spam`                                                           | junk-placed                                                              | `RestoreToInbox`                                         | `spam`                                                                     |
+| `move` (`mailboxId`)                                                 | not already there, not sent or drafts                                    | `Move`                                                   | `move`; target not Sent/Drafts                                             |
+| `add_label` / `remove_label` (`mailboxId`)                           | lacking / carrying the label                                             | `AddMailbox` / `RemoveMailbox`                           | labels model and a label (folders: `unsupported`, never a copy or expunge) |
+| `pin`, `unpin`, `set_priority`, `snooze` (`snoozeUntil`), `unsnooze` | conversation-level, app-only                                             | none, ever                                               | -                                                                          |
 
 `done`, `trash`, `spam` and `move` also cancel an active snooze of the
 conversation (restored by undo).
@@ -310,9 +310,25 @@ scheduled (send_at) ------------------+                                     +-> 
   restores the draft; a send cut by shutdown is retried at its original time
   on the next start.
 - Overdue scheduled sends follow `decide_scheduled_send`: at most
-  `scheduled_send_grace` late they go out; later they are held (`failed`,
-  draft restored, message saying why). Undo-window sends were explicitly
-  sent and go out after a restart.
+  `scheduled_send_grace` late they go out; later they are **held for the
+  owner**: `failed` with a message saying why, the draft still attached
+  (hidden), and `OutboxItem.actions = [send_now, restore_draft]`.
+  Undo-window sends were explicitly sent and go out after a restart.
+- **Owner decisions** (`resolve_outbox_item`, route `resolveOutboxItem`):
+  nothing is decided automatically.
+  - `unknown` ("delivery uncertain"): `actions = [mark_sent, restore_draft]`.
+    `mark_sent` finalises it as `sent` and discards the draft;
+    `restore_draft` ends it `cancelled` and returns the draft to Drafts (the
+    owner may send it again, knowingly risking a duplicate).
+  - held: `send_now` re-queues the same message (`scheduled`, due now);
+    `restore_draft` as above.
+  - A decision the item does not offer (any more) is `conflict`.
+- **Raw messages are released** once a job no longer needs them: when it
+  ends `sent` (also by reconciliation), `cancelled`, or `failed` with its
+  draft restored, the sealed source is unreferenced and its blob deleted
+  (storage `outbox().release_raw_blob`). Held and `unknown` jobs keep it
+  (send now / decide), and reconciliation of `unknown` uses the Message-ID,
+  not the bytes.
 - The engine never appends a Sent copy itself: the adapter's outcome
   (`Provider` / `Appended` / `None`) is followed, and sync brings the copy.
 - Outbox events blank the subject (mail content); clients refetch the list.
@@ -325,7 +341,11 @@ blocking task), stores text, the ORIGINAL HTML, raw headers, attachment
 metadata and the receiving alias (Delivered-To / X-Original-To / Envelope-To
 only when it is one of the account's identities), updates the snippet when
 the provider gave none, and indexes it. HTML is sanitized at read time
-(`sanitize_email_html`); `cid:` images are resolved from the parsed parts of
+(`sanitize_email_html`) and the result cached in memory (`html_cache.rs`:
+keyed by message, remote-images mode, `SANITIZER_VERSION` and a digest of the
+stored HTML; at most 64 entries and 8 MiB, least recently used first; dropped
+when a body is stored), so reopening a message does not run the sanitizer
+again; `cid:` images are resolved from the parsed parts of
 the sealed source; remote images load only when asked and the preference is
 not `never`. Messages above `max_message_bytes` are never downloaded
 (`too_large`, `truncated: true`). `open_attachment` requires the attachment
@@ -341,10 +361,15 @@ per-account backoff, and `error` state for messages that cannot be fetched.
 completed OAuth authorization when referenced), refuses a duplicate (same
 provider and address, case-insensitive), stores the config in the database
 and the credentials **only** in the secret store under
-`account/<accountId lower-cased>/credentials`, builds and connects the
+`account/<accountId lower-cased>/credentials` (storage-minted ids are
+upper-case ULIDs, for which lower-casing is injective; any id that contains
+lower-case letters is named `account-h/<digest>/credentials` instead, so two
+valid ids never share a secret: `credentials_key` in `shared.rs`, tested), builds and connects the
 adapter as after a restart, stores capabilities, mailboxes and identities,
 and starts the workers; any failure deletes the secret and every row.
-`remove_account` stops the workers, disconnects, deletes the secret and
+`remove_account` stops the workers, disconnects, asks the provider factory to
+revoke the credentials (`ProviderFactory::revoke`, best effort, 20 s; Gmail
+revokes the OAuth token, the default does nothing), deletes the secret and
 purges all local data (blobs, FTS, adapter state); provider mail is never
 touched. Rotated credentials from the adapter (`CredentialSink`) go back to
 the secret store and wake a worker parked on `auth_required`. OAuth keeps
@@ -433,12 +458,12 @@ Sync time is account creation until every account is idle with complete
 coverage (90-day window, then the history backfill); the body prefetch
 (14-day window) runs alongside.
 
-| Scenario | Messages | Sync time | Prefetch done | RSS idle | Max RSS | Idle CPU | Engine timers fired idle | Process idle wake-ups |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| two demo accounts (labels + folders) | 202 | 0.22 s | 0.32 s | 22.8 MiB | 22.8 MiB (23.9 MB) | 0.010 s / 240 s (0.004 %) | 0 | 0 in 60 s |
-| same, 300 s idle | 202 | 0.21 s | 0.32 s | 22.9 MiB | 24.3 MB | 0.000 s / 300 s | 0 | (not sampled) |
-| `large` 10 000 | 10 000 | 1.27 s | 1.79 s | 25.5 MiB | 26.9 MB | 0.010 s / 120 s (0.008 %) | 0 | (not sampled) |
-| `large` 100 000 | 100 000 | 9.45 s | 9.45 s | 27.1 MiB | 28.6 MB | 0.010 s / 120 s (0.008 %) | 0 | (not sampled) |
+| Scenario                             | Messages | Sync time | Prefetch done | RSS idle |            Max RSS |                  Idle CPU | Engine timers fired idle | Process idle wake-ups |
+| ------------------------------------ | -------: | --------: | ------------: | -------: | -----------------: | ------------------------: | -----------------------: | --------------------: |
+| two demo accounts (labels + folders) |      202 |    0.22 s |        0.32 s | 22.8 MiB | 22.8 MiB (23.9 MB) | 0.010 s / 240 s (0.004 %) |                        0 |             0 in 60 s |
+| same, 300 s idle                     |      202 |    0.21 s |        0.32 s | 22.9 MiB |            24.3 MB |           0.000 s / 300 s |                        0 |         (not sampled) |
+| `large` 10 000                       |   10 000 |    1.27 s |        1.79 s | 25.5 MiB |            26.9 MB | 0.010 s / 120 s (0.008 %) |                        0 |         (not sampled) |
+| `large` 100 000                      |  100 000 |    9.45 s |        9.45 s | 27.1 MiB |            28.6 MB | 0.010 s / 120 s (0.008 %) |                        0 |         (not sampled) |
 
 Process start RSS is 7.1 MiB. Database on disk: 5.2 MiB (demo), 24.9 MiB
 (10k), 185.1 MiB (100k). `ps` CPU time has a 10 ms resolution, so the idle
@@ -449,17 +474,14 @@ count (0) is from the counting `Timer`.
 ## Known limitations
 
 - Drafts are local (no provider drafts yet); a draft queued in the outbox is
-  hidden from the draft list until the send is cancelled or fails; an
-  `unknown` send keeps its draft hidden (the owner resolution of `unknown`
-  is a storage operation the server can expose).
+  hidden from the draft list until the send is cancelled, fails, or the
+  owner returns it (`restore_draft` of an `unknown` or held send).
 - Label deltas adding and removing the same label of one message within one
   reordered batch are order-sensitive (see Sync).
 - Snooze wake does not reorder the conversation in the inbox (lists sort by
   the last message).
 - Prefetch stores bodies without the raw source: opening an attachment or
   an inline image of a prefetched message fetches the source once.
-- A send's raw blob stays referenced by its finished job until the job row
-  is removed with the account.
 - With the Tokio timer a wake-up can be up to 15 minutes late after the host
   slept (monotonic time stops on some platforms); an overdue snooze is shown
   anyway.

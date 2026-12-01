@@ -273,6 +273,16 @@ export const OutboxStatus = z.enum([
 ]);
 export type OutboxStatus = z.infer<typeof OutboxStatus>;
 
+/**
+ * What the owner may decide about an outbox item the server will not decide
+ * alone. `mark_sent`: an `unknown` send did go out (finalise as sent, discard
+ * the draft). `restore_draft`: return the draft to Drafts (an `unknown` send,
+ * or a held one). `send_now`: send a held one now. Sends are never retried
+ * automatically.
+ */
+export const OutboxAction = z.enum(['mark_sent', 'restore_draft', 'send_now']);
+export type OutboxAction = z.infer<typeof OutboxAction>;
+
 export const OutboxItem = z.object({
   id: OutboxId,
   accountId: AccountId,
@@ -286,6 +296,13 @@ export const OutboxItem = z.object({
   updatedAt: Instant,
   errorCategory: ErrorCategory.nullable(),
   errorMessage: z.string().nullable(),
+  /**
+   * Owner decisions this item waits for (empty for most items). An `unknown`
+   * send offers `mark_sent` and `restore_draft` ("delivery uncertain"); a
+   * scheduled send held because its time passed while the server was offline
+   * (`failed`, draft still attached) offers `send_now` and `restore_draft`.
+   */
+  actions: z.array(OutboxAction),
 });
 export type OutboxItem = z.infer<typeof OutboxItem>;
 

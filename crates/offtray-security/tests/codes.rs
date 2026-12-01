@@ -61,9 +61,7 @@ fn formats_and_documented_entropy() {
     assert_eq!(CodePolicy::PAIRING.format.chars(), 12);
     assert_eq!(CodePolicy::PAIRING.format.entropy_bits(), 60);
     assert_eq!(CodePolicy::PAIRING.ttl, Duration::from_secs(600));
-    assert_eq!(CodePolicy::PAIRING.max_attempts, 5);
     assert_eq!(CodePolicy::OWNER_SETUP.format.entropy_bits(), 100);
-    assert_eq!(CodePolicy::OWNER_SETUP.max_attempts, 10);
     assert_eq!(RECOVERY_CODE_FORMAT.entropy_bits(), 140);
     assert!(
         RECOVERY_CODE_FORMAT.entropy_bits() >= 128,
@@ -125,7 +123,11 @@ fn normalisation_of_user_input() {
 async fn pairing_code_is_single_use_and_stored_as_a_hash() {
     let s = setup();
     let creator = s.sessions.create(DeviceKind::Desktop, "Mac").await.unwrap();
-    let issued = s.codes.mint_pairing(&creator.record.id).await.unwrap();
+    let issued = s
+        .codes
+        .mint_pairing(Some((&creator.record.id, creator.record.authenticated_at)))
+        .await
+        .unwrap();
     let code = issued.code.expose().to_owned();
     assert_eq!(code.len(), 14);
     assert!(!format!("{issued:?}").contains(&code));
@@ -159,7 +161,11 @@ async fn pairing_code_is_single_use_and_stored_as_a_hash() {
 async fn pairing_code_expires() {
     let s = setup();
     let creator = s.sessions.create(DeviceKind::Desktop, "Mac").await.unwrap();
-    let issued = s.codes.mint_pairing(&creator.record.id).await.unwrap();
+    let issued = s
+        .codes
+        .mint_pairing(Some((&creator.record.id, creator.record.authenticated_at)))
+        .await
+        .unwrap();
     s.clock.advance(Duration::from_secs(600));
     let r = s
         .codes
@@ -179,12 +185,18 @@ async fn pairing_code_expires() {
     );
 }
 
+/// Security review F-06: wrong guesses (well-formed or not) never burn the
+/// code, so nobody can deny the owner a pairing code by guessing.
 #[tokio::test]
-async fn pairing_code_is_burned_after_max_wrong_attempts() {
+async fn wrong_guesses_never_burn_a_pairing_code() {
     let s = setup();
     let creator = s.sessions.create(DeviceKind::Desktop, "Mac").await.unwrap();
-    let issued = s.codes.mint_pairing(&creator.record.id).await.unwrap();
-    for i in 0..4 {
+    let issued = s
+        .codes
+        .mint_pairing(Some((&creator.record.id, creator.record.authenticated_at)))
+        .await
+        .unwrap();
+    for i in 0..200 {
         let r = s
             .codes
             .redeem("AAAA-AAAA-AAAA", &[CodePurpose::Pairing])
@@ -192,28 +204,35 @@ async fn pairing_code_is_burned_after_max_wrong_attempts() {
             .unwrap();
         assert_eq!(rejected(&r), Some(CodeRejection::Invalid), "attempt {i}");
     }
-    // A malformed guess counts too; the fifth wrong attempt burns the code.
     let r = s
         .codes
         .redeem("not a code!", &[CodePurpose::Pairing])
         .await
         .unwrap();
-    assert_eq!(rejected(&r), Some(CodeRejection::LockedOut));
+    assert_eq!(rejected(&r), Some(CodeRejection::Malformed));
     let r = s
         .codes
         .redeem(issued.code.expose(), &[CodePurpose::Pairing])
         .await
         .unwrap();
-    assert_eq!(
-        rejected(&r),
-        Some(CodeRejection::Invalid),
-        "the right code no longer works"
-    );
-    // A new code can be minted and works.
-    let again = s.codes.mint_pairing(&creator.record.id).await.unwrap();
+    assert!(redeemed(&r), "the right code still works");
+}
+
+#[tokio::test]
+async fn cancelling_deletes_pairing_codes_only() {
+    let s = setup();
+    let setup_code = s.codes.mint_owner_setup().await.unwrap();
+    let pairing = s.codes.mint_pairing(None).await.unwrap();
+    assert_eq!(s.codes.cancel(CodePurpose::Pairing).await.unwrap(), 1);
     let r = s
         .codes
-        .redeem(again.code.expose(), &[CodePurpose::Pairing])
+        .redeem(pairing.code.expose(), &[CodePurpose::Pairing])
+        .await
+        .unwrap();
+    assert_eq!(rejected(&r), Some(CodeRejection::Invalid));
+    let r = s
+        .codes
+        .redeem(setup_code.code.expose(), &[CodePurpose::OwnerSetup])
         .await
         .unwrap();
     assert!(redeemed(&r));
@@ -223,7 +242,11 @@ async fn pairing_code_is_burned_after_max_wrong_attempts() {
 async fn wrong_attempts_below_the_limit_do_not_block_the_right_code() {
     let s = setup();
     let creator = s.sessions.create(DeviceKind::Desktop, "Mac").await.unwrap();
-    let issued = s.codes.mint_pairing(&creator.record.id).await.unwrap();
+    let issued = s
+        .codes
+        .mint_pairing(Some((&creator.record.id, creator.record.authenticated_at)))
+        .await
+        .unwrap();
     for _ in 0..4 {
         s.codes
             .redeem("AAAA-AAAA-AAAA", &[CodePurpose::Pairing])
@@ -242,8 +265,16 @@ async fn wrong_attempts_below_the_limit_do_not_block_the_right_code() {
 async fn minting_replaces_the_previous_code_of_the_same_purpose() {
     let s = setup();
     let creator = s.sessions.create(DeviceKind::Desktop, "Mac").await.unwrap();
-    let first = s.codes.mint_pairing(&creator.record.id).await.unwrap();
-    let second = s.codes.mint_pairing(&creator.record.id).await.unwrap();
+    let first = s
+        .codes
+        .mint_pairing(Some((&creator.record.id, creator.record.authenticated_at)))
+        .await
+        .unwrap();
+    let second = s
+        .codes
+        .mint_pairing(Some((&creator.record.id, creator.record.authenticated_at)))
+        .await
+        .unwrap();
     let r = s
         .codes
         .redeem(first.code.expose(), &[CodePurpose::Pairing])
@@ -268,7 +299,11 @@ async fn purposes_are_separate() {
         "5 groups of 4 plus dashes"
     );
     let creator = s.sessions.create(DeviceKind::Desktop, "Mac").await.unwrap();
-    let pairing = s.codes.mint_pairing(&creator.record.id).await.unwrap();
+    let pairing = s
+        .codes
+        .mint_pairing(Some((&creator.record.id, creator.record.authenticated_at)))
+        .await
+        .unwrap();
     // A pairing code is not a setup code and vice versa.
     let r = s
         .codes
@@ -304,7 +339,7 @@ async fn purposes_are_separate() {
 }
 
 #[tokio::test]
-async fn owner_setup_code_lockout_and_remint() {
+async fn owner_setup_code_remint_invalidates_the_old_one_and_guesses_do_not_burn() {
     let s = setup();
     let first = s.codes.mint_owner_setup().await.unwrap();
     let remint = s.codes.mint_owner_setup().await.unwrap();
@@ -318,27 +353,20 @@ async fn owner_setup_code_lockout_and_remint() {
         Some(CodeRejection::Invalid),
         "reminting invalidates the old code"
     );
-    // `first` counted as one wrong attempt; 9 more burn the code.
-    for _ in 0..8 {
+    for _ in 0..50 {
         let r = s
             .codes
-            .redeem("AAAAA-AAAAA-AAAAA-AAAAA", &[CodePurpose::OwnerSetup])
+            .redeem("AAAA-AAAA-AAAA-AAAA-AAAA", &[CodePurpose::OwnerSetup])
             .await
             .unwrap();
-        assert!(!redeemed(&r));
+        assert_eq!(rejected(&r), Some(CodeRejection::Invalid));
     }
-    let r = s
-        .codes
-        .redeem("AAAA-AAAA-AAAA-AAAA-AAAA", &[CodePurpose::OwnerSetup])
-        .await
-        .unwrap();
-    assert_eq!(rejected(&r), Some(CodeRejection::LockedOut));
     let r = s
         .codes
         .redeem(remint.code.expose(), &[CodePurpose::OwnerSetup])
         .await
         .unwrap();
-    assert!(!redeemed(&r));
+    assert!(redeemed(&r));
 }
 
 #[tokio::test]
@@ -406,7 +434,11 @@ async fn enrolment_yields_a_session_of_the_requested_kind() {
     ));
 
     // A pairing code minted by that session enrols a desktop client.
-    let pairing = s.codes.mint_pairing(&session.record.id).await.unwrap();
+    let pairing = s
+        .codes
+        .mint_pairing(Some((&session.record.id, session.record.authenticated_at)))
+        .await
+        .unwrap();
     let req = EnrollRequest {
         code: pairing.code.expose().to_owned(),
         device_name: "Other Mac".into(),
@@ -422,6 +454,55 @@ async fn enrolment_yields_a_session_of_the_requested_kind() {
     .unwrap();
     assert!(
         matches!(out, EnrollOutcome::Enrolled { ref session, .. } if session.record.kind == DeviceKind::Desktop)
+    );
+}
+
+/// Security review F-01: a session signed in with a pairing code inherits the
+/// minting session's sign-in time; it never becomes fresher than its minter.
+#[tokio::test]
+async fn pairing_never_launders_freshness() {
+    let s = setup();
+    let minter = s.sessions.create(DeviceKind::Browser, "Old").await.unwrap();
+    s.clock.advance(Duration::from_mins(50));
+    let pairing = s
+        .codes
+        .mint_pairing(Some((&minter.record.id, minter.record.authenticated_at)))
+        .await
+        .unwrap();
+    let req = EnrollRequest {
+        code: pairing.code.expose().to_owned(),
+        device_name: "New".into(),
+    };
+    let EnrollOutcome::Enrolled { session, .. } = enroll_with_code(
+        &s.codes,
+        &s.sessions,
+        &req,
+        &[CodePurpose::Pairing],
+        DeviceKind::Browser,
+    )
+    .await
+    .unwrap() else {
+        panic!("not enrolled");
+    };
+    assert_eq!(
+        session.record.authenticated_at,
+        minter.record.authenticated_at
+    );
+    assert!(session.record.created_at > minter.record.created_at);
+    let window = Duration::from_hours(1);
+    assert!(s.sessions.authenticated_within(&session.record, window));
+    s.clock.advance(Duration::from_mins(11));
+    assert!(!s.sessions.authenticated_within(&session.record, window));
+    // Rotation keeps the sign-in time too.
+    let rotated = s
+        .sessions
+        .rotate(session.token.expose())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        rotated.record.authenticated_at,
+        minter.record.authenticated_at
     );
 }
 

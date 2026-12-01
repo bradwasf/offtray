@@ -412,3 +412,13 @@ pub async fn cancel_outbox_item(ctx: &Ctx) -> HandlerResult {
     let path: OutboxPath = request::path(&ctx.params)?;
     ok(&ctx.state.engine.cancel_outbox_item(&path.outbox_id).await?)
 }
+
+pub async fn resolve_outbox_item(ctx: &Ctx) -> HandlerResult {
+    let path: OutboxPath = request::path(&ctx.params)?;
+    let req: offtray_contracts::api::ResolveOutboxRequest = request::json(&ctx.body)?;
+    ok(&ctx
+        .state
+        .engine
+        .resolve_outbox_item(&path.outbox_id, req.action)
+        .await?)
+}

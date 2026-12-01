@@ -93,6 +93,7 @@ pub async fn handle(ctx: Ctx) -> HandlerResult {
         R::SendDraft => mail::send_draft(&ctx).await,
         R::ListOutbox => mail::list_outbox(&ctx).await,
         R::CancelOutboxItem => mail::cancel_outbox_item(&ctx).await,
+        R::ResolveOutboxItem => mail::resolve_outbox_item(&ctx).await,
         // events
         R::Events => super::events::events(&ctx),
     }

@@ -174,7 +174,7 @@ async fn every_route_answers_per_the_contract() {
         )
         .await;
     k.check(RouteName::PasskeyRegisterVerify, &r);
-    let passkey_id = r.json()["id"].as_str().unwrap().to_owned();
+    let passkey_id = r.json()["passkey"]["id"].as_str().unwrap().to_owned();
     remote.adopt(&r);
     remote.refresh().await;
     k.check(
@@ -270,6 +270,7 @@ async fn every_route_answers_per_the_contract() {
         RouteName::SendDraft,
         RouteName::ListOutbox,
         RouteName::CancelOutboxItem,
+        RouteName::ResolveOutboxItem,
         RouteName::DeleteDraft,
     ];
     for name in simple {

@@ -44,7 +44,10 @@ pub async fn enroll_with_code(
     match codes.redeem(&request.code, accept).await? {
         CodeRedemption::Rejected(r) => Ok(EnrollOutcome::Rejected(r)),
         CodeRedemption::Redeemed(record) => {
-            let session = sessions.create(kind, &request.device_name).await?;
+            // A pairing code passes on its minter's sign-in time (never fresher).
+            let session = sessions
+                .create_authenticated_at(kind, &request.device_name, record.authenticated_at)
+                .await?;
             Ok(EnrollOutcome::Enrolled {
                 session: Box::new(session),
                 purpose: record.purpose,

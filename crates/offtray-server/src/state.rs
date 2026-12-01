@@ -230,7 +230,22 @@ pub struct StateParts {
     pub shutdown: CancellationToken,
     /// Rate limiters; `None` for the defaults.
     pub limits: Option<Limits>,
+    /// The data directory of a headless server (the console's setup-code
+    /// file lives there); `None` in desktop host mode.
+    pub data_dir: Option<PathBuf>,
+    /// Reverse proxies whose forwarding header gives the client address for
+    /// rate limiting (configured by the owner; default none).
+    pub trusted_proxies: TrustedProxies,
 }
+
+/// Requests without a valid session that may be in flight at once (public
+/// routes and failed authentications): anonymous clients can never occupy
+/// every slot (security review F-03).
+pub const MAX_ANONYMOUS_IN_FLIGHT: usize = 32;
+
+/// The file the console's setup code is written to when stderr is not a
+/// terminal (security review F-07).
+pub const SETUP_CODE_FILE: &str = "setup-code.txt";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StateError {
@@ -266,9 +281,12 @@ pub struct AppState {
     pub shutdown: CancellationToken,
     pub web_root: WebRoot,
     /// Reverse proxies whose forwarded headers may be used (for rate-limit
-    /// keys and logs only; never authentication). Always empty in this
-    /// version: forwarded and proxy identity headers are ignored.
+    /// keys only; never authentication, never the scheme or host the guards
+    /// check). Empty unless the owner configured `access.trusted_proxies`.
     pub trusted_proxies: TrustedProxies,
+    /// Budget of anonymous in-flight requests ([`MAX_ANONYMOUS_IN_FLIGHT`]).
+    pub anonymous: Arc<tokio::sync::Semaphore>,
+    data_dir: Option<PathBuf>,
 }
 
 impl AppState {
@@ -306,8 +324,26 @@ impl AppState {
             streams: StreamRegistry::default(),
             shutdown: parts.shutdown,
             web_root: parts.web_root,
-            trusted_proxies: TrustedProxies::none(),
+            trusted_proxies: parts.trusted_proxies,
+            anonymous: Arc::new(tokio::sync::Semaphore::new(MAX_ANONYMOUS_IN_FLIGHT)),
+            data_dir: parts.data_dir,
         }))
+    }
+
+    /// Where the console's setup code file is (headless only).
+    pub fn setup_code_file(&self) -> Option<PathBuf> {
+        self.data_dir.as_ref().map(|d| d.join(SETUP_CODE_FILE))
+    }
+
+    /// Deletes the console's setup-code file once it is no longer needed
+    /// (the server has an owner, or a pairing code was redeemed).
+    pub fn forget_setup_code_file(&self) {
+        if let Some(path) = self.setup_code_file()
+            && let Err(e) = std::fs::remove_file(&path)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(target: "offtray_server", kind = ?e.kind(), "could not delete the setup code file");
+        }
     }
 
     /// A snapshot of the host configuration and guard.

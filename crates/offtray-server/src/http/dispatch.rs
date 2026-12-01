@@ -74,7 +74,8 @@ pub const fn body_kind(name: RouteName) -> BodyKind {
         | R::RecoverySignIn
         | R::UpdateAccount
         | R::StartOAuth
-        | R::SendDraft => BodyKind::Json(4 * KIB),
+        | R::SendDraft
+        | R::ResolveOutboxItem => BodyKind::Json(4 * KIB),
         R::PasskeyRegisterVerify | R::PasskeyLoginVerify => BodyKind::Json(64 * KIB),
         R::UpdateHostConfig | R::UpdatePreferences => BodyKind::Json(16 * KIB),
         R::TestAccount | R::CreateAccount => BodyKind::Json(160 * KIB),
@@ -84,6 +85,17 @@ pub const fn body_kind(name: RouteName) -> BodyKind {
         R::CreateDraft | R::UpdateDraft => BodyKind::Json(24 * MIB),
         R::AddDraftAttachment => BodyKind::Raw(MAX_UPLOAD_BYTES),
         _ => BodyKind::None,
+    }
+}
+
+/// Total time to receive a request body, from the end of the headers
+/// (security review F-03: a slow body cannot hold a connection). Uploads,
+/// which only signed-in sessions can make, get longer.
+const fn body_deadline(kind: BodyKind) -> Duration {
+    match kind {
+        BodyKind::Raw(_) => Duration::from_secs(120),
+        BodyKind::Json(n) if n > 1024 * 1024 => Duration::from_secs(60),
+        BodyKind::Json(_) | BodyKind::None => Duration::from_secs(15),
     }
 }
 
@@ -196,6 +208,18 @@ async fn guarded(
         }
     }
 
+    // Anonymous requests share a small in-flight budget (F-03), held until
+    // the response is ready.
+    let _anonymous = if route.auth == RouteAuth::Session {
+        None
+    } else {
+        let Ok(permit) = Arc::clone(&state.anonymous).try_acquire_owned() else {
+            tracing::warn!(target: "offtray_server::guard", "anonymous request budget exhausted");
+            return Err(ApiFailure::rate_limited(1));
+        };
+        Some(permit)
+    };
+
     // Rate limits on every unauthenticated route.
     match route.auth {
         RouteAuth::Public | RouteAuth::Bootstrap => {
@@ -212,24 +236,24 @@ async fn guarded(
         RouteAuth::Session => {}
     }
 
-    // Session, then CSRF.
+    // Session: the cookie AND the session token header (security review
+    // F-02: the cookie alone never authenticates, on any session route,
+    // GET included). Either missing or wrong is `401 unauthenticated`.
     let session = if route.auth == RouteAuth::Session {
         let s = authenticate(&state, &parts, host_match).await?;
-        if route.requires_csrf() {
-            let presented = {
-                let mut values = parts.headers.get_all(offtray_contracts::CSRF_HEADER).iter();
-                match (values.next(), values.next()) {
-                    (Some(v), None) => v.to_str().ok(),
-                    _ => None,
-                }
-            };
-            if !state.auth.sessions.verify_csrf(&s.record, presented) {
-                tracing::warn!(target: "offtray_server::guard", "csrf token rejected");
-                return Err(ApiFailure::new(
-                    ApiErrorCode::CsrfFailed,
-                    "The request was missing its security token. Reload and try again.",
-                ));
+        let presented = {
+            let mut values = parts.headers.get_all(offtray_contracts::CSRF_HEADER).iter();
+            match (values.next(), values.next()) {
+                (Some(v), None) => v.to_str().ok(),
+                _ => None,
             }
+        };
+        if !state.auth.sessions.verify_csrf(&s.record, presented) {
+            tracing::warn!(target: "offtray_server::guard", "session token header rejected");
+            return Err(ApiFailure::unauthenticated());
+        }
+        if let Some(conn) = parts.extensions.get::<super::server::ConnAuth>() {
+            conn.mark();
         }
         Some(s)
     } else {
@@ -258,7 +282,13 @@ async fn guarded(
         }
     };
 
-    let body = request::read_body(&parts, body, body_kind(name)).await?;
+    let kind = body_kind(name);
+    let body = tokio::time::timeout(body_deadline(kind), request::read_body(&parts, body, kind))
+        .await
+        .map_err(|_| {
+            tracing::warn!(target: "offtray_server::http", "request body too slow");
+            ApiFailure::invalid("", "the request body arrived too slowly")
+        })??;
 
     let ctx = Ctx {
         state,

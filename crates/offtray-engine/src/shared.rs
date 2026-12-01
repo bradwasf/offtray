@@ -52,6 +52,8 @@ pub(crate) struct Shared {
     pub prefetch_slots: Arc<Semaphore>,
     pub send_slots: Arc<Semaphore>,
     unread_cache: Mutex<Option<u64>>,
+    /// Sanitized HTML of recently opened messages.
+    pub html_cache: crate::html_cache::HtmlCache,
 }
 
 impl Shared {
@@ -79,6 +81,7 @@ impl Shared {
             prefetch_slots: Arc::new(Semaphore::new(options.prefetch_concurrency.clamp(1, 16))),
             send_slots: Arc::new(Semaphore::new(options.send_concurrency.clamp(1, 16))),
             unread_cache: Mutex::new(None),
+            html_cache: crate::html_cache::HtmlCache::default(),
             options,
         }
     }
@@ -213,12 +216,31 @@ impl Shared {
 }
 
 /// Name of an account's credentials in the secret store.
+///
+/// Secret names allow only lower-case letters, while an `AccountId` may
+/// contain both cases (`[A-Za-z0-9_-]`, 1-64). Lower-casing is injective only
+/// for ids without lower-case letters, which is every id storage mints (ULIDs
+/// are upper-case Crockford base32), so those keep the established name
+/// `account/<id lower-cased>/credentials` (existing installations keep their
+/// secrets). Any other valid id is named by a digest under a separate prefix
+/// (`account-h/<hex>/credentials`) that no lower-cased id can produce, so two
+/// distinct ids can never share a secret.
 pub(crate) fn credentials_key(account: &AccountId) -> Result<SecretKey> {
-    SecretKey::new(format!(
-        "account/{}/credentials",
-        account.as_str().to_ascii_lowercase()
-    ))
-    .map_err(|_| error::internal("The account id cannot name a secret."))
+    let id = account.as_str();
+    let name = if id.bytes().any(|b| b.is_ascii_lowercase()) {
+        let digest = offtray_security::tokens::sha384(id.as_bytes());
+        let hex = digest[..24]
+            .iter()
+            .fold(String::with_capacity(48), |mut out, b| {
+                use std::fmt::Write as _;
+                let _ = write!(out, "{b:02x}");
+                out
+            });
+        format!("account-h/{hex}/credentials")
+    } else {
+        format!("account/{}/credentials", id.to_ascii_lowercase())
+    };
+    SecretKey::new(name).map_err(|_| error::internal("The account id cannot name a secret."))
 }
 
 /// An opaque, stable alias of an account for logs (never the address).
@@ -269,5 +291,34 @@ where
                 other => other,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn credential_names_are_injective_for_every_valid_account_id() {
+        let id = |s: &str| AccountId::new(s).unwrap();
+        // Storage-minted ids keep their established names.
+        assert_eq!(
+            credentials_key(&id("01JK3V7Q9ZACCT000000000001"))
+                .unwrap()
+                .as_ref(),
+            "account/01jk3v7q9zacct000000000001/credentials"
+        );
+        // Ids differing only by case never share a name.
+        let names: std::collections::HashSet<String> =
+            ["Ab", "AB", "ab", "aB", "a-b", "A-B", "a_b"]
+                .iter()
+                .map(|s| credentials_key(&id(s)).unwrap().as_ref().to_owned())
+                .collect();
+        assert_eq!(names.len(), 7);
+        // The longest valid ids still make a valid name.
+        assert!(credentials_key(&id(&"z".repeat(64))).is_ok());
+        assert!(credentials_key(&id(&"Z".repeat(64))).is_ok());
+        assert!(credentials_key(&id(&"_".repeat(64))).is_ok());
     }
 }

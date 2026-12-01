@@ -217,6 +217,22 @@ pub struct Passkey {
     pub last_used_at: Option<Instant>,
 }
 
+/// A registered passkey and the session it rotated to (store
+/// `session.csrf_token` as the new session token).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PasskeyRegistration {
+    pub passkey: Passkey,
+    pub session: SessionInfo,
+}
+
+/// One owner decision about an outbox item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResolveOutboxRequest {
+    pub action: crate::domain::OutboxAction,
+}
+
 /// A WebAuthn ceremony in progress. `options` is the standard JSON form for
 /// `navigator.credentials`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1253,6 +1269,7 @@ crate::no_bounds!(
     SessionInfo,
     PairingCode,
     RecoveryCodes,
+    ResolveOutboxRequest,
 );
 
 impl Validate for DesktopExchangeRequest {
@@ -1273,6 +1290,13 @@ impl Validate for RecoverySignIn {
     fn validate_into(&self, v: &mut Validator) {
         v.str_len("code", &self.code, 8, 256);
         v.str_len("deviceName", &self.device_name, 1, 64);
+    }
+}
+
+impl Validate for PasskeyRegistration {
+    fn validate_into(&self, v: &mut Validator) {
+        v.child("passkey", &self.passkey);
+        v.child("session", &self.session);
     }
 }
 

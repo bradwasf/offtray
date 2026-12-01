@@ -55,16 +55,27 @@ async function api(path, init) {
   return { status: r.status, body };
 }
 
-
 const enc = encodeURIComponent;
 const rows = () => [...document.querySelectorAll('#conversation-list [role=option][data-id]')];
 
 function rowFor(id) {
-  return document.querySelector('#conversation-list [role=option][data-id="' + CSS.escape(id) + '"]');
+  return document.querySelector(
+    '#conversation-list [role=option][data-id="' + CSS.escape(id) + '"]',
+  );
 }
 
 function press(el, x, y) {
-  const init = { bubbles: true, cancelable: true, composed: true, button: 0, buttons: 1, detail: 1, clientX: x, clientY: y, view: window };
+  const init = {
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+    button: 0,
+    buttons: 1,
+    detail: 1,
+    clientX: x,
+    clientY: y,
+    view: window,
+  };
   el.dispatchEvent(new MouseEvent('mousedown', init));
   el.dispatchEvent(new MouseEvent('mouseup', Object.assign({}, init, { buttons: 0 })));
 }
@@ -111,15 +122,22 @@ const H = {
     const res = await api('/accounts');
     const accounts = (res.body || {}).items || [];
     const seen = await until(() => {
-      const names = [...document.querySelectorAll('nav.sidebar .account-row__name')].map((e) => e.textContent.trim());
+      const names = [...document.querySelectorAll('nav.sidebar .account-row__name')].map((e) =>
+        e.textContent.trim(),
+      );
       const n = rows().length;
-      const all = accounts.length > 0 ? accounts.every((a) => names.includes(a.displayName)) : names.length > 0;
+      const all =
+        accounts.length > 0
+          ? accounts.every((a) => names.includes(a.displayName))
+          : names.length > 0;
       return all && n > 0 ? { names: names.length, rows: n } : null;
     }, timeoutMs);
     return {
       apiStatus: res.status,
       apiAccounts: accounts.length,
-      sidebarAccounts: seen ? seen.names : document.querySelectorAll('nav.sidebar .account-row__name').length,
+      sidebarAccounts: seen
+        ? seen.names
+        : document.querySelectorAll('nav.sidebar .account-row__name').length,
       allAccountsInSidebar: !!seen,
       conversationRows: seen ? seen.rows : rows().length,
       screen: seen
@@ -127,7 +145,9 @@ const H = {
         : {
             app: !!document.querySelector('.app'),
             layout: (document.querySelector('.app') || { dataset: {} }).dataset.layout || null,
-            heading: (document.querySelector('h1') || { textContent: '' }).textContent.trim().slice(0, 60),
+            heading: (document.querySelector('h1') || { textContent: '' }).textContent
+              .trim()
+              .slice(0, 60),
             width: window.innerWidth,
             url: location.pathname,
           },
@@ -137,9 +157,14 @@ const H = {
   // Which boot screen the UI shows to a signed-out window: its sign-in
   // screen, or the "This window isn't signed in" message (UI text only).
   async signInScreen(timeoutMs) {
-    const screen = await until(() => document.querySelector('.signin') || document.querySelector('.screen h1, main h1'), timeoutMs);
+    const screen = await until(
+      () => document.querySelector('.signin') || document.querySelector('.screen h1, main h1'),
+      timeoutMs,
+    );
     const card = document.querySelector('.signin');
-    const pairing = [...document.querySelectorAll('.signin button')].some((b) => /pairing code/i.test(b.textContent));
+    const pairing = [...document.querySelectorAll('.signin button')].some((b) =>
+      /pairing code/i.test(b.textContent),
+    );
     const h1 = document.querySelector('h1');
     return {
       signInScreen: !!card,
@@ -156,7 +181,10 @@ const H = {
     const r = await api('/auth/enroll', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: code.replace(/[^A-Za-z0-9]/g, '').toUpperCase(), deviceName: 'Offtray (desktop)' }),
+      body: JSON.stringify({
+        code: code.replace(/[^A-Za-z0-9]/g, '').toUpperCase(),
+        deviceName: 'Offtray (desktop)',
+      }),
     });
     let stored = false;
     if (r.status === 200 && r.body && typeof r.body.csrfToken === 'string') {
@@ -171,7 +199,9 @@ const H = {
   },
 
   async pair(code) {
-    const method = [...document.querySelectorAll('.signin button')].find((b) => /pairing code/i.test(b.textContent));
+    const method = [...document.querySelectorAll('.signin button')].find((b) =>
+      /pairing code/i.test(b.textContent),
+    );
     if (!method) return { step: 'no pairing method' };
     method.click();
     const input = await until(() => document.querySelector('.code-form input'), 5000);
@@ -185,7 +215,12 @@ const H = {
     }, 5000);
     if (!submit) return { step: 'submit stayed disabled' };
     submit.click();
-    const done = await until(() => rows().length > 0 || document.querySelector('.code-form [role=alert], .code-form .field__error'), 20000);
+    const done = await until(
+      () =>
+        rows().length > 0 ||
+        document.querySelector('.code-form [role=alert], .code-form .field__error'),
+      20000,
+    );
     return { step: 'submitted', inbox: rows().length > 0, error: !!done && rows().length === 0 };
   },
 
@@ -194,7 +229,14 @@ const H = {
     const input = await until(() => document.querySelector('.palette [role=combobox]'), 5000);
     const opened = !!input;
     if (input) {
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          code: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
     }
     const closed = !!(await until(() => !document.querySelector('.palette'), 3000));
     return { opened, closed };
@@ -204,7 +246,9 @@ const H = {
   // one with a downloadable attachment (single-message conversations first:
   // their message is expanded).
   async targets() {
-    const list = (((await api('/conversations?view=inbox&limit=100')).body || {}).items || []).slice();
+    const list = (
+      ((await api('/conversations?view=inbox&limit=100')).body || {}).items || []
+    ).slice();
     list.sort((a, b) => (a.messageCount === 1 ? 0 : 1) - (b.messageCount === 1 ? 0 : 1));
     let images = null;
     let attachment = null;
@@ -241,7 +285,9 @@ const H = {
     row.click();
     const reader = await until(() => {
       const r = rowFor(id);
-      return r && r.classList.contains('is-open') && document.querySelector('.reader .message') ? true : null;
+      return r && r.classList.contains('is-open') && document.querySelector('.reader .message')
+        ? true
+        : null;
     }, 10000);
     return { opened: !!reader };
   },
@@ -250,7 +296,12 @@ const H = {
   async mailFrame() {
     const f = await until(() => {
       const el = document.querySelector('.reader iframe');
-      return el && el.contentDocument && el.contentDocument.readyState === 'complete' && el.contentDocument.body ? el : null;
+      return el &&
+        el.contentDocument &&
+        el.contentDocument.readyState === 'complete' &&
+        el.contentDocument.body
+        ? el
+        : null;
     }, 10000);
     if (!f) return { found: false };
     const tokens = (f.getAttribute('sandbox') || '').split(/\s+/).filter(Boolean);
@@ -259,7 +310,8 @@ const H = {
     let scriptRan = null;
     try {
       const s = doc.createElement('script');
-      s.textContent = 'window.__offtrayProbe = 1; try { parent.__OFFTRAY_SHELL__.post({ type: "show_host_settings" }); } catch (e) {}';
+      s.textContent =
+        'window.__offtrayProbe = 1; try { parent.__OFFTRAY_SHELL__.post({ type: "show_host_settings" }); } catch (e) {}';
       doc.body.appendChild(s);
       await sleep(300);
       scriptRan = w.__offtrayProbe === 1;
@@ -290,7 +342,10 @@ const H = {
 
   async loadImages() {
     const btn = await until(
-      () => [...document.querySelectorAll('.remote-banner button')].find((b) => /load images/i.test(b.textContent)),
+      () =>
+        [...document.querySelectorAll('.remote-banner button')].find((b) =>
+          /load images/i.test(b.textContent),
+        ),
       10000,
     );
     if (!btn) return { clicked: false };
@@ -319,7 +374,10 @@ const H = {
   },
 
   async downloadAttachment() {
-    const btn = await until(() => document.querySelector('.attachments button[aria-label^="Download"]'), 10000);
+    const btn = await until(
+      () => document.querySelector('.attachments button[aria-label^="Download"]'),
+      10000,
+    );
     if (!btn) return { clicked: false };
     btn.click();
     return { clicked: true };
@@ -357,15 +415,46 @@ const H = {
         reached = true;
       };
       window.addEventListener('mousedown', seen);
-      const ev = new MouseEvent('mousedown', { bubbles: true, cancelable: true, composed: true, button: 0, buttons: 1, detail: 1, clientX: x, clientY: y, view: window });
+      const ev = new MouseEvent('mousedown', {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        button: 0,
+        buttons: 1,
+        detail: 1,
+        clientX: x,
+        clientY: y,
+        view: window,
+      });
       el.dispatchEvent(ev);
       window.removeEventListener('mousedown', seen);
-      el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, composed: true, button: 0, detail: 1, clientX: x, clientY: y, view: window }));
+      el.dispatchEvent(
+        new MouseEvent('mouseup', {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          button: 0,
+          detail: 1,
+          clientX: x,
+          clientY: y,
+          view: window,
+        }),
+      );
       return ev.defaultPrevented && !reached;
     };
     const describe = (e) => {
       const r = e.getBoundingClientRect();
-      return e.tagName.toLowerCase() + (e.getAttribute('role') ? '[role=' + e.getAttribute('role') + ']' : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : '') + ' top=' + Math.round(r.top) + ' h=' + Math.round(r.height);
+      return (
+        e.tagName.toLowerCase() +
+        (e.getAttribute('role') ? '[role=' + e.getAttribute('role') + ']' : '') +
+        (e.className && typeof e.className === 'string'
+          ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.')
+          : '') +
+        ' top=' +
+        Math.round(r.top) +
+        ' h=' +
+        Math.round(r.height)
+      );
     };
     const missed = [];
     const width = window.innerWidth;
@@ -396,17 +485,28 @@ const H = {
     // Pane separators (resize handles, full height) are interactive on
     // purpose; in the top strip they must still resize, not drag.
     let separatorsSwallowed = 0;
-    const separators = [...document.querySelectorAll('[role=separator]')].filter((e) => e.getBoundingClientRect().height > 0);
+    const separators = [...document.querySelectorAll('[role=separator]')].filter(
+      (e) => e.getBoundingClientRect().height > 0,
+    );
     for (const s of separators) {
       const r = s.getBoundingClientRect();
       if (r.top < 28 && takenByDragHandler(s, r.x + r.width / 2, 14)) separatorsSwallowed += 1;
     }
     const inTopStrip = [
-      ...document.querySelectorAll('button, input, select, textarea, a[href], [role=button], [role=search], [tabindex]:not([tabindex="-1"])'),
+      ...document.querySelectorAll(
+        'button, input, select, textarea, a[href], [role=button], [role=search], [tabindex]:not([tabindex="-1"])',
+      ),
     ].filter((e) => {
       const r = e.getBoundingClientRect();
       const st = getComputedStyle(e);
-      return r.width > 0 && r.height > 0 && r.top < 28 && r.bottom > 0 && st.visibility !== 'hidden' && e.getAttribute('role') !== 'separator';
+      return (
+        r.width > 0 &&
+        r.height > 0 &&
+        r.top < 28 &&
+        r.bottom > 0 &&
+        st.visibility !== 'hidden' &&
+        e.getAttribute('role') !== 'separator'
+      );
     });
     return {
       regions: document.querySelectorAll('[data-tauri-drag-region]').length,
@@ -424,10 +524,21 @@ const H = {
 
   // A double press on a header: Tauri toggles maximize on the mouseup (macOS).
   async doublePress() {
-    const header = document.querySelector('.list-header__bar[data-tauri-drag-region]') || document.querySelector('[data-tauri-drag-region]');
+    const header =
+      document.querySelector('.list-header__bar[data-tauri-drag-region]') ||
+      document.querySelector('[data-tauri-drag-region]');
     if (!header) return { header: false };
     const r = header.getBoundingClientRect();
-    const init = { bubbles: true, cancelable: true, composed: true, button: 0, detail: 2, clientX: Math.round(r.x + r.width / 2), clientY: Math.round(r.y + 6), view: window };
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      button: 0,
+      detail: 2,
+      clientX: Math.round(r.x + r.width / 2),
+      clientY: Math.round(r.y + 6),
+      view: window,
+    };
     header.dispatchEvent(new MouseEvent('mousedown', init));
     header.dispatchEvent(new MouseEvent('mouseup', init));
     await sleep(400);
@@ -440,7 +551,10 @@ const H = {
     const attempt = (cmd, args) =>
       invoke(cmd, args || {}).then(
         () => 'allowed',
-        (e) => (/not allowed|denied|permission/i.test(String(e)) ? 'denied' : 'error: ' + String(e).slice(0, 80)),
+        (e) =>
+          /not allowed|denied|permission/i.test(String(e))
+            ? 'denied'
+            : 'error: ' + String(e).slice(0, 80),
       );
     return {
       toggleMaximize: await attempt('plugin:window|internal_toggle_maximize', {}),

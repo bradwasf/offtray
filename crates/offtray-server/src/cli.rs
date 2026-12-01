@@ -39,6 +39,8 @@ pub struct RunArgs {
     pub origins: Vec<String>,
     pub relying_party_id: Option<String>,
     pub log: Option<String>,
+    /// Test data only: extra synthetic mail for the personal demo account.
+    pub demo_fixture: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,8 +51,15 @@ pub enum Command {
     Run(Box<RunArgs>),
     DesktopHost,
     SetupCode(Locate),
-    Doctor(Locate),
-    Backup { locate: Locate, out: PathBuf },
+    Doctor {
+        locate: Locate,
+        /// Also check a backup directory written by `backup`.
+        backup: Option<PathBuf>,
+    },
+    Backup {
+        locate: Locate,
+        out: PathBuf,
+    },
 }
 
 pub const HELP: &str = "\
@@ -122,6 +131,9 @@ Options:
   --demo                    Create two synthetic demo accounts if there are none
   --web-root DIR            Serve the web UI from DIR (development)
   --log LEVEL               quiet, normal or debug [default: normal]
+  --demo-fixture FILE       Testing only: with --demo, deliver the synthetic messages
+                            of a fixture pack (fixtures/*.json format, e.g. the
+                            hostile-HTML pack) into the personal demo account
   -h, --help                Show this help
 
 Stop with Ctrl-C or SIGTERM; the server finishes open requests and closes the
@@ -141,10 +153,21 @@ pub const HELP_DOCTOR: &str = "\
 offtray-server doctor: check an installation.
 
 Checks file permissions, that the keys are available, that the database opens
-and is encrypted, the listen address and the configuration. Prints a report
-without any secret.
+and is encrypted, the listen address and the configuration. With --backup DIR
+it also checks a backup written by `backup`: permissions, encryption, that it
+opens with this installation's keys and passes an integrity check, and that
+its attachment files are all there (the backup itself is not modified). Prints
+a report without any secret.
 
-Usage: offtray-server doctor [--config FILE] [--data-dir DIR]";
+Usage: offtray-server doctor [--config FILE] [--data-dir DIR] [--backup DIR]";
+
+pub const HELP_VERSION: &str = "\
+offtray-server version: print the version.
+
+Prints the server version, the API version it speaks and whether the web
+interface is built in.
+
+Usage: offtray-server version";
 
 pub const HELP_BACKUP: &str = "\
 offtray-server backup: write a consistent, encrypted snapshot.
@@ -169,6 +192,7 @@ pub fn help_for(command: Option<&str>) -> &'static str {
         Some("setup-code") => HELP_SETUP_CODE,
         Some("doctor") => HELP_DOCTOR,
         Some("backup") => HELP_BACKUP,
+        Some("version") => HELP_VERSION,
         Some("desktop-host") => HELP_DESKTOP_HOST,
         _ => HELP,
     }
@@ -246,6 +270,7 @@ pub fn parse_from(args: Vec<OsString>) -> Result<Command, lexopt::Error> {
                         a.relying_party_id = Some(text(parser.value()?, "--relying-party-id")?);
                     }
                     Long("log") => a.log = Some(text(parser.value()?, "--log")?),
+                    Long("demo-fixture") => a.demo_fixture = Some(path(parser.value()?)),
                     other => return Err(other.unexpected()),
                 }
             }
@@ -261,16 +286,18 @@ pub fn parse_from(args: Vec<OsString>) -> Result<Command, lexopt::Error> {
                 HELP_SETUP_CODE
             };
             let mut l = Locate::default();
+            let mut backup = None;
             while let Some(arg) = parser.next()? {
                 match arg {
                     Short('h') | Long("help") => return Ok(Command::Help(Some(help))),
                     Long("config") => l.config = Some(path(parser.value()?)),
                     Long("data-dir") => l.data_dir = Some(path(parser.value()?)),
+                    Long("backup") if sub == "doctor" => backup = Some(path(parser.value()?)),
                     other => return Err(other.unexpected()),
                 }
             }
             Ok(if sub == "doctor" {
-                Command::Doctor(l)
+                Command::Doctor { locate: l, backup }
             } else {
                 Command::SetupCode(l)
             })

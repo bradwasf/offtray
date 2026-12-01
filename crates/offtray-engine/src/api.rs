@@ -200,4 +200,11 @@ pub trait MailEngine: Send + Sync + std::fmt::Debug {
 
     /// Cancels a send not yet handed to the provider and restores its draft.
     async fn cancel_outbox_item(&self, outbox: &OutboxId) -> Result<OutboxItem, EngineError>;
+    /// The owner's decision about an item that waits for one
+    /// (`OutboxItem::actions`); `conflict` when it does not offer `action`.
+    async fn resolve_outbox_item(
+        &self,
+        outbox: &OutboxId,
+        action: offtray_contracts::domain::OutboxAction,
+    ) -> Result<OutboxItem, EngineError>;
 }

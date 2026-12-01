@@ -3,6 +3,7 @@ import { Banner, Button, Spinner } from '@offtray/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { Download, LifeBuoy } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { offerReauth } from '../overlays/reauth';
 import { call, errorMessage } from '../../api/client';
 import { qk } from '../../api/queries';
 import { PRODUCT_NAME } from '../../app/identity';
@@ -73,6 +74,7 @@ export function RecoveryCodesReveal({
       requestAnimationFrame(() => listRef.current?.focus());
     } catch (e) {
       setError(`Recovery codes weren’t created. ${errorMessage(e)}`);
+      offerReauth(e);
     } finally {
       setBusy(false);
     }

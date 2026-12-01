@@ -1,7 +1,7 @@
 /**
  * In-memory implementation of the route table, installed only in builds made
  * with VITE_FAKE_API=1 (dev and e2e). Validates requests with the contract
- * schemas, enforces the CSRF header on non-GET routes, simulates latency and
+ * schemas, enforces the session token header on every session route, simulates latency and
  * streams `ServerEvent`s. Test controls live on `window.__FAKE_API__`.
  */
 import {
@@ -17,6 +17,7 @@ import {
   type ServerEvent,
   type SessionInfo,
 } from '@offtray/contracts';
+import { setCsrfToken } from '../api/client';
 import type { EventStreamLike, Transport } from '../api/transport';
 import { FAKE_RECOVERY_CODES, FAKE_SETUP_CODE, FakeAuth } from './fakeAuth';
 import { seedAccounts } from './dataset';
@@ -152,6 +153,11 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
   });
   let metaMode = (params.get('fake.meta') ?? 'ok') as FakeMetaMode;
   if (authState !== 'signed-in') db.signedOut = true;
+  // `fake.outbox=unknown|held`: the next send waits for an owner decision.
+  const hold = params.get('fake.outbox');
+  if (hold === 'unknown' || hold === 'held') db.holdNext = hold;
+  // A signed-in device already holds its session token (from an earlier sign-in).
+  setCsrfToken(authState === 'signed-in' ? CSRF : null);
   if (authState === 'needs-owner') db.sessions = db.sessions.filter((x) => x.current);
   const current = () => db.sessions.find((x) => x.current);
   const signIn = (deviceName: string) => {
@@ -250,7 +256,11 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
           name: string;
           credential: Record<string, unknown>;
         };
-        return json(200, auth.registerVerify(b.challengeId, b.name, b.credential));
+        // Registration rotates the session; the fake keeps one token.
+        return json(200, {
+          passkey: auth.registerVerify(b.challengeId, b.name, b.credential),
+          session: sessionInfo(),
+        });
       }
       case 'passkeyLoginOptions':
         return json(200, auth.loginOptions());
@@ -636,6 +646,13 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
         changed('drafts');
         return json(200, item);
       }
+      case 'resolveOutboxItem': {
+        const b = body as { action: 'mark_sent' | 'restore_draft' | 'send_now' };
+        const item = db.resolve(p.outboxId ?? '', b.action);
+        emit({ type: 'outbox', item });
+        changed('drafts');
+        return json(200, item);
+      }
       case 'desktopExchange':
       case 'events':
         return apiError(404, 'not_found', 'Not available in the fake API.');
@@ -685,8 +702,10 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
 
     if (db.signedOut && def.auth === 'session')
       return apiError(401, 'unauthenticated', 'Sign in again.');
-    if (def.auth === 'session' && method !== 'GET' && headers.get(CSRF_HEADER) !== CSRF)
-      return apiError(403, 'csrf_failed', 'Missing or invalid CSRF token.');
+    // Like the real server: every session route (GET included) needs the
+    // session token header; the cookie alone never authenticates.
+    if (def.auth === 'session' && headers.get(CSRF_HEADER) !== CSRF)
+      return apiError(401, 'unauthenticated', 'Missing or invalid session token.');
 
     const failure = failures.get(name);
     if (failure && failure.times > 0) {
@@ -748,11 +767,11 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
     }
   };
 
-  const openEvents = (): EventStreamLike => {
+  const openEvents = (_url: string, headers: Record<string, string>): EventStreamLike => {
     const s = new FakeEventStream();
     setTimeout(() => {
       if (s.closed) return;
-      if (eventsDown || db.signedOut) {
+      if (eventsDown || db.signedOut || headers[CSRF_HEADER] !== CSRF) {
         s.onerror?.(new Event('error'));
         return;
       }

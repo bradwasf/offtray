@@ -36,7 +36,12 @@ export type PasskeyUnavailableReason =
   /** Opened at an IP address such as 127.0.0.1: passkeys need a domain name. */
   | 'ip-address'
   /** This browser or webview has no WebAuthn (e.g. an embedded webview). */
-  | 'unsupported';
+  | 'unsupported'
+  /**
+   * The server says this address can't use passkeys (`ServerMeta.auth.passkeysAvailable`):
+   * passkeys work only at a registered HTTPS origin with a relying-party ID.
+   */
+  | 'origin';
 
 export interface PasskeySupport {
   available: boolean;

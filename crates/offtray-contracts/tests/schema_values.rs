@@ -247,6 +247,14 @@ fn every_enum_variant_matches_the_schema() {
         }),
     );
     check_enum(
+        &c("OutboxAction"),
+        all_variants!(OutboxAction {
+            MarkSent,
+            RestoreDraft,
+            SendNow
+        }),
+    );
+    check_enum(
         &c("OutboxStatus"),
         all_variants!(OutboxStatus {
             UndoWindow,

@@ -31,7 +31,7 @@ use offtray_ipc::{
     Decoded, Fatal, FatalCode, Init, NdjsonReader, NdjsonWriter, PROTOCOL_VERSION, Ready,
     ServerToShell, ShellToServer, UrlString,
 };
-use offtray_security::bootstrap::{BootstrapSecret, DEFAULT_MAX_FAILURES};
+use offtray_security::bootstrap::BootstrapSecret;
 use offtray_security::keys::KeyMaterial;
 use offtray_security::secret_store::SecretStore;
 use offtray_security::{Key32, SecretString};
@@ -115,7 +115,7 @@ pub fn validate_init(init: &Init) -> Result<Validated, FatalError> {
     if offtray_security::tokens::constant_time_eq(database_key.expose(), blob_key.expose()) {
         return Err(bad("The database and blob keys must be independent."));
     }
-    let bootstrap = BootstrapSecret::new(init.bootstrap_secret.as_str(), DEFAULT_MAX_FAILURES)
+    let bootstrap = BootstrapSecret::new(init.bootstrap_secret.as_str())
         .map_err(|_| bad("The bootstrap secret is too short."))?;
     Ok(Validated {
         data_dir,
@@ -352,6 +352,8 @@ async fn serve(
         },
         shutdown: shutdown.clone(),
         limits: None,
+        data_dir: None,
+        trusted_proxies: offtray_security::guards::TrustedProxies::none(),
     })
     .await
     .map_err(|e| {

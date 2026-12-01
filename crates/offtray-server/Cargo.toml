@@ -18,9 +18,13 @@ name = "offtray_server"
 path = "src/lib.rs"
 
 [features]
-default = ["imap", "engine"]
+default = ["imap", "gmail", "engine"]
 # The generic IMAP + SMTP provider (offtray-provider-imap + offtray-tls).
 imap = ["dep:offtray-provider-imap"]
+# The Gmail API provider (bring-your-own OAuth client). Always Google's own
+# endpoints: the provider's `test-endpoints` feature is enabled only for
+# this crate's tests (dev-dependencies), never in a build of the server.
+gmail = ["dep:offtray-provider-gmail"]
 # Compose the real sync engine (`offtray_engine::build_engine`). Without it
 # the server runs with a stand-in that answers `unavailable` for everything
 # that needs providers (useful while the engine is being changed).
@@ -31,6 +35,7 @@ offtray-contracts = { path = "../offtray-contracts" }
 offtray-engine = { path = "../offtray-engine" }
 offtray-ipc = { path = "../offtray-ipc", features = ["tokio"] }
 offtray-mail = { path = "../offtray-mail" }
+offtray-provider-gmail = { path = "../offtray-provider-gmail", optional = true }
 offtray-provider-imap = { path = "../offtray-provider-imap", optional = true }
 offtray-provider-mock = { path = "../offtray-provider-mock" }
 offtray-security = { path = "../offtray-security" }
@@ -68,6 +73,9 @@ zeroize = "1.9.2"
 [dev-dependencies]
 aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "alloc"] }
 ciborium = "0.2.2"
+# Tests only: point the Gmail provider at the in-process fake.
+offtray-provider-gmail = { path = "../offtray-provider-gmail", features = ["test-endpoints"] }
+offtray-testkit-gmail = { path = "../offtray-testkit-gmail" }
 jsonschema = { version = "0.63.2", default-features = false }
 # Certificates generated at test time for the built-in HTTPS listener test.
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }

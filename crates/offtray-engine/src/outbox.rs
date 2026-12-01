@@ -12,7 +12,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use offtray_contracts::Validate;
 use offtray_contracts::api::SendDraftRequest;
-use offtray_contracts::domain::{OutboxItem, OutboxStatus};
+use offtray_contracts::domain::{OutboxAction, OutboxItem, OutboxStatus};
 use offtray_contracts::errors::ErrorCategory;
 use offtray_contracts::events::ChangeScope;
 use offtray_contracts::ids::{DraftId, Instant, OutboxId};
@@ -282,7 +282,8 @@ pub(crate) async fn cancel_outbox_item(shared: &Arc<Shared>, id: &OutboxId) -> R
                 ));
             };
             restore_draft(tx, &job)?;
-            Ok::<_, EngineError>(job.item)
+            release_raw(tx, &job.item.id)?;
+            Ok::<_, EngineError>(with_actions(tx, job))
         })
         .await?;
     tracing::info!(event = "send_cancelled");
@@ -294,11 +295,106 @@ pub(crate) async fn cancel_outbox_item(shared: &Arc<Shared>, id: &OutboxId) -> R
 pub(crate) async fn list_outbox(shared: &Shared) -> Result<Vec<OutboxItem>> {
     Ok(shared
         .store
-        .read(|rx| rx.outbox().list(None, false))
-        .await?
-        .into_iter()
-        .map(|j| j.item)
-        .collect())
+        .read(|rx| {
+            let jobs = rx.outbox().list(None, false)?;
+            let mut out = Vec::with_capacity(jobs.len());
+            for j in jobs {
+                let attached = match &j.item.draft_id {
+                    Some(d) => rx.drafts().send_job(d, None)?,
+                    None => None,
+                };
+                let held = is_held(attached.as_ref(), &j);
+                out.push(item_with_actions(j, held));
+            }
+            Ok::<_, StorageError>(out)
+        })
+        .await?)
+}
+
+/// A held scheduled send: `failed`, and its draft still attached to it
+/// (a definite failure restores the draft at once).
+fn is_held(draft_job: Option<&OutboxId>, job: &SendJob) -> bool {
+    job.item.status == OutboxStatus::Failed && draft_job == Some(&job.item.id)
+}
+
+/// The owner decisions an item waits for.
+fn item_with_actions(job: SendJob, held: bool) -> OutboxItem {
+    let mut item = job.item;
+    item.actions = match item.status {
+        OutboxStatus::Unknown => vec![OutboxAction::MarkSent, OutboxAction::RestoreDraft],
+        OutboxStatus::Failed if held => vec![OutboxAction::SendNow, OutboxAction::RestoreDraft],
+        _ => Vec::new(),
+    };
+    item
+}
+
+fn with_actions(tx: &Tx<'_>, job: SendJob) -> OutboxItem {
+    let held = job
+        .item
+        .draft_id
+        .as_ref()
+        .and_then(|d| tx.drafts().send_job(d, None).ok().flatten());
+    let held = is_held(held.as_ref(), &job);
+    item_with_actions(job, held)
+}
+
+/// The sealed raw message of a finished job is not needed any more (an
+/// `unknown` send is reconciled by its Message-ID, not its bytes).
+fn release_raw(tx: &Tx<'_>, id: &OutboxId) -> std::result::Result<(), StorageError> {
+    match tx.outbox().release_raw_blob(id) {
+        Ok(_) | Err(StorageError::InvalidState(_) | StorageError::NotFound(_)) => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+/// The owner's decision about an item that waits for one: an `unknown` send
+/// (`MarkSent`: it went out, the draft is discarded; `RestoreDraft`: the
+/// draft returns to Drafts) or a held scheduled send (`SendNow`, or
+/// `RestoreDraft`). Nothing is ever retried automatically.
+pub(crate) async fn resolve_outbox_item(
+    shared: &Arc<Shared>,
+    id: &OutboxId,
+    action: OutboxAction,
+) -> Result<OutboxItem> {
+    let id = id.clone();
+    let item = shared
+        .store
+        .transaction(move |tx| {
+            let job = tx
+                .outbox()
+                .get(&id, None)?
+                .ok_or_else(|| error::not_found("Outbox item"))?;
+            let current = with_actions(tx, job.clone());
+            if !current.actions.contains(&action) {
+                return Err(error::conflict(
+                    "This message does not wait for that decision (any more).",
+                ));
+            }
+            let item = match action {
+                OutboxAction::MarkSent => {
+                    let done = tx.outbox().resolve_unknown(&id, UnknownResolution::Sent)?;
+                    delete_sent_draft(tx, &done)?;
+                    release_raw(tx, &id)?;
+                    with_actions(tx, done)
+                }
+                OutboxAction::RestoreDraft => {
+                    let done = tx.outbox().restore(&id)?;
+                    restore_draft(tx, &done)?;
+                    release_raw(tx, &id)?;
+                    with_actions(tx, done)
+                }
+                OutboxAction::SendNow => {
+                    let again = tx.outbox().retry_failed(&id, None)?;
+                    with_actions(tx, again)
+                }
+            };
+            Ok::<_, EngineError>(item)
+        })
+        .await?;
+    tracing::info!(event = "send_resolved_by_owner", action = ?action);
+    publish_job(shared, &item);
+    shared.wake_sends.notify_one();
+    Ok(item)
 }
 
 fn publish_job(shared: &Shared, item: &OutboxItem) {
@@ -347,6 +443,7 @@ pub(crate) fn resolve_unknown_as_sent(
     {
         Ok(j) => {
             delete_sent_draft(tx, &j)?;
+            release_raw(tx, &j.item.id)?;
             tracing::info!(event = "send_unknown_resolved_sent");
             Ok(Some(j.item))
         }
@@ -454,6 +551,9 @@ enum Verdict {
     Retry(ErrorCategory, String, Instant),
     /// The provider may have accepted it. Never retried automatically.
     Unknown(ErrorCategory, String),
+    /// A scheduled send whose time passed long ago (the server was
+    /// offline): held for the owner, the draft stays attached.
+    Held(String),
 }
 
 async fn deliver(
@@ -469,9 +569,8 @@ async fn deliver(
             ScheduledSendDecision::HoldForConfirmation { .. }
         ) {
         tracing::info!(event = "send_held_overdue");
-        Verdict::Failed(
-            ErrorCategory::Permanent,
-            "The scheduled time passed while the server was offline. The draft was restored; send it again to deliver it.".to_owned(),
+        Verdict::Held(
+            "The scheduled time passed while the server was offline. Send it now or return it to your drafts.".to_owned(),
         )
     } else {
         attempt(shared, &job, cancel).await
@@ -631,6 +730,7 @@ async fn record(shared: &Arc<Shared>, job: &SendJob, verdict: Verdict) {
         Verdict::Failed(..) => "failed",
         Verdict::Retry(..) => "retry",
         Verdict::Unknown(..) => "unknown",
+        Verdict::Held(..) => "held",
     };
     let r = shared
         .store
@@ -640,12 +740,21 @@ async fn record(shared: &Arc<Shared>, job: &SendJob, verdict: Verdict) {
                 Verdict::Sent => {
                     let done = tx.outbox().mark_sent(id, &token)?;
                     delete_sent_draft(tx, &done)?;
+                    release_raw(tx, id)?;
                     done.item
                 }
                 Verdict::Failed(category, message) => {
                     let done = tx.outbox().mark_failed(id, &token, category, &message)?;
                     restore_draft(tx, &done)?;
+                    release_raw(tx, id)?;
                     done.item
+                }
+                Verdict::Held(message) => {
+                    // The draft stays attached: the owner decides.
+                    let done =
+                        tx.outbox()
+                            .mark_failed(id, &token, ErrorCategory::Permanent, &message)?;
+                    with_actions(tx, done)
                 }
                 Verdict::Retry(category, message, at) => {
                     tx.outbox().mark_failed(id, &token, category, &message)?;
@@ -657,7 +766,7 @@ async fn record(shared: &Arc<Shared>, job: &SendJob, verdict: Verdict) {
                     if sent_copy_present(tx, &done)? {
                         resolve_unknown_as_sent(tx, &done)?.unwrap_or(done.item)
                     } else {
-                        done.item
+                        with_actions(tx, done)
                     }
                 }
             };

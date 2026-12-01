@@ -35,7 +35,6 @@ use offtray_contracts::{
 use offtray_security::bootstrap::BootstrapSecret;
 use offtray_security::clock::ManualClock;
 use offtray_security::rate_limit::{AuthRateLimiter, RateLimit};
-use offtray_server::http::server::ServeOptions;
 use offtray_server::startup::{Running, Setup};
 use offtray_server::state::{AppState, Limits, WebRoot};
 use offtray_storage::repos::accounts::NewAccount;
@@ -67,6 +66,13 @@ pub struct Options {
     pub tls: Option<(String, String)>,
     /// Origins to register (overrides `remote_origin`).
     pub origins: Option<UpdateHostConfig>,
+    /// Trusted reverse proxies (rate-limit keys only).
+    pub trusted_proxies: offtray_security::guards::TrustedProxies,
+    /// Connection limits.
+    pub serve: offtray_server::http::server::ServeOptions,
+    /// Run the REAL engine over these provider factories (an in-memory
+    /// secret store) instead of the engine double.
+    pub real_engine: Option<Vec<Arc<dyn offtray_contracts::provider::ProviderFactory>>>,
 }
 
 impl Default for Options {
@@ -78,6 +84,9 @@ impl Default for Options {
             web_root: WebRoot::Embedded,
             tls: None,
             origins: None,
+            trusted_proxies: offtray_security::guards::TrustedProxies::none(),
+            serve: offtray_server::http::server::ServeOptions::default(),
+            real_engine: None,
         }
     }
 }
@@ -165,6 +174,15 @@ impl TestServer {
             .unwrap();
         let seed = seed(&store).await;
         let engine = Arc::new(FakeEngine::new(store.clone()));
+        let composed: Arc<dyn offtray_engine::MailEngine> = match &opts.real_engine {
+            Some(factories) => offtray_server::engine::compose_with_factories(
+                store.clone(),
+                Arc::new(offtray_security::secret_store::MemorySecretStore::new()),
+                Arc::clone(&dyn_clock),
+                factories.clone(),
+            ),
+            None => engine.clone(),
+        };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let limits = if opts.real_limits {
@@ -184,12 +202,12 @@ impl TestServer {
             )
         });
         let bootstrap = (opts.mode == ServerMode::DesktopHost)
-            .then(|| BootstrapSecret::new(BOOTSTRAP, 5).unwrap());
+            .then(|| BootstrapSecret::new(BOOTSTRAP).unwrap());
         let running = offtray_server::startup::start(Setup {
             mode: opts.mode,
             demo: false,
             store: store.clone(),
-            engine: engine.clone(),
+            engine: composed,
             clock: dyn_clock,
             user_handle: [7u8; 16],
             bootstrap,
@@ -197,9 +215,11 @@ impl TestServer {
             tls,
             web_root: opts.web_root,
             seed_origins,
-            serve: ServeOptions::default(),
+            serve: opts.serve,
             shutdown: CancellationToken::new(),
             limits,
+            data_dir: None,
+            trusted_proxies: opts.trusted_proxies.clone(),
         })
         .await
         .unwrap();

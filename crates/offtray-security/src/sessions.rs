@@ -66,6 +66,13 @@ pub struct SessionRecord {
     pub kind: DeviceKind,
     pub device_name: String,
     pub created_at: Instant,
+    /// When the owner last proved who they are for this session (signed in
+    /// with a setup code, recovery code, passkey or the desktop bootstrap).
+    /// A session signed in with a pairing code inherits the time of the
+    /// session that minted the code, so a pairing code never makes a stale
+    /// session fresh again. Rotation keeps it. Drives the re-authentication
+    /// rule for sensitive changes.
+    pub authenticated_at: Instant,
     pub last_seen_at: Instant,
     pub expires_at: Instant,
 }
@@ -309,10 +316,24 @@ impl SessionManager {
         kind: DeviceKind,
         device_name: &str,
     ) -> Result<CreatedSession, SessionError> {
+        self.create_authenticated_at(kind, device_name, None).await
+    }
+
+    /// Like [`Self::create`], with the sign-in time the session inherits
+    /// (`None`: now). A time in the future is clamped to now.
+    pub async fn create_authenticated_at(
+        &self,
+        kind: DeviceKind,
+        device_name: &str,
+        authenticated_at: Option<Instant>,
+    ) -> Result<CreatedSession, SessionError> {
         let name = clean_device_name(device_name).ok_or(SessionError::InvalidDeviceName)?;
         let now = self.clock.now();
-        let (token, record) =
+        let (token, mut record) =
             new_record(kind, name, now, clock::add(now, self.config.absolute_ttl))?;
+        if let Some(at) = authenticated_at {
+            record.authenticated_at = at.min(now);
+        }
         self.store.insert(record.clone()).await?;
         let csrf_token = csrf_token(&record);
         Ok(CreatedSession {
@@ -360,6 +381,7 @@ impl SessionManager {
         let (token, mut record) =
             new_record(old.kind, old.device_name.clone(), now, old.expires_at)?;
         record.created_at = old.created_at;
+        record.authenticated_at = old.authenticated_at;
         if !self.store.replace(&old.id, record.clone()).await? {
             return Ok(None);
         }
@@ -450,6 +472,12 @@ impl SessionManager {
         Ok(self.store.delete_expired(self.clock.now()).await?)
     }
 
+    /// Whether the owner signed in for this session within `window` (the
+    /// re-authentication rule for sensitive changes).
+    pub fn authenticated_within(&self, record: &SessionRecord, window: Duration) -> bool {
+        clock::elapsed(record.authenticated_at, self.clock.now()) <= window
+    }
+
     /// The CSRF token of a session (for `SessionInfo.csrfToken`).
     pub fn csrf_token_for(&self, record: &SessionRecord) -> SecretString {
         csrf_token(record)
@@ -476,6 +504,7 @@ fn new_record(
         kind,
         device_name,
         created_at: now,
+        authenticated_at: now,
         last_seen_at: now,
         expires_at,
     };

@@ -175,7 +175,7 @@ function MethodButton({
 
 function PasskeyHint({ meta, reason }: { meta: ServerMeta; reason: string | null }) {
   let text: string | null = null;
-  if (reason === 'ip-address' || reason === 'insecure')
+  if (reason === 'ip-address' || reason === 'insecure' || !meta.auth.passkeysAvailable)
     text = 'Passkeys work when you open this server at its registered HTTPS address.';
   else if (reason === 'unsupported') text = 'This browser doesn’t offer passkeys.';
   else if (!meta.auth.passkeys) text = 'No passkey is set up for this address yet.';

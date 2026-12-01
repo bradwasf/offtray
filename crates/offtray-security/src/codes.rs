@@ -8,16 +8,22 @@
 //! uniformly random byte is uniform). Codes are shown in groups of four
 //! separated by `-`, e.g. `K7QF-2M9X-TD4P`.
 //!
-//! | Purpose       | Characters | Entropy  | Lifetime   | Wrong attempts before the code is burned |
-//! | ------------- | ---------- | -------- | ---------- | ---------------------------------------- |
-//! | `owner_setup` | 20 (5x4)   | 100 bits | 24 hours   | 10                                       |
-//! | `pairing`     | 12 (3x4)   | 60 bits  | 10 minutes | 5                                        |
+//! | Purpose       | Characters | Entropy  | Lifetime   |
+//! | ------------- | ---------- | -------- | ---------- |
+//! | `owner_setup` | 20 (5x4)   | 100 bits | 24 hours   |
+//! | `pairing`     | 12 (3x4)   | 60 bits  | 10 minutes |
 //!
-//! An attacker gets at most `max_attempts` guesses per code before it is
-//! burned, so the success probability per code is at most
-//! `max_attempts / 2^bits` (5 / 2^60 ≈ 4e-18 for pairing), independent of the
-//! rate limiter, which additionally bounds the total number of codes an
-//! attacker can burn.
+//! # No lockout
+//!
+//! Wrong guesses do not burn a code. Burning on failures let any client that
+//! can reach the sign-in route destroy the owner's code (a denial-of-service
+//! lever, security review F-06), while the entropy and the rate limits of
+//! the public routes already make online guessing hopeless: with the
+//! server's global enrolment budget (20 attempts, then one per 15 seconds) a
+//! pairing code's 10-minute life allows at most 60 guesses against 2^60
+//! values (a success probability below 1e-16); the setup code's 24 hours
+//! allow about 5 780 guesses against 2^100. Codes stay single use, expire,
+//! and are compared in constant time.
 //!
 //! # Input normalisation
 //!
@@ -30,7 +36,9 @@
 //!
 //! Only `SHA-384("offtray-code-v1" || 0x00 || len || canonical code)` is
 //! stored. A code is consumed atomically by [`CodeStore::take`] (single use)
-//! and verified again in constant time.
+//! and verified again in constant time. [`CodeManager`] is the only
+//! redemption logic; the server runs it over the storage crate's
+//! `one_time_codes` table.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -103,35 +111,30 @@ impl CodeFormat {
     }
 }
 
-/// Lifetime and lockout of one code purpose.
+/// Format and lifetime of one code purpose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CodePolicy {
     pub format: CodeFormat,
     pub ttl: Duration,
-    /// Wrong attempts (against any active code of the purpose) after which
-    /// the code is burned.
-    pub max_attempts: u32,
 }
 
 impl CodePolicy {
-    /// 20 characters (100 bits), valid 24 hours, burned after 10 wrong attempts.
+    /// 20 characters (100 bits), valid 24 hours.
     pub const OWNER_SETUP: Self = Self {
         format: CodeFormat {
             groups: 5,
             group_len: 4,
         },
         ttl: Duration::from_hours(24),
-        max_attempts: 10,
     };
 
-    /// 12 characters (60 bits), valid 10 minutes, burned after 5 wrong attempts.
+    /// 12 characters (60 bits), valid 10 minutes.
     pub const PAIRING: Self = Self {
         format: CodeFormat {
             groups: 3,
             group_len: 4,
         },
         ttl: Duration::from_mins(10),
-        max_attempts: 5,
     };
 }
 
@@ -219,20 +222,13 @@ pub struct CodeRecord {
     pub hash: CodeHash,
     pub created_at: Instant,
     pub expires_at: Instant,
-    /// Wrong attempts counted against this code so far.
-    pub attempts: u32,
-    pub max_attempts: u32,
-    /// The session that minted a pairing code.
+    /// The session that minted a pairing code (`None`: the server console).
     pub created_by: Option<SessionId>,
-}
-
-/// Result of [`CodeStore::record_failure`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct FailureOutcome {
-    /// Unused, unexpired codes of the purpose that were charged.
-    pub charged: u64,
-    /// Codes among them that reached `max_attempts` and were burned.
-    pub burned: u64,
+    /// The sign-in time a session created with this code inherits: the
+    /// minting session's `authenticated_at`, so pairing never makes a stale
+    /// session fresh. `None` (setup codes, console pairing codes): the
+    /// redemption itself proves local presence, so the new session is fresh.
+    pub authenticated_at: Option<Instant>,
 }
 
 /// Persistence port for one-time codes (the storage crate's
@@ -249,16 +245,9 @@ pub trait CodeStore: Send + Sync + fmt::Debug {
         hash: &CodeHash,
         purposes: &[CodePurpose],
     ) -> Result<Option<CodeRecord>, StoreError>;
-    /// Adds one wrong attempt to every unused code of `purpose` that has not
-    /// expired at `now`, and burns (deletes) those reaching `max_attempts`.
-    async fn record_failure(
-        &self,
-        purpose: CodePurpose,
-        now: Instant,
-    ) -> Result<FailureOutcome, StoreError>;
-    /// Deletes every code of `purpose`; returns how many.
+    /// Deletes every unused code of `purpose`; returns how many.
     async fn delete_purpose(&self, purpose: CodePurpose) -> Result<u64, StoreError>;
-    /// Deletes codes with `expires_at <= now`; returns how many.
+    /// Deletes codes with `expires_at <= now` (and used ones); returns how many.
     async fn delete_expired(&self, now: Instant) -> Result<u64, StoreError>;
 }
 
@@ -315,25 +304,6 @@ impl CodeStore for MemoryCodeStore {
         Ok(id.and_then(|id| codes.remove(&id)))
     }
 
-    async fn record_failure(
-        &self,
-        purpose: CodePurpose,
-        now: Instant,
-    ) -> Result<FailureOutcome, StoreError> {
-        let mut codes = self.lock()?;
-        let mut outcome = FailureOutcome::default();
-        for c in codes.values_mut() {
-            if c.purpose == purpose && c.expires_at > now {
-                c.attempts = c.attempts.saturating_add(1);
-                outcome.charged += 1;
-            }
-        }
-        let before = codes.len();
-        codes.retain(|_, c| !(c.purpose == purpose && c.attempts >= c.max_attempts));
-        outcome.burned = count(before - codes.len());
-        Ok(outcome)
-    }
-
     async fn delete_purpose(&self, purpose: CodePurpose) -> Result<u64, StoreError> {
         let mut codes = self.lock()?;
         let before = codes.len();
@@ -375,8 +345,6 @@ pub enum CodeRejection {
     Invalid,
     /// The code matched but had expired (it is now consumed).
     Expired,
-    /// This attempt burned the active code(s) of the purpose.
-    LockedOut,
 }
 
 impl CodeRejection {
@@ -385,7 +353,6 @@ impl CodeRejection {
             Self::Malformed => "malformed",
             Self::Invalid => "invalid",
             Self::Expired => "expired",
-            Self::LockedOut => "locked_out",
         }
     }
 }
@@ -452,20 +419,30 @@ impl CodeManager {
     /// any previous setup code is invalidated. The server binary prints the
     /// code to its own console, never to a network client.
     pub async fn mint_owner_setup(&self) -> Result<IssuedCode, CodeError> {
-        self.mint(CodePurpose::OwnerSetup, None).await
+        self.mint(CodePurpose::OwnerSetup, None, None).await
     }
 
-    /// Mints a pairing code for a signed-in session. Any previous pairing
-    /// code is invalidated (one active pairing code at a time).
-    pub async fn mint_pairing(&self, created_by: &SessionId) -> Result<IssuedCode, CodeError> {
-        self.mint(CodePurpose::Pairing, Some(created_by.clone()))
-            .await
+    /// Mints a pairing code. `minted_by` is the signed-in session that asked
+    /// for it (`None`: the server console). Any previous pairing code is
+    /// invalidated (one active pairing code at a time). A session created
+    /// with the code inherits the minting session's sign-in time.
+    pub async fn mint_pairing(
+        &self,
+        minted_by: Option<(&SessionId, Instant)>,
+    ) -> Result<IssuedCode, CodeError> {
+        self.mint(
+            CodePurpose::Pairing,
+            minted_by.map(|(id, _)| id.clone()),
+            minted_by.map(|(_, at)| at),
+        )
+        .await
     }
 
     async fn mint(
         &self,
         purpose: CodePurpose,
         created_by: Option<SessionId>,
+        authenticated_at: Option<Instant>,
     ) -> Result<IssuedCode, CodeError> {
         let policy = *self.policy(purpose);
         let now = self.clock.now();
@@ -479,9 +456,8 @@ impl CodeManager {
             hash: CodeHash::of_code(canonical.expose()),
             created_at: now,
             expires_at: clock::add(now, policy.ttl),
-            attempts: 0,
-            max_attempts: policy.max_attempts.max(1),
             created_by,
+            authenticated_at,
         };
         self.store.insert(record.clone()).await?;
         Ok(IssuedCode { code, record })
@@ -489,8 +465,7 @@ impl CodeManager {
 
     /// Redeems `input` for one of `accept` (the server accepts
     /// `[OwnerSetup]` while no owner exists and `[Pairing]` afterwards).
-    /// Every refusal except `Expired` counts as a wrong attempt against the
-    /// active codes of the accepted purposes.
+    /// A wrong guess changes nothing (see the module docs: no lockout).
     pub async fn redeem(
         &self,
         input: &str,
@@ -503,7 +478,7 @@ impl CodeManager {
                 .any(|p| self.policy(*p).format.chars() == c.len())
         });
         let Some(canonical) = canonical else {
-            return self.fail(accept, now, CodeRejection::Malformed).await;
+            return Ok(CodeRedemption::Rejected(CodeRejection::Malformed));
         };
         let hash = CodeHash::of_code(canonical.expose());
         match self.store.take(&hash, accept).await? {
@@ -514,25 +489,14 @@ impl CodeManager {
                     Ok(CodeRedemption::Redeemed(record))
                 }
             }
-            _ => self.fail(accept, now, CodeRejection::Invalid).await,
+            _ => Ok(CodeRedemption::Rejected(CodeRejection::Invalid)),
         }
     }
 
-    async fn fail(
-        &self,
-        accept: &[CodePurpose],
-        now: Instant,
-        rejection: CodeRejection,
-    ) -> Result<CodeRedemption, CodeError> {
-        let mut burned = 0;
-        for purpose in accept {
-            burned += self.store.record_failure(*purpose, now).await?.burned;
-        }
-        Ok(CodeRedemption::Rejected(if burned > 0 {
-            CodeRejection::LockedOut
-        } else {
-            rejection
-        }))
+    /// Deletes every unused code of `purpose` (cancelling pairing codes);
+    /// returns how many.
+    pub async fn cancel(&self, purpose: CodePurpose) -> Result<u64, CodeError> {
+        Ok(self.store.delete_purpose(purpose).await?)
     }
 
     /// Deletes expired codes; returns how many.

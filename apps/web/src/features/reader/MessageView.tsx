@@ -15,8 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
-import { attachmentUrl, errorMessage } from '../../api/client';
-import { transport } from '../../api/transport';
+import { attachmentUrl, errorMessage, fetchAttachment } from '../../api/client';
 import { useMessageBody, usePrefs, useRawHeaders } from '../../api/queries';
 import { readToken } from '../../app/appearance';
 import { displayName } from '../../lib/address';
@@ -427,11 +426,8 @@ function PlainText({ text, showQuotes }: { text: string; showQuotes: boolean }) 
 
 /* ------------------------------------------------------------ attachments */
 
-async function fetchBlob(url: string): Promise<Blob> {
-  const res = await transport().fetch(url, { credentials: 'same-origin', cache: 'no-store' });
-  if (!res.ok) throw new Error('download failed');
-  return res.blob();
-}
+/** With the session token header (never a bare URL: the cookie alone is not enough). */
+const fetchBlob = (url: string): Promise<Blob> => fetchAttachment(url);
 
 async function download(a: AttachmentMeta) {
   try {

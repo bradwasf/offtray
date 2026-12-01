@@ -22,6 +22,12 @@ interface OfftrayShell {
   platform: 'macos';
   version: string;
   post: (message: unknown) => void;
+  /**
+   * The session token (`SessionInfo.csrfToken`) of the session the app
+   * created with its bootstrap exchange. Sent as `X-CSRF-Token` on every
+   * request; the cookie alone never authenticates.
+   */
+  sessionToken?: string;
 }
 
 interface Window {

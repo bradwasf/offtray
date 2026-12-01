@@ -3,6 +3,7 @@ import { Banner, Button, Spinner } from '@offtray/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { CircleCheck, MonitorSmartphone, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { offerReauth } from '../overlays/reauth';
 import { call, errorMessage } from '../../api/client';
 import { qk } from '../../api/queries';
 import { PRODUCT_NAME } from '../../app/identity';
@@ -38,6 +39,7 @@ export function PairingCodePanel() {
       setCode(await call('createPairingCode'));
     } catch (e) {
       setError(`No code was created. ${errorMessage(e)}`);
+      offerReauth(e);
     } finally {
       setBusy(false);
     }

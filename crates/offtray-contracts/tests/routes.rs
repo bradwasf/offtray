@@ -99,12 +99,19 @@ fn only_the_documented_routes_skip_the_session() {
             "recoverySignIn",
         ]
     );
+    // The session token header is required on EVERY session route (GET and
+    // the event stream included): the cookie alone never authenticates.
     let csrf = ROUTES.iter().filter(|r| r.requires_csrf()).count();
-    let session_writes = ROUTES
+    let session = ROUTES
         .iter()
-        .filter(|r| r.auth == RouteAuth::Session && r.method != Method::Get)
+        .filter(|r| r.auth == RouteAuth::Session)
         .count();
-    assert_eq!(csrf, session_writes);
+    assert_eq!(csrf, session);
+    assert!(
+        ROUTES
+            .iter()
+            .any(|r| r.requires_csrf() && r.method == Method::Get)
+    );
 }
 
 #[test]

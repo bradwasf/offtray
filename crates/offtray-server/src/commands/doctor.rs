@@ -52,8 +52,121 @@ fn check_mode(r: &mut Report, path: &Path, want: u32, label: &str) {
     }
 }
 
+/// Checks a backup directory without changing it: the database is copied to
+/// a private temporary directory before it is opened.
+async fn check_backup(
+    r: &mut Report,
+    dir: &Path,
+    config: &config::Config,
+    keys: &offtray_security::keys::KeyMaterial,
+) {
+    check_mode(r, dir, 0o700, "backup directory");
+    let db = dir.join(offtray_storage::MAIN_DB_FILE);
+    match offtray_storage::has_plaintext_sqlite_header(&db) {
+        Ok(true) => {
+            r.fail("the backup database is NOT encrypted");
+            return;
+        }
+        Ok(false) => r.ok("the backup database has no plaintext header"),
+        Err(_) => {
+            r.fail(format!(
+                "{} is not a backup (no {})",
+                show(dir),
+                offtray_storage::MAIN_DB_FILE
+            ));
+            return;
+        }
+    }
+    let scratch = match tempfile_dir() {
+        Ok(d) => d,
+        Err(e) => {
+            r.fail(format!(
+                "backup: no temporary directory to check it in ({e})"
+            ));
+            return;
+        }
+    };
+    if let Err(e) = std::fs::copy(&db, scratch.join(offtray_storage::MAIN_DB_FILE)) {
+        r.fail(format!("backup: the database cannot be read ({e})"));
+        let _ = std::fs::remove_dir_all(&scratch);
+        return;
+    }
+    let mut copy = config.clone();
+    copy.data_dir.clone_from(&scratch);
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    match open_store(&copy, keys, clock).await {
+        Err(e) => r.fail(format!("backup database: {}", e.0)),
+        Ok(store) => {
+            r.ok("the backup opens with this installation's keys");
+            match store.integrity_check().await {
+                Ok(p) if p.is_empty() => r.ok("backup integrity check passed"),
+                Ok(p) => r.fail(format!(
+                    "backup integrity check reported {} problem(s)",
+                    p.len()
+                )),
+                Err(e) => r.fail(format!("backup integrity check failed ({})", e.code())),
+            }
+            match store.read(|rx| rx.blobs().usage(None)).await {
+                Ok(u) => {
+                    let files = count_files(&dir.join("blobs"));
+                    if files >= u.count {
+                        r.ok(format!(
+                            "{} attachment file(s) present for {} registered",
+                            files, u.count
+                        ));
+                    } else {
+                        r.fail(format!(
+                            "{} attachment file(s) present but {} registered",
+                            files, u.count
+                        ));
+                    }
+                }
+                Err(e) => r.fail(format!(
+                    "backup: attachments cannot be listed ({})",
+                    e.code()
+                )),
+            }
+            let _ = store.close().await;
+        }
+    }
+    let _ = std::fs::remove_dir_all(&scratch);
+    r.warn(
+        "a backup holds neither the keys nor the provider credentials: keep those backed up separately",
+    );
+}
+
+fn count_files(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => count_files(&e.path()),
+            Ok(t) if t.is_file() => 1,
+            _ => 0,
+        })
+        .sum()
+}
+
+/// A new private (0700) directory under the system temporary directory.
+fn tempfile_dir() -> std::io::Result<std::path::PathBuf> {
+    let name = format!(
+        "offtray-doctor-{}",
+        offtray_security::tokens::random_id().map_err(|_| std::io::Error::other("random"))?
+    );
+    let dir = std::env::temp_dir().join(name);
+    std::fs::create_dir(&dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(dir)
+}
+
 #[allow(clippy::too_many_lines)] // one linear checklist
-pub async fn doctor(locate: Locate) -> Result<(), Failure> {
+pub async fn doctor(locate: Locate, backup: Option<std::path::PathBuf>) -> Result<(), Failure> {
     let mut r = Report::default();
     let (config, path) = load_config(&locate)?;
     r.ok(format!("configuration {} parses", show(&path)));
@@ -92,6 +205,9 @@ pub async fn doctor(locate: Locate) -> Result<(), Failure> {
         Err(e) => r.fail(format!("keys: {}", e.0)),
         Ok(keys) => {
             r.ok("the keys are available");
+            if let Some(dir) = &backup {
+                check_backup(&mut r, dir, &config, &keys).await;
+            }
             let clock: Arc<dyn Clock> = Arc::new(SystemClock);
             match open_store(&config, &keys, clock).await {
                 Err(e) => r.fail(format!("database: {}", e.0)),

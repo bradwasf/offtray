@@ -19,6 +19,7 @@ mod compose;
 mod engine;
 mod error;
 mod events;
+mod html_cache;
 mod oauth;
 mod outbox;
 mod runtime;

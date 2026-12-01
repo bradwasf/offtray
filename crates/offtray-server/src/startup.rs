@@ -51,6 +51,11 @@ pub struct Setup {
     pub shutdown: CancellationToken,
     /// Rate limiters; `None` for the defaults (tests inject others).
     pub limits: Option<crate::state::Limits>,
+    /// Data directory of a headless server (setup-code file); `None` in
+    /// desktop host mode.
+    pub data_dir: Option<std::path::PathBuf>,
+    /// Owner-configured trusted reverse proxies (rate-limit keys only).
+    pub trusted_proxies: offtray_security::guards::TrustedProxies,
 }
 
 impl std::fmt::Debug for Setup {
@@ -147,6 +152,8 @@ pub async fn start(setup: Setup) -> Result<Running, StartError> {
         web_root: setup.web_root,
         shutdown: setup.shutdown.clone(),
         limits: setup.limits,
+        data_dir: setup.data_dir,
+        trusted_proxies: setup.trusted_proxies,
     })?;
 
     // Upkeep at start: expired sessions and spent codes.

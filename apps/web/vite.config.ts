@@ -1,7 +1,7 @@
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 
 /** Identity strings live in project.config.json; never hardcode a product name. */
 const identity = JSON.parse(
@@ -17,10 +17,11 @@ const identityPlugin = (): Plugin => ({
     ),
 });
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '');
-  // Optional: proxy /api to a locally running server during `vite dev` (no fake API).
-  const apiTarget = env.OFFTRAY_API_TARGET;
+// No dev-server proxy to a real server: it would keep `Host: localhost:5173`
+// and the page's `Origin`, which the server's Host and Origin guards refuse by
+// design. Develop against a real server with `vite build --watch` and the
+// server's `--web-root` (see README), or against the fake API (`dev:fake`).
+export default defineConfig(() => {
   return {
     plugins: [react(), identityPlugin()],
     define: {
@@ -30,7 +31,6 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       strictPort: false,
-      proxy: apiTarget ? { '/api': { target: apiTarget, changeOrigin: false } } : undefined,
     },
     preview: { port: 4317, strictPort: true },
     build: {

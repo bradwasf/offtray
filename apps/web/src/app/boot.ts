@@ -4,7 +4,7 @@
  * the two requests and classifies their outcomes.
  */
 import { ApiError, type RouteDef, routes, ServerMeta, SessionInfo } from '@offtray/contracts';
-import { call, isApiError, routeUrl } from '../api/client';
+import { call, isApiError, routeUrl, sessionToken } from '../api/client';
 import { transport } from '../api/transport';
 import { isMacShell } from '../lib/shell';
 import { CLIENT_API_VERSION } from './identity';
@@ -82,8 +82,11 @@ export function resolveBoot(
         };
       return { kind: 'signed-in', meta: m, session: session.session };
     case 'none':
-      // Inside the desktop app the shell signs the window in itself.
-      if (env.inShell && !env.sessionEnded) return { kind: 'desktop-signed-out', meta: m };
+      // A desktop-host server's own app signs its window in itself (and
+      // provides the session token). A desktop window connected to a
+      // headless server (client mode) signs in like a browser.
+      if (m.mode === 'desktop-host' && env.inShell && !env.sessionEnded)
+        return { kind: 'desktop-signed-out', meta: m };
       if (m.setup === 'needs_owner') {
         // A desktop-host server is claimed by its desktop app, not with a console code.
         if (m.mode === 'desktop-host') return { kind: 'desktop-signed-out', meta: m };
@@ -149,6 +152,9 @@ export async function fetchMeta(signal?: AbortSignal): Promise<MetaOutcome> {
 }
 
 export async function fetchSession(signal?: AbortSignal): Promise<SessionOutcome> {
+  // Without the session token this device is signed out, whatever cookie it
+  // holds: the cookie alone never authenticates.
+  if (!sessionToken()) return { kind: 'none' };
   try {
     const session = await call('getSession', { signal });
     const parsed = SessionInfo.safeParse(session);

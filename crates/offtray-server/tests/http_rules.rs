@@ -577,3 +577,93 @@ async fn unknown_api_paths_are_json_404_and_requests_have_ids() {
     assert_eq!(r.code(), "not_found");
     server.stop().await;
 }
+
+/* ------------------------------------------- connection exhaustion (F-03) */
+
+fn small_listener() -> Options {
+    Options {
+        serve: offtray_server::http::server::ServeOptions {
+            max_connections: 8,
+            max_connections_per_client: 6,
+            header_read_timeout: Duration::from_secs(2),
+            ..offtray_server::http::server::ServeOptions::default()
+        },
+        ..Options::default()
+    }
+}
+
+/// Security review F-03: idle connections and slow request bodies held by
+/// an anonymous client never lock out new clients, signed in or not: the
+/// oldest unauthenticated connection is closed to make room.
+#[tokio::test]
+async fn slow_and_idle_connections_never_lock_out_new_clients() {
+    use tokio::io::AsyncWriteExt as _;
+    let server = TestServer::with(small_listener()).await;
+    let owner = server.signed_in().await;
+    let mut held = Vec::new();
+    for i in 0..12 {
+        let mut s = tokio::net::TcpStream::connect(server.addr).await.unwrap();
+        if i % 2 == 0 {
+            // Complete headers, then a body that trickles.
+            let request_head = format!(
+                "POST /api/v1/auth/enroll HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://127.0.0.1:{}\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{{",
+                server.port, server.port
+            );
+            s.write_all(request_head.as_bytes()).await.unwrap();
+        }
+        held.push(s);
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    for _ in 0..3 {
+        let r = owner.get("/api/v1/auth/session").await;
+        assert_eq!(r.status, 200, "the owner is served");
+        let r = server.client().get("/api/v1/meta").await;
+        assert_eq!(r.status, 200, "a new anonymous client is served");
+    }
+    drop(held);
+    server.stop().await;
+}
+
+/// An idle keep-alive connection is closed after the header timeout, and
+/// a request body that arrives too slowly is cut off.
+#[tokio::test]
+async fn idle_connections_close_and_slow_bodies_time_out() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let server = TestServer::with(small_listener()).await;
+    // Idle: nothing sent at all.
+    let mut idle = tokio::net::TcpStream::connect(server.addr).await.unwrap();
+    let mut buf = [0u8; 64];
+    // Closed by the server (EOF or reset) well before this timeout.
+    let closed = tokio::time::timeout(Duration::from_secs(5), idle.read(&mut buf)).await;
+    assert!(closed.is_ok(), "an idle connection is closed");
+    // Idle between keep-alive requests.
+    let mut ka = tokio::net::TcpStream::connect(server.addr).await.unwrap();
+    let req = format!(
+        "GET /healthz HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n",
+        server.port
+    );
+    ka.write_all(req.as_bytes()).await.unwrap();
+    let mut got = Vec::new();
+    let closed = tokio::time::timeout(Duration::from_secs(6), ka.read_to_end(&mut got)).await;
+    assert!(
+        closed.is_ok(),
+        "the keep-alive connection was closed when idle"
+    );
+    assert!(String::from_utf8_lossy(&got).starts_with("HTTP/1.1 200"));
+    // Slow body: one byte, then nothing; the total read deadline answers.
+    let mut slow = tokio::net::TcpStream::connect(server.addr).await.unwrap();
+    let head = format!(
+        "POST /api/v1/auth/enroll HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://127.0.0.1:{}\r\nContent-Type: application/json\r\nContent-Length: 100\r\nConnection: close\r\n\r\n{{",
+        server.port, server.port
+    );
+    slow.write_all(head.as_bytes()).await.unwrap();
+    let mut out = Vec::new();
+    let r = tokio::time::timeout(Duration::from_secs(25), slow.read_to_end(&mut out)).await;
+    assert!(r.is_ok(), "the slow body was cut off");
+    let text = String::from_utf8_lossy(&out);
+    assert!(
+        text.is_empty() || text.starts_with("HTTP/1.1 400"),
+        "{text}"
+    );
+    server.stop().await;
+}

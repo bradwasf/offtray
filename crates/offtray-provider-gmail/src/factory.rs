@@ -258,4 +258,12 @@ impl ProviderFactory for GmailProviderFactory {
     fn oauth(&self) -> Option<&dyn ProviderOAuthFlow> {
         Some(&self.oauth)
     }
+
+    async fn revoke(
+        &self,
+        credentials: &SecretJson,
+        cancel: &CancellationToken,
+    ) -> Result<(), ProviderError> {
+        GmailProviderFactory::revoke(self, credentials, cancel).await
+    }
 }

@@ -115,6 +115,7 @@ components! {
     "Draft" => Draft,
     "OutboxStatus" => OutboxStatus,
     "OutboxItem" => OutboxItem,
+    "OutboxAction" => OutboxAction,
     "Preferences" => Preferences,
     // api
     "ServerMode" => ServerMode,
@@ -125,6 +126,7 @@ components! {
     "EnrollRequest" => EnrollRequest,
     "PairingCode" => PairingCode,
     "Passkey" => Passkey,
+    "PasskeyRegistration" => PasskeyRegistration,
     "PasskeyChallenge" => PasskeyChallenge,
     "PasskeyRegisterVerify" => PasskeyRegisterVerify,
     "PasskeyLoginVerify" => PasskeyLoginVerify,
@@ -154,6 +156,7 @@ components! {
     "DraftList" => DraftList,
     "SendDraftRequest" => SendDraftRequest,
     "OutboxList" => OutboxList,
+    "ResolveOutboxRequest" => ResolveOutboxRequest,
     "SearchQuery" => SearchQuery,
     "SearchPage" => SearchPage,
     "RecipientSuggestQuery" => RecipientSuggestQuery,

@@ -89,21 +89,39 @@ fn tls_acceptor(config: &Config) -> Result<Option<TlsAcceptor>, Failure> {
     Ok(Some(TlsAcceptor::from(server)))
 }
 
-/// Mints and prints the owner setup code while nobody owns the server.
-async fn announce_setup_code(store: &Store, auth: &crate::auth::Auth) {
+/// Mints the owner setup code while nobody owns the server and hands it to
+/// the operator: printed on a terminal, otherwise written to a private file
+/// in the data directory (security review F-07). Once owned, a leftover
+/// code file is deleted.
+async fn announce_setup_code(
+    store: &Store,
+    state: &crate::state::AppState,
+    data_dir: &std::path::Path,
+) {
     let enrolled = store.read(|rx| rx.owner().enrolled()).await.unwrap_or(true);
     if enrolled {
+        state.forget_setup_code_file();
         return;
     }
-    match auth.codes.mint_owner_setup().await {
+    match state.auth.codes.mint_owner_setup().await {
         Ok(issued) => {
-            auth.record(offtray_security::redact::SecurityEvent::OwnerSetupCodeIssued)
+            state
+                .auth
+                .record(offtray_security::redact::SecurityEvent::OwnerSetupCodeIssued)
                 .await;
-            say(&format!(
-                "\n  Owner setup code: {}\n\n  Open the web interface and enter this code to become the owner of this server. It works once and expires in 24 hours (`{} setup-code` prints a new one).\n",
-                issued.code.expose(),
+            let explanation = format!(
+                "Open the web interface and enter this code to become the owner of this server. It works once and expires in 24 hours (`{} setup-code` prints a new one).",
                 meta::BINARY
-            ));
+            );
+            if let Err(e) = crate::console::deliver_code(
+                "Owner setup code",
+                issued.code.expose(),
+                &explanation,
+                data_dir,
+                crate::console::stderr_is_terminal(),
+            ) {
+                say(&format!("error: could not write the setup code file: {e}."));
+            }
         }
         Err(_) => say("error: could not create the owner setup code."),
     }
@@ -141,11 +159,26 @@ pub async fn run(args: RunArgs, shutdown: CancellationToken) -> Result<(), Failu
         .map_err(|_| Failure::new("The listening socket has no address."))?;
     if !local.ip().is_loopback() {
         say(&format!(
-            "warning: listening on {local}, which other machines on your network can reach.\n  Every request still needs a signed-in session, and other devices must use an\n  HTTPS origin you registered. Prefer loopback behind Tailscale Serve or your own\n  HTTPS proxy, or use --tls-cert/--tls-key. Never expose the server to the internet\n  without HTTPS."
+            "warning: listening on {local}, which other machines on your network can reach.\n  Every request still needs a signed-in session, and other devices must use an\n  HTTPS origin you registered. Keep the server on a private network you control,\n  with HTTPS in front of it (Tailscale Serve, your own HTTPS proxy, or\n  --tls-cert/--tls-key). Never publish it to the internet."
         ));
     }
 
-    let engine = crate::engine::compose(store.clone(), secrets, Arc::clone(&clock));
+    let fixture = match &args.demo_fixture {
+        Some(path) if eff.demo => Some(
+            crate::demo_fixture::load(path)
+                .map_err(|e| Failure::new(format!("The demo fixture is not usable: {e}.")))?,
+        ),
+        Some(_) => {
+            return Err(Failure::new(
+                "--demo-fixture needs --demo (test data only).",
+            ));
+        }
+        None => None,
+    };
+    let engine = crate::engine::compose_with(store.clone(), secrets, Arc::clone(&clock), fixture);
+    let trusted_proxies = offtray_security::guards::TrustedProxies::new(
+        config.access.trusted_proxies.iter().copied(),
+    );
     let running = crate::startup::start(crate::startup::Setup {
         mode: ServerMode::Headless,
         demo: eff.demo,
@@ -161,6 +194,8 @@ pub async fn run(args: RunArgs, shutdown: CancellationToken) -> Result<(), Failu
         serve: ServeOptions::default(),
         shutdown: shutdown.clone(),
         limits: None,
+        data_dir: Some(config.data_dir.clone()),
+        trusted_proxies,
     })
     .await
     .map_err(|e| Failure::new(format!("The server could not start: {e}.")))?;
@@ -177,7 +212,7 @@ pub async fn run(args: RunArgs, shutdown: CancellationToken) -> Result<(), Failu
             " (API only: this build has no web interface)"
         }
     ));
-    announce_setup_code(&store, &running.state.auth).await;
+    announce_setup_code(&store, &running.state, &config.data_dir).await;
 
     shutdown.cancelled().await;
     say("Stopping...");

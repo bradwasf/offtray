@@ -165,7 +165,8 @@ async fn pairing_codes() {
     let mut late = server.client();
     assert_eq!(late.enroll(&code, "Late").await.status, 401);
 
-    // Lockout: wrong guesses burn the code; the burning attempt is a 429.
+    // Security review F-06: wrong guesses never burn the code (the routes
+    // are rate limited instead), so nobody can deny the owner a pairing.
     let mut owner = owner;
     owner.refresh().await;
     let code = owner
@@ -176,18 +177,61 @@ async fn pairing_codes() {
         .unwrap()
         .to_owned();
     let mut attacker = server.client();
-    let mut statuses = Vec::new();
-    for i in 0..5 {
-        let r = attacker.enroll(&format!("ZZZZ-ZZZZ-ZZZ{i}"), "Guess").await;
-        statuses.push(r.status);
-        if r.status == 429 {
-            assert_eq!(r.code(), "rate_limited");
-            assert!(r.json()["error"]["retryAfterSeconds"].as_u64().unwrap() >= 1);
-            assert!(r.header("retry-after").is_some());
+    for i in 0..20 {
+        let r = attacker
+            .enroll(&format!("ZZZZ-ZZZZ-ZZ{i:02}"), "Guess")
+            .await;
+        assert_eq!(r.status, 401);
+    }
+    assert_eq!(late.enroll(&code, "Late").await.status, 200, "still valid");
+    server.stop().await;
+}
+
+/// Security review F-01: minting a pairing code or registering a passkey
+/// needs a recent sign-in, and a session signed in with a pairing code
+/// inherits the minter's sign-in time (it never launders freshness).
+#[tokio::test]
+async fn pairing_and_passkeys_need_and_never_renew_a_recent_sign_in() {
+    let server = TestServer::start().await;
+    let mut owner = server.signed_in().await;
+    // 50 minutes in, the owner pairs a tablet.
+    server.advance(Duration::from_mins(50));
+    let code = owner
+        .send(&owner.req("POST", "/api/v1/auth/pairing-codes"))
+        .await;
+    assert_eq!(code.status, 200, "{}", code.text());
+    let code = code.json()["code"].as_str().unwrap().to_owned();
+    let mut tablet = server.client();
+    assert_eq!(tablet.enroll(&code, "Tablet").await.status, 200);
+    // The tablet is as fresh as the owner, no fresher.
+    assert_eq!(
+        tablet
+            .send(&tablet.req("POST", "/api/v1/auth/recovery-codes"))
+            .await
+            .status,
+        200
+    );
+    server.advance(Duration::from_mins(11));
+    for c in [&owner, &tablet] {
+        for (method, path) in [
+            ("POST", "/api/v1/auth/recovery-codes"),
+            ("POST", "/api/v1/auth/pairing-codes"),
+            ("POST", "/api/v1/auth/passkeys/register/options"),
+        ] {
+            let r = c.send(&c.req(method, path)).await;
+            assert!(
+                r.status == 403 || (r.status == 412 && path.contains("passkeys")),
+                "{method} {path}: {}",
+                r.status
+            );
+            if r.status == 403 {
+                assert_eq!(r.code(), "forbidden");
+            }
         }
     }
-    assert_eq!(statuses, [401, 401, 401, 401, 429]);
-    assert_eq!(late.enroll(&code, "Late").await.status, 401, "burned");
+    // Still signed in for everything else.
+    assert_eq!(owner.refresh().await.status, 200);
+    assert_eq!(tablet.get("/api/v1/auth/devices").await.status, 200);
     server.stop().await;
 }
 
@@ -271,7 +315,7 @@ async fn recovery_codes() {
 }
 
 #[tokio::test]
-async fn bootstrap_exchange_is_single_use_and_locks() {
+async fn bootstrap_exchange_is_single_use_and_never_locks() {
     let server = TestServer::with(desktop()).await;
     let c = server.client();
     let body = json!({ "bootstrapSecret": BOOTSTRAP, "deviceName": "This Mac" });
@@ -289,10 +333,11 @@ async fn bootstrap_exchange_is_single_use_and_locks() {
     assert_eq!(r.status, 401);
     server.stop().await;
 
-    // Five wrong attempts lock it; the right secret then fails too.
+    // Security review F-06: wrong attempts never lock the secret (another
+    // local process could otherwise deny the app its sign-in).
     let server = TestServer::with(desktop()).await;
     let c = server.client();
-    for _ in 0..5 {
+    for _ in 0..10 {
         let r = c
             .post(
                 "/api/v1/auth/desktop/exchange",
@@ -302,7 +347,7 @@ async fn bootstrap_exchange_is_single_use_and_locks() {
         assert_eq!(r.status, 401);
     }
     let r = c.post("/api/v1/auth/desktop/exchange", &body).await;
-    assert_eq!(r.status, 401, "locked");
+    assert_eq!(r.status, 200, "still usable: {}", r.text());
     server.stop().await;
 
     // Headless servers have no bootstrap secret at all.
@@ -579,9 +624,14 @@ async fn passkeys_on_a_registered_https_origin() {
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.text());
-    let passkey = r.json();
+    let passkey = r.json()["passkey"].clone();
     assert_eq!(passkey["name"], "Laptop key");
-    // The session was rotated: the old token no longer works.
+    // The session was rotated: the response carries the new session token
+    // (issued nowhere else); the old token no longer works.
+    assert_ne!(
+        r.json()["session"]["csrfToken"].as_str(),
+        old.csrf.as_deref()
+    );
     owner.adopt(&r);
     assert_eq!(old.get("/api/v1/auth/session").await.status, 401);
     assert_eq!(owner.refresh().await.status, 200);

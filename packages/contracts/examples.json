@@ -1229,12 +1229,14 @@
       { "name": "empty", "value": {} }
     ],
     "OperationId": [{ "name": "client key", "value": "op_7f3c9a1e-5b2d-4c8e-9f10-2a3b4c5d6e7f" }],
+    "OutboxAction": [{ "name": "one", "value": "restore_draft" }],
     "OutboxId": [{ "name": "ulid", "value": "01JK3V7Q9ZOUTB000000000001" }],
     "OutboxItem": [
       {
         "name": "undo window",
         "value": {
           "accountId": "01JK3V7Q9ZACCT000000000001",
+          "actions": [],
           "createdAt": "2026-01-31T09:30:00.000Z",
           "draftId": "01JK3V7Q9ZDRFT000000000001",
           "errorCategory": null,
@@ -1251,14 +1253,32 @@
         "name": "unknown",
         "value": {
           "accountId": "01JK3V7Q9ZACCT000000000001",
+          "actions": ["mark_sent", "restore_draft"],
           "createdAt": "2026-01-31T09:30:00.000Z",
-          "draftId": null,
+          "draftId": "01JK3V7Q9ZDRFT000000000001",
           "errorCategory": "ambiguous",
           "errorMessage": "The connection closed after the message was handed over.",
           "id": "01JK3V7Q9ZOUTB000000000001",
           "recipientCount": 2,
           "sendAt": "2026-01-31T10:15:42.123Z",
           "status": "unknown",
+          "subject": "Re: Quarterly planning notes",
+          "updatedAt": "2026-01-31T09:30:00.000Z"
+        }
+      },
+      {
+        "name": "held",
+        "value": {
+          "accountId": "01JK3V7Q9ZACCT000000000001",
+          "actions": ["send_now", "restore_draft"],
+          "createdAt": "2026-01-31T09:30:00.000Z",
+          "draftId": null,
+          "errorCategory": "permanent",
+          "errorMessage": "The scheduled time passed while the server was offline.",
+          "id": "01JK3V7Q9ZOUTB000000000001",
+          "recipientCount": 2,
+          "sendAt": "2026-01-31T10:15:42.123Z",
+          "status": "failed",
           "subject": "Re: Quarterly planning notes",
           "updatedAt": "2026-01-31T09:30:00.000Z"
         }
@@ -1271,6 +1291,7 @@
           "items": [
             {
               "accountId": "01JK3V7Q9ZACCT000000000001",
+              "actions": [],
               "createdAt": "2026-01-31T09:30:00.000Z",
               "draftId": "01JK3V7Q9ZDRFT000000000001",
               "errorCategory": null,
@@ -1284,8 +1305,9 @@
             },
             {
               "accountId": "01JK3V7Q9ZACCT000000000001",
+              "actions": ["mark_sent", "restore_draft"],
               "createdAt": "2026-01-31T09:30:00.000Z",
-              "draftId": null,
+              "draftId": "01JK3V7Q9ZDRFT000000000001",
               "errorCategory": "ambiguous",
               "errorMessage": "The connection closed after the message was handed over.",
               "id": "01JK3V7Q9ZOUTB000000000001",
@@ -1365,6 +1387,30 @@
             "type": "public-key"
           },
           "name": "Laptop passkey"
+        }
+      }
+    ],
+    "PasskeyRegistration": [
+      {
+        "name": "rotated",
+        "value": {
+          "passkey": {
+            "createdAt": "2025-11-02T23:59:59.999Z",
+            "id": "cred-3f1a9c",
+            "lastUsedAt": "2026-01-31T10:15:42.123Z",
+            "name": "Laptop passkey"
+          },
+          "session": {
+            "apiVersion": "1",
+            "csrfToken": "synthetic-csrf-token-0123456789abcdef",
+            "demo": false,
+            "deviceName": "Studio desktop",
+            "expiresAt": "2026-02-01T08:00:00.000Z",
+            "kind": "desktop",
+            "mode": "desktop-host",
+            "serverVersion": "0.1.0",
+            "sessionId": "01JK3V7Q9ZSESN000000000001"
+          }
         }
       }
     ],
@@ -1575,6 +1621,7 @@
       },
       { "name": "never", "value": { "generatedAt": null, "remaining": 0 } }
     ],
+    "ResolveOutboxRequest": [{ "name": "mark sent", "value": { "action": "mark_sent" } }],
     "SearchPage": [
       {
         "name": "partial coverage",
@@ -1736,6 +1783,7 @@
         "value": {
           "item": {
             "accountId": "01JK3V7Q9ZACCT000000000001",
+            "actions": [],
             "createdAt": "2026-01-31T09:30:00.000Z",
             "draftId": "01JK3V7Q9ZDRFT000000000001",
             "errorCategory": null,

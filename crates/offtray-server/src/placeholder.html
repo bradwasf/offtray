@@ -11,13 +11,12 @@
     <main>
       <h1>The Offtray server is running</h1>
       <p>
-        This build of <code>offtray-server</code> does not include the web interface. The API
-        works, but there is no page to show.
+        This build of <code>offtray-server</code> does not include the web interface. The API works,
+        but there is no page to show.
       </p>
-      <p>
-        To bundle the interface, build it and then the server, from the repository root:
-      </p>
-      <pre>corepack pnpm --filter @offtray/web build &amp;&amp; cargo build --release -p offtray-server</pre>
+      <p>To bundle the interface, build it and then the server, from the repository root:</p>
+      <pre>
+corepack pnpm --filter @offtray/web build &amp;&amp; cargo build --release -p offtray-server</pre>
       <p>
         During development you can also serve a directory with
         <code>offtray-server run --web-root apps/web/dist</code>.

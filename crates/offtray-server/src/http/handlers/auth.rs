@@ -16,6 +16,7 @@ use offtray_contracts::api::{
 use offtray_contracts::errors::ErrorDetail;
 use offtray_contracts::{ApiErrorCode, ValidationErrors};
 use offtray_security::bootstrap::BootstrapResult;
+use offtray_security::codes::CodePurpose as SecurityPurpose;
 use offtray_security::cookies::{
     build_cleared_session_cookie, build_session_cookie, read_session_cookie,
 };
@@ -25,11 +26,9 @@ use offtray_security::passkeys::PasskeyError;
 use offtray_security::redact::{SecurityEvent, SignInMethod};
 use offtray_security::sessions::SessionValidation;
 use offtray_storage::StorageError;
-use offtray_storage::repos::auth::CodePurpose;
 
 use super::{HandlerResult, ok, set_cookie};
 use crate::auth::IssuedSession;
-use crate::auth::codes::CodeRejection;
 use crate::http::dispatch::Ctx;
 use crate::http::error::ApiFailure;
 use crate::http::{json_response, no_content, request};
@@ -38,11 +37,12 @@ use crate::meta;
 /* ----------------------------------------------------------------- helpers */
 
 fn code_error(e: &crate::auth::codes::CodeError) -> ApiFailure {
-    match e {
-        crate::auth::codes::CodeError::Storage(s) => {
-            tracing::error!(storage = s.code(), "one-time code store failed");
+    let crate::auth::codes::CodeError::Code(inner) = e;
+    match inner {
+        offtray_security::codes::CodeError::Store(_) => {
+            tracing::error!("one-time code store failed");
         }
-        crate::auth::codes::CodeError::Random => {
+        offtray_security::codes::CodeError::Random(_) => {
             tracing::error!("random number generator failed");
         }
     }
@@ -95,7 +95,7 @@ fn require_fresh(ctx: &Ctx) -> Result<(), ApiFailure> {
     } else {
         Err(ApiFailure::new(
             ApiErrorCode::Forbidden,
-            "For your security, sign out and sign in again on this device before changing this.",
+            "For your security, this needs a recent sign-in. Sign out and sign in again on this device, then try again.",
         ))
     }
 }
@@ -194,12 +194,6 @@ pub async fn desktop_exchange(ctx: Ctx) -> HandlerResult {
             state.auth.record(SecurityEvent::BootstrapFailed).await;
             Err(wrong_code("The bootstrap secret is not valid."))
         }
-        BootstrapResult::Locked => {
-            state.auth.record(SecurityEvent::BootstrapLocked).await;
-            Err(wrong_code(
-                "The bootstrap secret is locked. Restart the app.",
-            ))
-        }
         BootstrapResult::Consumed => Err(wrong_code("The bootstrap secret was already used.")),
     }
 }
@@ -263,9 +257,9 @@ pub async fn enroll(ctx: Ctx) -> HandlerResult {
         ));
     }
     let purpose = if enrolled {
-        CodePurpose::Pairing
+        SecurityPurpose::Pairing
     } else {
-        CodePurpose::OwnerSetup
+        SecurityPurpose::OwnerSetup
     };
     let outcome = state
         .auth
@@ -274,25 +268,26 @@ pub async fn enroll(ctx: Ctx) -> HandlerResult {
         .await
         .map_err(|e| code_error(&e))?;
     match outcome {
-        Ok(()) => {
+        Ok(redeemed) => {
+            // A pairing code passes on its minter's sign-in time (F-01).
             let issued = state
                 .auth
-                .create_session(DeviceKind::Browser, &req.device_name)
+                .create_session_authenticated_at(
+                    DeviceKind::Browser,
+                    &req.device_name,
+                    redeemed.authenticated_at,
+                )
                 .await?;
             let method = match purpose {
-                CodePurpose::OwnerSetup => {
+                SecurityPurpose::OwnerSetup => {
                     tracing::info!(target: "offtray_server::auth", "owner enrolled with the setup code");
                     SignInMethod::OwnerSetupCode
                 }
-                CodePurpose::Pairing => SignInMethod::PairingCode,
+                SecurityPurpose::Pairing => SignInMethod::PairingCode,
             };
+            // The console's code file (F-07) has served its purpose.
+            state.forget_setup_code_file();
             signed_in(&ctx, issued, method).await
-        }
-        Err(CodeRejection::LockedOut) => {
-            state.auth.record(SecurityEvent::EnrollmentLockedOut).await;
-            let mut f = ApiFailure::rate_limited(60);
-            f.message = "Too many wrong codes. That code no longer works; create a new one.".into();
-            Err(f)
         }
         Err(reason) => {
             state
@@ -302,10 +297,10 @@ pub async fn enroll(ctx: Ctx) -> HandlerResult {
                 })
                 .await;
             Err(wrong_code(match purpose {
-                CodePurpose::OwnerSetup => {
+                SecurityPurpose::OwnerSetup => {
                     "That setup code is not valid. Copy it again from the server console."
                 }
-                CodePurpose::Pairing => {
+                SecurityPurpose::Pairing => {
                     "That pairing code is not valid. It may be mistyped, used or expired."
                 }
             }))
@@ -315,11 +310,13 @@ pub async fn enroll(ctx: Ctx) -> HandlerResult {
 
 pub async fn create_pairing_code(ctx: &Ctx) -> HandlerResult {
     let s = ctx.session()?;
+    // A pairing code signs a new device in: it needs a recent sign-in (F-01).
+    require_fresh(ctx)?;
     let issued = ctx
         .state
         .auth
         .codes
-        .mint_pairing(Some(s.record.id.clone()))
+        .mint_pairing(Some((&s.record.id, s.record.authenticated_at)))
         .await
         .map_err(|e| code_error(&e))?;
     ctx.state
@@ -344,6 +341,8 @@ pub async fn cancel_pairing_codes(ctx: &Ctx) -> HandlerResult {
 pub async fn passkey_register_options(ctx: &Ctx) -> HandlerResult {
     let s = ctx.session()?;
     let config = passkey_host(ctx)?;
+    // A passkey is a new way in: it needs a recent sign-in (F-01).
+    require_fresh(ctx)?;
     let challenge = ctx
         .state
         .auth
@@ -359,28 +358,37 @@ pub async fn passkey_register_verify(ctx: Ctx) -> HandlerResult {
     let s = ctx.session()?;
     let req: PasskeyRegisterVerify = request::json(&ctx.body)?;
     let config = passkey_host(&ctx)?;
+    require_fresh(&ctx)?;
     let created = state
         .auth
         .passkeys
         .finish_registration(&config, &s.record.id, &req)
         .await
         .map_err(|e| passkey_failure(&e))?;
-    // Storage assigned the passkey's id; read it back.
-    let credential_id = created.credential_id.clone();
-    let stored = state
-        .store
-        .read(move |rx| rx.passkeys().by_credential_id(&credential_id))
-        .await?
-        .ok_or_else(ApiFailure::internal)?;
     state
         .auth
         .record(SecurityEvent::PasskeyRegistered {
-            passkey_id: stored.id.clone(),
+            passkey_id: created.id.clone(),
         })
         .await;
-    // Privilege change: rotate the session (new token, id and CSRF token).
-    let mut response = json_response(http::StatusCode::OK, &stored.to_api());
-    if let Some(rotated) = state.auth.rotate_session(s.token.expose()).await? {
+    // Privilege change: rotate the session (new token, id and session
+    // token; the sign-in time is kept, so this never renews freshness). The
+    // new session token is returned here: it is issued nowhere else.
+    let Some(rotated) = state.auth.rotate_session(s.token.expose()).await? else {
+        return Err(ApiFailure::unauthenticated());
+    };
+    let info =
+        state
+            .auth
+            .session_info(&rotated.record, &rotated.csrf_token, state.mode, state.demo);
+    let mut response = json_response(
+        http::StatusCode::OK,
+        &offtray_contracts::api::PasskeyRegistration {
+            passkey: created.to_contract(),
+            session: info,
+        },
+    );
+    {
         state
             .auth
             .record(SecurityEvent::SessionRotated {

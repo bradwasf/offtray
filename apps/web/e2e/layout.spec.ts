@@ -60,10 +60,13 @@ test('pane dividers resize with the keyboard and remember the width', async ({ p
     'sidebarCollapsed',
     'sidebarWidth',
   ]);
-  // Everything this app keeps in localStorage: layout and appearance only.
+  // Everything this app keeps in localStorage: layout, appearance, and the
+  // session token (the second credential next to the HttpOnly cookie; useless
+  // without it, origin-scoped, removed on sign-out). Never mail or codes.
   expect((await page.evaluate(() => Object.keys(localStorage))).sort()).toEqual([
     'offtray.appearance.v1',
     'offtray.layout.v1',
+    'offtray.session.v1',
   ]);
 });
 

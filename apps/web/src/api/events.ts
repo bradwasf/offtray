@@ -1,6 +1,6 @@
 import { ServerEvent } from '@offtray/contracts';
 import { createStore } from '../lib/store';
-import { routeUrl } from './client';
+import { authHeaders, routeUrl } from './client';
 import { type EventStreamLike, transport } from './transport';
 
 /**
@@ -75,7 +75,7 @@ export function startEventClient(opts: EventClientOptions): EventClient {
     if (stopped) return;
     if (connectionStore.get().status === 'signed-out') return;
     stream?.close();
-    const s = transport().openEvents(routeUrl('events'));
+    const s = transport().openEvents(routeUrl('events'), authHeaders());
     stream = s;
     s.onopen = () => {
       if (stream !== s) return;

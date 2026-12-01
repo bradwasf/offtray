@@ -23,7 +23,7 @@ use common::*;
 use offtray_contracts::ApiErrorCode;
 use offtray_contracts::api::{CreateDraftRequest, SendDraftRequest, UpdateDraftRequest, ViewId};
 use offtray_contracts::domain::{
-    Draft, DraftContentPatch, DraftKind, EmailAddress, MailboxRole, OutboxStatus,
+    Draft, DraftContentPatch, DraftKind, EmailAddress, MailboxRole, OutboxAction, OutboxStatus,
 };
 use offtray_contracts::ids::{AccountId, DraftId, Instant};
 use offtray_engine::DraftAttachmentUpload;
@@ -495,7 +495,47 @@ async fn overdue_scheduled_sends_follow_the_grace_policy() {
     .await;
     assert_eq!(sent_with(&server, "Too late"), 0);
     assert_eq!(sent_with(&server, "Slightly late"), 1);
-    assert!(listed(&h, &late.id).await, "held message's draft restored");
+    // Held for the owner: visible in the outbox with its two decisions, the
+    // draft still attached (hidden), nothing sent.
+    assert!(
+        !listed(&h, &late.id).await,
+        "the held draft waits in the outbox"
+    );
+    let held = h
+        .engine
+        .list_outbox()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|i| i.id == a.id)
+        .unwrap();
+    assert!(held.error_message.is_some());
+    assert_eq!(
+        held.actions,
+        [OutboxAction::SendNow, OutboxAction::RestoreDraft]
+    );
+    // A decision it does not offer is refused.
+    let e = h
+        .engine
+        .resolve_outbox_item(&a.id, OutboxAction::MarkSent)
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ApiErrorCode::Conflict);
+    // "Send now" sends it, once.
+    let again = h
+        .engine
+        .resolve_outbox_item(&a.id, OutboxAction::SendNow)
+        .await
+        .unwrap();
+    assert_eq!(again.status, OutboxStatus::Scheduled);
+    h.advance(Duration::from_secs(2), Duration::from_secs(1))
+        .await;
+    eventually("sent now", || async {
+        status(&h, &a.id).await == OutboxStatus::Sent
+    })
+    .await;
+    assert_eq!(sent_with(&server, "Too late"), 1);
+    // Its raw message is released once sent.
     let i = a.id.clone();
     let job = h
         .store
@@ -503,8 +543,78 @@ async fn overdue_scheduled_sends_follow_the_grace_policy() {
         .await
         .unwrap()
         .unwrap();
-    assert!(job.item.error_message.is_some());
+    assert!(job.raw_blob_id.is_none(), "raw message released");
     h.engine.stop().await;
+}
+
+/// The owner resolves a send whose outcome is uncertain: never retried
+/// automatically, visible as "delivery uncertain" with two decisions.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_owner_resolves_an_uncertain_send() {
+    for action in [OutboxAction::MarkSent, OutboxAction::RestoreDraft] {
+        let h = Harness::new().await;
+        h.start().await;
+        let (id, server) = h.folders().await;
+        h.synced(&id, &server).await;
+        server.failures().ambiguous_next_send(1);
+        let d = new_draft(&h, &id, "Maybe sent").await;
+        let item = h
+            .engine
+            .send_draft(&d.id, send(&d, "send-uncertain", None))
+            .await
+            .unwrap();
+        h.advance(Duration::from_secs(11), Duration::from_secs(1))
+            .await;
+        eventually("unknown", || async {
+            status(&h, &item.id).await == OutboxStatus::Unknown
+        })
+        .await;
+        let listed_item = h
+            .engine
+            .list_outbox()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|i| i.id == item.id)
+            .unwrap();
+        assert_eq!(
+            listed_item.actions,
+            [OutboxAction::MarkSent, OutboxAction::RestoreDraft]
+        );
+        assert!(!listed(&h, &d.id).await, "hidden while uncertain");
+        let done = h
+            .engine
+            .resolve_outbox_item(&item.id, action)
+            .await
+            .unwrap();
+        assert!(done.actions.is_empty());
+        if action == OutboxAction::MarkSent {
+            assert_eq!(done.status, OutboxStatus::Sent);
+            assert!(!listed(&h, &d.id).await, "the draft is discarded");
+        } else {
+            assert_eq!(done.status, OutboxStatus::Cancelled);
+            assert!(listed(&h, &d.id).await, "the draft is back in Drafts");
+        }
+        let i = item.id.clone();
+        let job = h
+            .store
+            .read(move |rx| rx.outbox().get(&i, None))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(job.raw_blob_id.is_none(), "raw message released");
+        // Idempotent in effect: a second decision is refused, nothing else happens.
+        assert_eq!(
+            h.engine
+                .resolve_outbox_item(&item.id, action)
+                .await
+                .unwrap_err()
+                .code,
+            ApiErrorCode::Conflict
+        );
+        assert_eq!(server.sent_log().len(), 1, "never re-sent");
+        h.engine.stop().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

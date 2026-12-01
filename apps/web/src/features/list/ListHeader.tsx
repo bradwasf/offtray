@@ -259,7 +259,12 @@ function BulkBar({ count }: { count: number }) {
     void triage(ctx, { type, ids });
   };
   return (
-    <div className="bulk-bar" role="toolbar" aria-label={`${count} selected`}>
+    <div
+      data-tauri-drag-region=""
+      className="bulk-bar"
+      role="toolbar"
+      aria-label={`${count} selected`}
+    >
       <span className="bulk-bar__count" aria-live="polite">
         {count} selected
       </span>

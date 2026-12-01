@@ -13,7 +13,6 @@ use offtray_security::redact::SecurityEvent;
 use super::{Failure, blocking, load_config, load_keys, open_store};
 use crate::auth::Auth;
 use crate::cli::Locate;
-use crate::console::say;
 
 pub async fn setup_code(locate: Locate) -> Result<(), Failure> {
     let (config, _) = load_config(&locate)?;
@@ -33,11 +32,15 @@ pub async fn setup_code(locate: Locate) -> Result<(), Failure> {
             .mint_pairing(None)
             .await
             .map_err(|_| Failure::new("Could not create a pairing code."))?;
-        say(&format!(
-            "\n  Pairing code: {}\n\n  This server already has an owner. Enter this code on the sign-in screen of a\n  device to sign it in. It works once and expires in 10 minutes; any other\n  pairing code stopped working.\n",
-            issued.code.expose()
-        ));
-        Ok(())
+        crate::console::deliver_code(
+            "Pairing code",
+            issued.code.expose(),
+            "This server already has an owner. Enter this code on the sign-in screen of a\n  device to sign it in. It works once and expires in 10 minutes; any other\n  pairing code stopped working.",
+            &config.data_dir,
+            crate::console::stderr_is_terminal(),
+        )
+        .map(|_| ())
+        .map_err(|e| Failure::new(format!("Could not write the code file: {e}.")))
     } else {
         let issued = auth
             .codes
@@ -45,11 +48,15 @@ pub async fn setup_code(locate: Locate) -> Result<(), Failure> {
             .await
             .map_err(|_| Failure::new("Could not create a setup code."))?;
         auth.record(SecurityEvent::OwnerSetupCodeIssued).await;
-        say(&format!(
-            "\n  Owner setup code: {}\n\n  Open the web interface and enter this code to become the owner of this\n  server. It works once and expires in 24 hours; the previous setup code no\n  longer works.\n",
-            issued.code.expose()
-        ));
-        Ok(())
+        crate::console::deliver_code(
+            "Owner setup code",
+            issued.code.expose(),
+            "Open the web interface and enter this code to become the owner of this\n  server. It works once and expires in 24 hours; the previous setup code no\n  longer works.",
+            &config.data_dir,
+            crate::console::stderr_is_terminal(),
+        )
+        .map(|_| ())
+        .map_err(|e| Failure::new(format!("Could not write the code file: {e}.")))
     };
     let _ = store.close().await;
     result

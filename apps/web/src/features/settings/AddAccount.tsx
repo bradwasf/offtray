@@ -29,7 +29,7 @@ import { CopyButton } from '../setup/shared';
 
 const STATUS_TEXT: Record<ProviderPreset['status'], string> = {
   'live-tested': 'Tested with the live service',
-  'fixture-tested': 'Tested against recorded protocol fixtures',
+  'fixture-tested': 'Tested against simulated servers, not yet against the real provider',
   implemented: 'Implemented, not yet tested with this service',
   planned: 'Planned, not available yet',
   unsupported: 'Not supported',

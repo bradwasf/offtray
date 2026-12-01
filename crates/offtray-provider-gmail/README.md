@@ -49,20 +49,20 @@ only endpoints are the constants `accounts.google.com`,
 
 ## Capabilities
 
-| capability | value | why |
-| --- | --- | --- |
-| `mailbox_model` | `labels` | Gmail labels |
-| `native_threads` | true | `threadId` is the thread key |
-| `archive` / `trash` / `spam` / `star` | true | label changes (see table below) |
-| `move` | true | defined below |
-| `copy` | false | a labels provider has no folder copies; adding a label is `add_mailbox` |
-| `server_drafts` | true | `drafts.*` |
-| `server_search` | false | Gmail can search, but the adapter contract has no search call |
-| `push` | false | no Pub/Sub; see `wait_for_changes` |
-| `automatic_sent_copy` | true | Gmail applies `SENT` to messages sent with `messages.send` [labels] |
-| `create_mailbox` | false | not part of the adapter contract |
-| `send_as` | true | `settings.sendAs`, verified aliases only |
-| `incremental_sync` | `history` | `history.list` |
+| capability                            | value     | why                                                                     |
+| ------------------------------------- | --------- | ----------------------------------------------------------------------- |
+| `mailbox_model`                       | `labels`  | Gmail labels                                                            |
+| `native_threads`                      | true      | `threadId` is the thread key                                            |
+| `archive` / `trash` / `spam` / `star` | true      | label changes (see table below)                                         |
+| `move`                                | true      | defined below                                                           |
+| `copy`                                | false     | a labels provider has no folder copies; adding a label is `add_mailbox` |
+| `server_drafts`                       | true      | `drafts.*`                                                              |
+| `server_search`                       | false     | Gmail can search, but the adapter contract has no search call           |
+| `push`                                | false     | no Pub/Sub; see `wait_for_changes`                                      |
+| `automatic_sent_copy`                 | true      | Gmail applies `SENT` to messages sent with `messages.send` [labels]     |
+| `create_mailbox`                      | false     | not part of the adapter contract                                        |
+| `send_as`                             | true      | `settings.sendAs`, verified aliases only                                |
+| `incremental_sync`                    | `history` | `history.list`                                                          |
 
 ## Scopes, and why
 
@@ -100,13 +100,13 @@ their own Google Cloud project. Steps follow Google's current console
 2. **Menu > Google Auth platform > Branding**: enter an app name (for
    example `Offtray (personal)`) and your support address.
 3. **Audience** (who may authorize):
-   - *Personal* (if offered when you set the project up): only the Google
+   - _Personal_ (if offered when you set the project up): only the Google
      account that created the app can authorize; Google documents that such
      apps need no verification, show no unverified-app screen and are not
      subject to the 7-day test-user expiry. The choice cannot be changed
      later [audience].
-   - *Internal* (Google Workspace): only users of your organization.
-   - *External* + **Testing**: add yourself (and anyone else, up to 100
+   - _Internal_ (Google Workspace): only users of your organization.
+   - _External_ + **Testing**: add yourself (and anyone else, up to 100
      users) under **Test users**. Google shows a warning screen before
      consent, and **authorizations by test users expire 7 days after
      consent** (the refresh token stops working) [audience] [oauth2].
@@ -143,16 +143,16 @@ OOB for these clients, and recommends the loopback IP) [native-app].
 
 ### Token troubleshooting
 
-| symptom (category, diagnostic) | likely cause |
-| --- | --- |
-| `auth`, `oauth:400:invalid_grant` about a week after sign-in | External app in Testing: test-user authorizations expire after 7 days. Sign in again, or move to Personal / In production [audience] |
-| `auth`, `oauth:400:invalid_grant` at any time | access removed in your Google Account, password-related revocation, or more than 100 refresh tokens for this account and client (Google drops the oldest) [oauth2] |
-| `auth`, `oauth:...:invalid_grant:invalid_rapt` | Workspace session control requires re-authentication [oauth2] |
-| `permanent`, `oauth:400:admin_policy_enforced` or `http:403:domainPolicy` | a Workspace administrator restricted Gmail for untrusted apps; the admin can mark your OAuth client ID as Trusted [workspace-admin] [errors] |
-| `auth`, `oauth:401:invalid_client` | wrong client ID or secret, or the client was deleted |
-| `permanent`, `http:403:accessNotConfigured` | the Gmail API is not enabled in the client's project |
-| `permanent`, `oauth:no-refresh-token` | Google returned no refresh token (a web client re-consented without a new grant): remove the app under Google Account > Security > Third-party apps, then sign in again |
-| `permanent`, `oauth:scope-missing` | the Gmail checkbox was left unticked on the consent screen |
+| symptom (category, diagnostic)                                            | likely cause                                                                                                                                                            |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth`, `oauth:400:invalid_grant` about a week after sign-in              | External app in Testing: test-user authorizations expire after 7 days. Sign in again, or move to Personal / In production [audience]                                    |
+| `auth`, `oauth:400:invalid_grant` at any time                             | access removed in your Google Account, password-related revocation, or more than 100 refresh tokens for this account and client (Google drops the oldest) [oauth2]      |
+| `auth`, `oauth:...:invalid_grant:invalid_rapt`                            | Workspace session control requires re-authentication [oauth2]                                                                                                           |
+| `permanent`, `oauth:400:admin_policy_enforced` or `http:403:domainPolicy` | a Workspace administrator restricted Gmail for untrusted apps; the admin can mark your OAuth client ID as Trusted [workspace-admin] [errors]                            |
+| `auth`, `oauth:401:invalid_client`                                        | wrong client ID or secret, or the client was deleted                                                                                                                    |
+| `permanent`, `http:403:accessNotConfigured`                               | the Gmail API is not enabled in the client's project                                                                                                                    |
+| `permanent`, `oauth:no-refresh-token`                                     | Google returned no refresh token (a web client re-consented without a new grant): remove the app under Google Account > Security > Third-party apps, then sign in again |
+| `permanent`, `oauth:scope-missing`                                        | the Gmail checkbox was left unticked on the consent screen                                                                                                              |
 
 After `invalid_grant` the adapter latches: further calls fail `auth`
 without any request until the account is re-authorized.
@@ -235,30 +235,30 @@ TLS stack configuration and would not expose the negotiated group.
 Error mapping (diagnostic `http:<status>:<reason>`; Google's text is never
 copied into messages or logs):
 
-| response | category |
-| --- | --- |
-| 401 (after one refresh and retry) | `auth` |
-| 403 `rateLimitExceeded`, `userRateLimitExceeded`, `dailyLimitExceeded`, `quotaExceeded`, `RATE_LIMIT_EXCEEDED`, `RESOURCE_EXHAUSTED` | `rate_limited` (+ `retry_after`) |
-| 429 | `rate_limited` (+ `retry_after`) |
-| 403 `domainPolicy` | `permanent` (administrator message) |
-| 403 `insufficientPermissions`, `ACCESS_TOKEN_SCOPE_INSUFFICIENT` | `auth` |
-| 403 `accessNotConfigured`, `SERVICE_DISABLED` | `permanent` (enable the Gmail API) |
-| other 403, 400, other 4xx | `permanent` |
-| 404 | `not_found`; `invalid_cursor` for `history.list` |
-| 409, 412 | `conflict` |
-| 5xx, network, timeouts, unreadable JSON | `transient` |
-| 3xx | `permanent` (never followed) |
-| certificate / negotiation failure | `tls` (no request sent) |
+| response                                                                                                                             | category                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| 401 (after one refresh and retry)                                                                                                    | `auth`                                           |
+| 403 `rateLimitExceeded`, `userRateLimitExceeded`, `dailyLimitExceeded`, `quotaExceeded`, `RATE_LIMIT_EXCEEDED`, `RESOURCE_EXHAUSTED` | `rate_limited` (+ `retry_after`)                 |
+| 429                                                                                                                                  | `rate_limited` (+ `retry_after`)                 |
+| 403 `domainPolicy`                                                                                                                   | `permanent` (administrator message)              |
+| 403 `insufficientPermissions`, `ACCESS_TOKEN_SCOPE_INSUFFICIENT`                                                                     | `auth`                                           |
+| 403 `accessNotConfigured`, `SERVICE_DISABLED`                                                                                        | `permanent` (enable the Gmail API)               |
+| other 403, 400, other 4xx                                                                                                            | `permanent`                                      |
+| 404                                                                                                                                  | `not_found`; `invalid_cursor` for `history.list` |
+| 409, 412                                                                                                                             | `conflict`                                       |
+| 5xx, network, timeouts, unreadable JSON                                                                                              | `transient`                                      |
+| 3xx                                                                                                                                  | `permanent` (never followed)                     |
+| certificate / negotiation failure                                                                                                    | `tls` (no request sent)                          |
 
 ### Mailboxes (`list_mailboxes`)
 
-| label | mailbox | role |
-| --- | --- | --- |
-| `INBOX`, `SENT`, `DRAFT`, `SPAM`, `TRASH`, `IMPORTANT` | yes | inbox, sent, drafts, junk, trash, important |
-| `CATEGORY_PERSONAL`, `_SOCIAL`, `_PROMOTIONS`, `_UPDATES`, `_FORUMS` | yes, named Primary, Social, Promotions, Updates, Forums | none |
-| `UNREAD`, `STARRED` | no: flags `seen` (inverted) and `flagged` | |
-| `CHAT` and any other system label | no (hidden) | |
-| user labels | yes; `A/B/C` gives path `[A, B, C]`, name `C`, parent = label `A/B` if it exists | none |
+| label                                                                | mailbox                                                                          | role                                        |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------- |
+| `INBOX`, `SENT`, `DRAFT`, `SPAM`, `TRASH`, `IMPORTANT`               | yes                                                                              | inbox, sent, drafts, junk, trash, important |
+| `CATEGORY_PERSONAL`, `_SOCIAL`, `_PROMOTIONS`, `_UPDATES`, `_FORUMS` | yes, named Primary, Social, Promotions, Updates, Forums                          | none                                        |
+| `UNREAD`, `STARRED`                                                  | no: flags `seen` (inverted) and `flagged`                                        |                                             |
+| `CHAT` and any other system label                                    | no (hidden)                                                                      |                                             |
+| user labels                                                          | yes; `A/B/C` gives path `[A, B, C]`, name `C`, parent = label `A/B` if it exists | none                                        |
 
 There is no archive mailbox. Hidden labels are not reported as membership,
 and no mutation ever removes one, so Gmail keeps that membership. `DRAFT`
@@ -283,7 +283,7 @@ state (`answered` is always false).
   that arrived meanwhile is reported (duplicates of listed messages are
   harmless upserts).
 - **Incremental:** `history.list(startHistoryId, historyTypes = all four,
-  maxResults = 100)`. Items are grouped per message in first-appearance
+maxResults = 100)`. Items are grouped per message in first-appearance
   order (de-duplication); the current state is fetched once per message:
   `messagesAdded` gives `message_upsert`; `messagesDeleted`, or a message
   that is gone (404), gives `message_remove`; label changes give
@@ -308,18 +308,18 @@ state (`answered` is always false).
 
 Label changes only; **never `messages.delete` / `batchDelete`**.
 
-| mutation | add | remove |
-| --- | --- | --- |
-| `set_flags` seen / unseen | / `UNREAD` | `UNREAD` / |
-| `set_flags` flagged / unflagged | `STARRED` / | / `STARRED` |
-| `archive` | | `INBOX` |
-| `restore_to_inbox` | `INBOX` | `SPAM`, `TRASH` |
-| `trash` | `TRASH` | `INBOX`, `SPAM` |
-| `spam` | `SPAM` | `INBOX`, `TRASH` |
-| `move` to `INBOX` / `TRASH` / `SPAM` | as restore / trash / spam | |
-| `move` to any other listed label | target | `INBOX`, `SPAM`, `TRASH` |
-| `add_mailbox` | target | |
-| `remove_mailbox` | | target |
+| mutation                             | add                       | remove                   |
+| ------------------------------------ | ------------------------- | ------------------------ |
+| `set_flags` seen / unseen            | / `UNREAD`                | `UNREAD` /               |
+| `set_flags` flagged / unflagged      | `STARRED` /               | / `STARRED`              |
+| `archive`                            |                           | `INBOX`                  |
+| `restore_to_inbox`                   | `INBOX`                   | `SPAM`, `TRASH`          |
+| `trash`                              | `TRASH`                   | `INBOX`, `SPAM`          |
+| `spam`                               | `SPAM`                    | `INBOX`, `TRASH`         |
+| `move` to `INBOX` / `TRASH` / `SPAM` | as restore / trash / spam |                          |
+| `move` to any other listed label     | target                    | `INBOX`, `SPAM`, `TRASH` |
+| `add_mailbox`                        | target                    |                          |
+| `remove_mailbox`                     |                           | target                   |
 
 **Move** therefore means "file it under the target and take it out of the
 inbox, spam and trash"; other labels stay. **Copy** is not offered
@@ -346,7 +346,7 @@ per-item `modify` for that chunk.
   `verificationStatus: accepted` [sendAs]; exactly one default.
 - **Drafts:** `drafts.create`, `drafts.update` (keeps the draft id; Gmail
   gives the draft a new message), `drafts.delete` (deletes only drafts). A
-  key that is a draft's *message* id (drafts made in another client, known
+  key that is a draft's _message_ id (drafts made in another client, known
   to the engine by their message) is mapped through `drafts.list` (at most
   10 pages of 500). Unknown keys: delete is a no-op, replace creates.
 - **Send:** checks identity (exists, confirmed, envelope sender and `From`
@@ -394,13 +394,13 @@ canaries. No dependency of this crate uses the `log` facade (checked with
 
 ## Dependencies
 
-| crate | license | why |
-| --- | --- | --- |
-| `hyper` 1 (`client`, `http1`), `hyper-util` (`tokio`), `http-body-util` | MIT | HTTP/1.1 over our own streams |
-| `aws-lc-rs` | ISC AND (Apache-2.0 OR ISC) | RNG for state/verifier, SHA-256 for PKCE (already in the tree via Rustls) |
-| `mail-parser` | Apache-2.0 OR MIT | RFC 2047 words, address lists and dates of metadata headers |
-| `url`, `form_urlencoded`, `httpdate` | MIT OR Apache-2.0 | redirect URI parsing, query/form encoding, `Retry-After` dates |
-| `base64`, `bytes`, `serde(_json)`, `tokio`, `tracing`, `async-trait` | MIT / Apache-2.0 | |
+| crate                                                                   | license                     | why                                                                       |
+| ----------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------- |
+| `hyper` 1 (`client`, `http1`), `hyper-util` (`tokio`), `http-body-util` | MIT                         | HTTP/1.1 over our own streams                                             |
+| `aws-lc-rs`                                                             | ISC AND (Apache-2.0 OR ISC) | RNG for state/verifier, SHA-256 for PKCE (already in the tree via Rustls) |
+| `mail-parser`                                                           | Apache-2.0 OR MIT           | RFC 2047 words, address lists and dates of metadata headers               |
+| `url`, `form_urlencoded`, `httpdate`                                    | MIT OR Apache-2.0           | redirect URI parsing, query/form encoding, `Retry-After` dates            |
+| `base64`, `bytes`, `serde(_json)`, `tokio`, `tracing`, `async-trait`    | MIT / Apache-2.0            |                                                                           |
 
 No Google SDK, no OpenSSL, no `native-tls`, no `ring`. `cargo deny check`
 passes.

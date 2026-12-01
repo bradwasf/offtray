@@ -597,6 +597,8 @@ fn job_row(r: &Row<'_>) -> rusqlite::Result<SendJob> {
             updated_at: util::instant(r.get(19)?),
             error_category: util::opt_enum_col(r, 15)?,
             error_message: r.get(16)?,
+            // The engine fills in the owner decisions the item waits for.
+            actions: Vec::new(),
         },
         idempotency_key: id_col(r, 3)?,
         claimed_at: util::opt_instant(r.get(8)?),
@@ -912,6 +914,61 @@ impl OutboxMut<'_> {
         .ok_or(StorageError::InvalidState(
             "job is not in the unknown state",
         ))
+    }
+
+    /// The owner returns the draft of an `unknown` send, or of a held
+    /// (failed) one, to Drafts: the job ends `cancelled`. `InvalidState`
+    /// for any other status.
+    pub fn restore(&self, id: &OutboxId) -> Result<SendJob> {
+        query_named(
+            self.tx.conn,
+            &format!(
+                "UPDATE send_jobs SET status = 'cancelled', updated_at = :now
+                 WHERE id = :id AND status IN ('unknown','failed') RETURNING {JOB_COLS}"
+            ),
+            &[(":now", &self.tx.now), (":id", &id.as_str())],
+            job_row,
+        )?
+        .into_iter()
+        .next()
+        .ok_or(StorageError::InvalidState(
+            "only unknown or failed jobs can be restored",
+        ))
+    }
+
+    /// Drops the sealed raw message of a job that no longer needs it (sent,
+    /// cancelled, or failed with its draft restored): the reference is
+    /// cleared and the blob unregistered (its file is deleted after
+    /// commit). Returns whether there was one. Refused while the job can
+    /// still be sent.
+    pub fn release_raw_blob(&self, id: &OutboxId) -> Result<bool> {
+        let row: Option<(String, Option<String>)> = self
+            .tx
+            .conn
+            .prepare_cached("SELECT status, raw_blob_id FROM send_jobs WHERE id = ?1")?
+            .query_row([id.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        let Some((status, blob)) = row else {
+            return Err(StorageError::NotFound("outbox item"));
+        };
+        if matches!(status.as_str(), "undo_window" | "scheduled" | "sending") {
+            return Err(StorageError::InvalidState("the job may still be sent"));
+        }
+        let Some(blob) = blob else { return Ok(false) };
+        self.tx.conn.execute(
+            "UPDATE send_jobs SET raw_blob_id = NULL WHERE id = ?1",
+            [id.as_str()],
+        )?;
+        let blob = BlobId::new(blob).map_err(|_| StorageError::Validation("blob id"))?;
+        let still: i64 = self.tx.conn.query_row(
+            "SELECT count(*) FROM send_jobs WHERE raw_blob_id = ?1",
+            [blob.as_str()],
+            |r| r.get(0),
+        )?;
+        if still == 0 {
+            crate::repos::blobs::forget(self.tx, &blob)?;
+        }
+        Ok(true)
     }
 
     /// Crash recovery, to run at startup before any worker: every job still

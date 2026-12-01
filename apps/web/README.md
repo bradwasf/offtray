@@ -12,7 +12,6 @@ analytics.
 ## Scripts
 
 ```sh
-pnpm --filter @offtray/web dev           # Vite against a real server (set OFFTRAY_API_TARGET=http://127.0.0.1:PORT to proxy /api)
 pnpm --filter @offtray/web dev:fake      # Vite with the in-memory fake API (VITE_FAKE_API=1)
 pnpm --filter @offtray/web build         # typecheck + production build to dist/ (no fake API inside)
 pnpm --filter @offtray/web typecheck
@@ -22,6 +21,24 @@ pnpm --filter @offtray/web screenshots   # design captures to screenshots/ (git-
 ```
 
 Install browsers once: `corepack pnpm --filter @offtray/web exec playwright install webkit chromium`.
+
+### Developing against a real server
+
+A Vite dev-server proxy cannot work: it keeps `Host: localhost:5173` and the
+page's `Origin`, which the server's Host and Origin guards refuse by design.
+Instead, rebuild on change and let the server serve the files from its own
+origin, so every guard stays intact:
+
+```sh
+offtray-server init --data-dir /tmp/offtray-demo --key-files --demo   # once
+corepack pnpm --filter @offtray/web exec vite build --watch --outDir /tmp/offtray-web &
+offtray-server run --data-dir /tmp/offtray-demo --web-root /tmp/offtray-web
+open http://127.0.0.1:8484    # reload after a rebuild
+```
+
+The setup code is printed on a terminal (otherwise it is in
+`/tmp/offtray-demo/setup-code.txt`). The end-to-end suite against the real
+binary is `tests/e2e` (`corepack pnpm --filter @offtray/e2e test`).
 
 ## Layout of the source
 
@@ -97,15 +114,38 @@ contains none of it.
 
 ## Local storage
 
-Only per-device layout and appearance: `offtray.layout.v1` (pane widths,
-collapsed sidebar) and `offtray.appearance.v1` (theme/accent/density, so the
-first paint matches). Never mail content, addresses, tokens or credentials.
-Recent searches are kept in memory only.
+- `offtray.layout.v1` (pane widths, collapsed sidebar) and
+  `offtray.appearance.v1` (theme/accent/density, so the first paint matches);
+- `offtray.session.v1`: the **session token** (`SessionInfo.csrfToken`), the
+  second credential every session request sends in `X-CSRF-Token` next to the
+  HttpOnly cookie (see "Session token"). Origin-scoped (other ports cannot
+  read it), useless without the cookie, removed on sign-out, on any 401 and
+  on `session_ended`. Inside the desktop app in host mode the shell provides
+  it (`__OFFTRAY_SHELL__.sessionToken`) and nothing is stored.
+
+Never mail content, addresses, codes or provider credentials. Recent
+searches are kept in memory only.
+
+## Session token
+
+The loopback session cookie is visible to every other service on
+`127.0.0.1` that the browser visits (cookies are not isolated by port), so
+the server never accepts it alone (security review F-02): every session
+route, GET, attachment downloads and the event stream included, also needs
+the session token in `X-CSRF-Token`. The token comes only from a sign-in
+response (enrolment, passkey, recovery code, desktop exchange, and the
+rotated session after a passkey registration); `GET /auth/session` itself
+needs it. A browser with a valid cookie but no stored token shows sign-in.
+`EventSource` cannot send headers, so the event stream is read with `fetch`
+(`FetchEventStream` in `src/api/transport.ts`, same reconnect and backoff).
+Attachments are fetched with `fetch` and shown or saved through `blob:` URLs,
+never as a bare URL. Headless owners should prefer the registered HTTPS
+origin (an `__Host-` cookie shared with no other service).
 
 ## Pointing it at the real server
 
 - The production build calls same-origin `/api/v1` with the session cookie
-  and reads the CSRF token from `GET /auth/session`.
+  and the session token header (see "Session token").
 - The document CSP the server sends for the app must allow what the reader
   frame needs, because `srcdoc` frames inherit the parent's policy in
   addition to their own:
@@ -127,9 +167,14 @@ Recent searches are kept in memory only.
 
 ## Boot, sign-in and setup
 
-`getMeta` (public) then `getSession` decide the screen: offline, unreachable,
-server error, not an Offtray server, incompatible API, first-run setup
-(`setup: needs_owner`, headless only), sign-in, or the app. A 401 on any
+`getMeta` (public) then `getSession` (only when a session token is stored)
+decide the screen: offline, unreachable, server error, not an Offtray server,
+incompatible API, first-run setup (`setup: needs_owner`, headless only),
+sign-in, or the app. "This window isn't signed in" appears only in the
+desktop app on a desktop-host server (the app signs its window in); a
+desktop-app window connected to a headless server (client mode) signs in like
+a browser. After claiming a headless server, setup continues until recovery
+codes exist, also when demo accounts are already there. A 401 on any
 session route or a `session_ended` event returns to sign-in, clears the query
 cache and keeps an open message's text in memory (never storage) so it reopens
 after signing in again. One-time codes live only in component state: never in

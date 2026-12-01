@@ -196,6 +196,9 @@ async fn no_canary_appears_in_any_file_of_the_data_directory_or_the_backup() {
     let expires = common::at(t.clock.ms() + common::DAY);
     t.w(move |tx| {
         tx.sessions().insert(&NewSession {
+            id: offtray_contracts::SessionId::new("enc-session").unwrap(),
+            created_at: tx.now(),
+            authenticated_at: tx.now(),
             token_hash: hash.as_bytes()[..48].to_vec(),
             csrf_secret: csrf.into_bytes(),
             kind: DeviceKind::Desktop,
@@ -203,6 +206,7 @@ async fn no_canary_appears_in_any_file_of_the_data_directory_or_the_backup() {
             expires_at: expires,
         })?;
         tx.passkeys().insert(&NewPasskey {
+            id: "enc-passkey".into(),
             credential_id: b"cred-1".to_vec(),
             credential: pk.into_bytes(),
             name: "Laptop".into(),

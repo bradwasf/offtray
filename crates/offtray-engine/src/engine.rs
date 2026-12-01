@@ -492,4 +492,12 @@ impl MailEngine for Engine {
     async fn cancel_outbox_item(&self, outbox: &OutboxId) -> Result<OutboxItem, EngineError> {
         crate::outbox::cancel_outbox_item(&self.shared, outbox).await
     }
+
+    async fn resolve_outbox_item(
+        &self,
+        outbox: &OutboxId,
+        action: offtray_contracts::domain::OutboxAction,
+    ) -> Result<OutboxItem, EngineError> {
+        crate::outbox::resolve_outbox_item(&self.shared, outbox, action).await
+    }
 }

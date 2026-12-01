@@ -46,7 +46,7 @@ export function Reader({ mode }: { mode: LayoutMode }) {
 function ReaderEmpty() {
   const selected = useSelection((s) => s.ids.size);
   return (
-    <div className="pane-header reader-empty">
+    <div data-tauri-drag-region="" className="pane-header reader-empty">
       <div className="reader-empty__inner">
         <p className="reader-empty__title">
           {selected > 0

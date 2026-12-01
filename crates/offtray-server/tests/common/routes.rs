@@ -136,6 +136,10 @@ pub fn sample(route: &Route, seed: &Seed) -> Sample {
             Some(json!({ "idempotencyKey": OP_ID, "expectedRevision": 1 })),
         ),
         R::CancelOutboxItem => (p(&[("outboxId", "outbox01".into())]), None),
+        R::ResolveOutboxItem => (
+            p(&[("outboxId", "outbox01".into())]),
+            Some(json!({ "action": "mark_sent" })),
+        ),
         _ => (p(&[]), None),
     };
     let raw = (route.name == R::AddDraftAttachment).then(|| b"synthetic file".to_vec());

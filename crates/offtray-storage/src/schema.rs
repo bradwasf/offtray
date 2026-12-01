@@ -521,3 +521,13 @@ ALTER TABLE sync_cursors ADD COLUMN backfill INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE drafts ADD COLUMN send_job_id TEXT;
 CREATE INDEX drafts_send_job ON drafts (send_job_id) WHERE send_job_id IS NOT NULL;
 ";
+
+/// Migration 4: the caller supplies session and passkey ids; sessions carry
+/// the sign-in time the re-authentication rule uses (`NULL`: `created_at`);
+/// one-time codes carry the sign-in time a session created with them
+/// inherits. The attempt columns of `one_time_codes` stay but are no longer
+/// used (codes are not burned by wrong guesses any more).
+pub(crate) const MIGRATION_4: &str = r"
+ALTER TABLE sessions ADD COLUMN authenticated_at INTEGER;
+ALTER TABLE one_time_codes ADD COLUMN authenticated_at INTEGER;
+";

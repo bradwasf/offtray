@@ -133,52 +133,43 @@ async fn expired_idle_and_revoked_sessions_are_401() {
     server.stop().await;
 }
 
+/// Security review F-02: the cookie alone never authenticates. Every
+/// session route, GET and the event stream included, also needs the
+/// session token header; without it, or with a wrong, foreign or repeated
+/// one, the answer is `401 unauthenticated`.
 #[tokio::test]
-async fn missing_or_wrong_csrf_is_403_on_every_non_get_session_route() {
+async fn a_cookie_without_its_session_token_is_401_on_every_session_route() {
     let server = TestServer::start().await;
     let c = server.signed_in().await;
     let other = server.signed_in().await;
-    for route in session_routes().filter(|r| r.requires_csrf()) {
+    for route in session_routes() {
+        assert!(route.requires_csrf());
         let base = build(&c, route, &server.seed);
-        expect(
-            &c,
-            &base.clone().without("X-CSRF-Token"),
-            403,
-            "csrf_failed",
-            "missing csrf",
-        )
-        .await;
-        expect(
-            &c,
-            &base.clone().set("X-CSRF-Token", "AAAA"),
-            403,
-            "csrf_failed",
-            "wrong csrf",
-        )
-        .await;
-        expect(
-            &c,
-            &base
-                .clone()
-                .set("X-CSRF-Token", other.csrf.as_deref().unwrap()),
-            403,
-            "csrf_failed",
-            "another session's csrf",
-        )
-        .await;
-        expect(
-            &c,
-            &base
-                .clone()
-                .without("X-CSRF-Token")
-                .header("X-CSRF-Token", c.csrf.as_deref().unwrap())
-                .header("X-CSRF-Token", c.csrf.as_deref().unwrap()),
-            403,
-            "csrf_failed",
-            "repeated csrf header",
-        )
-        .await;
+        for (what, req) in [
+            ("cookie only", base.clone().without("X-CSRF-Token")),
+            ("wrong token", base.clone().set("X-CSRF-Token", "AAAA")),
+            (
+                "another session's token",
+                base.clone()
+                    .set("X-CSRF-Token", other.csrf.as_deref().unwrap()),
+            ),
+            (
+                "repeated token header",
+                base.clone()
+                    .without("X-CSRF-Token")
+                    .header("X-CSRF-Token", c.csrf.as_deref().unwrap())
+                    .header("X-CSRF-Token", c.csrf.as_deref().unwrap()),
+            ),
+        ] {
+            expect(&c, &req, 401, "unauthenticated", what).await;
+        }
     }
+    // A cookie-only request cannot obtain the token either.
+    let mut cookie_only = c.clone();
+    cookie_only.csrf = None;
+    let r = cookie_only.get("/api/v1/auth/session").await;
+    assert_eq!(r.status, 401);
+    assert!(!r.text().contains("csrfToken"));
     server.stop().await;
 }
 
@@ -663,4 +654,43 @@ async fn public_routes_are_rate_limited_per_client() {
         assert_eq!(r.header("retry-after"), Some(secs.to_string().as_str()));
     }
     server.stop().await;
+}
+
+/// Security review F-05: behind a configured trusted proxy, the rate-limit
+/// key is the forwarded client address, so one client cannot hold everyone's
+/// sign-in in `rate_limited`; without the setting, forwarded headers are
+/// ignored and every request through the proxy shares one bucket.
+#[tokio::test]
+async fn a_trusted_proxy_keys_rate_limits_by_the_forwarded_client() {
+    for trusted in [true, false] {
+        let server = TestServer::with(Options {
+            real_limits: true,
+            trusted_proxies: if trusted {
+                offtray_security::guards::TrustedProxies::new(["127.0.0.1".parse().unwrap()])
+            } else {
+                offtray_security::guards::TrustedProxies::none()
+            },
+            ..Options::default()
+        })
+        .await;
+        let _ = server.setup_code().await;
+        let c = server.client();
+        let enroll = |ip: &str| {
+            c.req("POST", "/api/v1/auth/enroll")
+                .header("X-Forwarded-For", ip)
+                .json(&serde_json::json!({ "code": "AAAA-BBBB-CCCC-DDDD-EEEE", "deviceName": "x" }))
+        };
+        let mut last = 0;
+        for _ in 0..6 {
+            last = c.send(&enroll("192.0.2.1")).await.status;
+        }
+        assert_eq!(last, 429, "one client is limited");
+        let other = c.send(&enroll("192.0.2.2")).await.status;
+        if trusted {
+            assert_eq!(other, 401, "another client behind the proxy is not");
+        } else {
+            assert_eq!(other, 429, "untrusted forwarded headers are ignored");
+        }
+        server.stop().await;
+    }
 }

@@ -766,10 +766,33 @@ export class FakeDb {
       updatedAt: iso(t),
       errorCategory: null,
       errorMessage: null,
+      actions: [],
     };
     this.outbox.set(item.id, item);
     this.drafts.delete(d.id);
     this.sendingDrafts.set(d.id, d);
+    if (this.holdNext) {
+      const kind = this.holdNext;
+      this.holdNext = null;
+      const waiting: OutboxItem =
+        kind === 'unknown'
+          ? {
+              ...item,
+              status: 'unknown',
+              errorCategory: 'ambiguous',
+              errorMessage: 'The connection closed after the message was handed over.',
+              actions: ['mark_sent', 'restore_draft'],
+            }
+          : {
+              ...item,
+              status: 'failed',
+              errorCategory: 'permanent',
+              errorMessage: 'The scheduled time passed while the server was offline.',
+              actions: ['send_now', 'restore_draft'],
+            };
+      this.outbox.set(item.id, waiting);
+      return waiting;
+    }
     if (!sendAt) {
       setTimeout(() => this.deliver(item.id), Math.max(0, due - this.now()));
     }
@@ -827,6 +850,46 @@ export class FakeDb {
       accountId: item.accountId,
       conversationIds: null,
     });
+  }
+
+  /** Puts the next sent draft into a state that waits for the owner (tests). */
+  holdNext: 'unknown' | 'held' | null = null;
+
+  /** The owner's decision about an item that waits for one (like the server). */
+  resolve(outboxId: string, action: OutboxItem['actions'][number]): OutboxItem {
+    const item = this.outbox.get(outboxId);
+    if (!item) throw new HttpError(404, 'not_found', 'Not in the outbox.');
+    if (!item.actions.includes(action))
+      throw new HttpError(409, 'conflict', 'This message does not wait for that decision.');
+    const t = iso(this.now());
+    if (action === 'send_now') {
+      const next: OutboxItem = {
+        ...item,
+        status: 'undo_window',
+        sendAt: t,
+        updatedAt: t,
+        actions: [],
+        errorCategory: null,
+        errorMessage: null,
+      };
+      this.outbox.set(outboxId, next);
+      setTimeout(() => this.deliver(outboxId), 0);
+      return next;
+    }
+    const done: OutboxItem = {
+      ...item,
+      status: action === 'mark_sent' ? 'sent' : 'cancelled',
+      updatedAt: t,
+      actions: [],
+    };
+    this.outbox.set(outboxId, done);
+    const draft = item.draftId ? this.sendingDrafts.get(item.draftId) : undefined;
+    if (draft) {
+      this.sendingDrafts.delete(draft.id);
+      if (action === 'restore_draft')
+        this.drafts.set(draft.id, { ...draft, revision: draft.revision + 1, updatedAt: t });
+    }
+    return done;
   }
 
   cancel(outboxId: string): OutboxItem {

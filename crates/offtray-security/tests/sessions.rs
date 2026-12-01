@@ -419,7 +419,7 @@ async fn concurrent_rotation_has_one_winner() {
 #[test]
 fn bootstrap_accepts_the_right_secret_once_then_refuses_replay() {
     let secret = random_token().unwrap();
-    let b = BootstrapSecret::new(secret.expose(), 5).unwrap();
+    let b = BootstrapSecret::new(secret.expose()).unwrap();
     assert_eq!(b.state(), BootstrapState::Armed);
     assert_eq!(b.verify(secret.expose()), BootstrapResult::Ok);
     assert_eq!(b.state(), BootstrapState::Consumed);
@@ -427,21 +427,25 @@ fn bootstrap_accepts_the_right_secret_once_then_refuses_replay() {
     assert_eq!(b.verify("anything"), BootstrapResult::Consumed);
 }
 
+/// Security review F-06: wrong guesses never lock the secret, so another
+/// local process cannot deny the desktop app its sign-in.
 #[test]
-fn bootstrap_locks_after_n_failures_even_for_the_right_secret() {
+fn bootstrap_never_locks_on_wrong_guesses() {
     let secret = random_token().unwrap();
-    let b = BootstrapSecret::new(secret.expose(), 3).unwrap();
-    assert_eq!(b.verify("wrong-1"), BootstrapResult::Invalid);
+    let b = BootstrapSecret::new(secret.expose()).unwrap();
+    for i in 0..1000 {
+        assert_eq!(b.verify(&format!("wrong-{i}")), BootstrapResult::Invalid);
+    }
     assert_eq!(b.verify(&secret.expose()[..42]), BootstrapResult::Invalid);
-    assert_eq!(b.verify(""), BootstrapResult::Locked);
-    assert_eq!(b.state(), BootstrapState::Locked);
-    assert_eq!(b.verify(secret.expose()), BootstrapResult::Locked);
+    assert_eq!(b.state(), BootstrapState::Armed);
+    assert_eq!(b.verify(secret.expose()), BootstrapResult::Ok);
+    assert_eq!(b.failures(), 1001);
 }
 
 #[test]
 fn bootstrap_allows_success_after_fewer_than_n_failures() {
     let secret = random_token().unwrap();
-    let b = BootstrapSecret::new(secret.expose(), 3).unwrap();
+    let b = BootstrapSecret::new(secret.expose()).unwrap();
     assert_eq!(b.verify(&"x".repeat(5000)), BootstrapResult::Invalid);
     assert_eq!(b.verify(secret.expose()), BootstrapResult::Ok);
     assert_eq!(b.failures(), 1);
@@ -449,15 +453,14 @@ fn bootstrap_allows_success_after_fewer_than_n_failures() {
 }
 
 #[test]
-fn bootstrap_refuses_a_weak_secret_or_zero_attempts() {
-    assert!(BootstrapSecret::new("short", 5).is_err());
-    assert!(BootstrapSecret::new(random_token().unwrap().expose(), 0).is_err());
+fn bootstrap_refuses_a_weak_secret() {
+    assert!(BootstrapSecret::new("short").is_err());
 }
 
 #[test]
 fn bootstrap_has_exactly_one_winner_across_threads() {
     let secret = random_token().unwrap();
-    let b = Arc::new(BootstrapSecret::new(secret.expose(), 5).unwrap());
+    let b = Arc::new(BootstrapSecret::new(secret.expose()).unwrap());
     let handles: Vec<_> = (0..8)
         .map(|_| {
             let b = b.clone();

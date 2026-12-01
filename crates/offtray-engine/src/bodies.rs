@@ -294,6 +294,8 @@ async fn store_parsed(
         .store
         .transaction(move |tx| write_parsed(tx, &item, sealed.as_ref()))
         .await?;
+    // A (re)stored body: no sanitized copy of an older one may be served.
+    shared.html_cache.forget(id);
     Ok(())
 }
 
@@ -416,6 +418,7 @@ impl From<BodyError> for crate::api::EngineError {
 
 /* ================================================================ reading */
 
+#[allow(clippy::too_many_lines)] // one linear read path: ensure, load, cache, sanitize
 pub(crate) async fn message_body(
     shared: &Arc<Shared>,
     id: &MessageId,
@@ -477,6 +480,17 @@ pub(crate) async fn message_body(
     } else {
         None
     };
+    if let Some(hit) = shared.html_cache.get(id, allow_remote, &html) {
+        return Ok(MessageBody {
+            message_id: id.clone(),
+            html: Some(hit.html),
+            text: stored.text,
+            blocked_remote_images: hit.blocked_remote_images,
+            remote_images_loaded: allow_remote,
+            truncated: stored.truncated || hit.truncated,
+        });
+    }
+    let source = html.clone();
     let lim = limits(shared);
     let sanitized = tokio::task::spawn_blocking(move || {
         let parsed = raw.as_ref().and_then(|r| parse_message(r, &lim).ok());
@@ -492,6 +506,16 @@ pub(crate) async fn message_body(
     })
     .await
     .map_err(|_| error::internal("Sanitizing failed."))?;
+    shared.html_cache.put(
+        id,
+        allow_remote,
+        &source,
+        crate::html_cache::Sanitized {
+            html: sanitized.html.clone(),
+            blocked_remote_images: sanitized.blocked_remote_images,
+            truncated: sanitized.truncated,
+        },
+    );
     Ok(MessageBody {
         message_id: id.clone(),
         html: Some(sanitized.html),

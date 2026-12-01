@@ -93,11 +93,60 @@ export function errorMessage(e: unknown): string {
 
 /* ----------------------------------------------------------------- session */
 
+/**
+ * The session token (`SessionInfo.csrfToken`): the second credential every
+ * session route requires next to the HttpOnly cookie (`X-CSRF-Token`, also on
+ * GET and the event stream). The cookie alone never authenticates, so another
+ * service on the same loopback host that sees the cookie gets nothing.
+ *
+ * Kept in `localStorage` (origin-scoped: other ports cannot read it; useless
+ * without the cookie) so a reload stays signed in. Inside the desktop app the
+ * shell provides it instead (`__OFFTRAY_SHELL__.sessionToken`).
+ */
+export const SESSION_TOKEN_KEY = 'offtray.session.v1';
+
 let csrfToken: string | null = null;
+let loaded = false;
 const unauthenticatedListeners = new Set<() => void>();
 
+function shellToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  const t = window.__OFFTRAY_SHELL__?.sessionToken;
+  return typeof t === 'string' && t.length > 0 ? t : null;
+}
+
+/** The current session token, if this device has one. */
+export function sessionToken(): string | null {
+  if (!loaded) {
+    loaded = true;
+    csrfToken = shellToken();
+    if (!csrfToken) {
+      try {
+        csrfToken = localStorage.getItem(SESSION_TOKEN_KEY);
+      } catch {
+        csrfToken = null;
+      }
+    }
+  }
+  return csrfToken;
+}
+
+/** Stores (or with `null` forgets) the session token of a sign-in. */
 export function setCsrfToken(token: string | null): void {
-  csrfToken = token;
+  loaded = true;
+  csrfToken = token ?? null;
+  try {
+    if (token && !shellToken()) localStorage.setItem(SESSION_TOKEN_KEY, token);
+    else localStorage.removeItem(SESSION_TOKEN_KEY);
+  } catch {
+    // Storage unavailable: the token lives in memory for this page only.
+  }
+}
+
+/** Headers that authenticate a request (with the cookie). */
+export function authHeaders(): Record<string, string> {
+  const t = sessionToken();
+  return t ? { [CSRF_HEADER]: t } : {};
 }
 
 /** Called whenever the server answers 401: the UI switches to its signed-out state. */
@@ -170,20 +219,16 @@ async function parseError(res: Response): Promise<ApiRequestError> {
 
 /* -------------------------------------------------------------------- call */
 
-let sessionRefresher: (() => Promise<void>) | null = null;
-
-/** Registered by the session bootstrap so a rotated CSRF token can be recovered once. */
-export function setSessionRefresher(fn: (() => Promise<void>) | null): void {
-  sessionRefresher = fn;
-}
-
 async function send(
   def: RouteDef,
   url: string,
   init: { body?: BodyInit; headers: Record<string, string>; signal?: AbortSignal },
 ): Promise<Response> {
-  const headers: Record<string, string> = { accept: 'application/json', ...init.headers };
-  if (def.method !== 'GET' && csrfToken) headers[CSRF_HEADER] = csrfToken;
+  const headers: Record<string, string> = {
+    accept: 'application/json',
+    ...(def.auth === 'session' ? authHeaders() : {}),
+    ...init.headers,
+  };
   try {
     return await transport().fetch(url, {
       method: def.method,
@@ -204,8 +249,10 @@ async function finish<N extends RouteName>(def: RouteDef, res: Response): Promis
     const err = await parseError(res);
     // Only a session route answering 401 means "this device's session ended".
     // Public routes (sign-in, enrolment) answer 401 for a wrong code.
-    if (err.status === 401 && def.auth === 'session')
+    if (err.status === 401 && def.auth === 'session') {
+      setCsrfToken(null);
       for (const l of [...unauthenticatedListeners]) l();
+    }
     throw err;
   }
   if (!def.response || res.status === 204) return undefined as ResponseOf<N>;
@@ -258,14 +305,7 @@ export async function call<N extends RouteName>(
       headers: opts.body === undefined ? {} : { 'content-type': 'application/json' },
       signal: opts.signal,
     });
-  let res = await exec();
-  if (res.status === 403 && def.method !== 'GET' && sessionRefresher) {
-    const err = await parseError(res.clone());
-    if (err.code === 'csrf_failed') {
-      await sessionRefresher();
-      res = await exec();
-    }
-  }
+  const res = await exec();
   return finish<N>(def, res);
 }
 
@@ -288,11 +328,30 @@ export async function uploadDraftAttachment(
   return finish<'addDraftAttachment'>(def, res);
 }
 
-/** URL of an attachment download; fetched with the session cookie by the browser itself. */
+/**
+ * URL of an attachment. Never navigated to or used as a bare `src`: the
+ * request needs the session token header, so attachments are fetched with
+ * `fetchAttachment` and shown or saved through `blob:` URLs.
+ */
 export function attachmentUrl(messageId: string, attachmentId: string, inline = false): string {
   return routeUrl(
     'getAttachment',
     { messageId, attachmentId },
     inline ? { inline: true } : undefined,
   );
+}
+
+/** Fetches an attachment with the session's credentials; the caller makes a `blob:` URL. */
+export async function fetchAttachment(url: string): Promise<Blob> {
+  const def = routes.getAttachment as RouteDef;
+  const res = await send(def, url, { headers: {} });
+  if (!res.ok) {
+    await finish<'getAttachment'>(def, res);
+    throw new ApiRequestError({
+      status: res.status,
+      code: 'internal',
+      message: 'Download failed.',
+    });
+  }
+  return res.blob();
 }

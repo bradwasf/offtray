@@ -971,3 +971,77 @@ async fn due_snoozes_are_listed_after_a_restart() {
     assert!(snoozed.items.is_empty());
     let _ = T0;
 }
+
+/// The owner's resolution of uncertain or held sends, and the raw message of
+/// a finished send released (it is no longer needed for reconciliation).
+#[tokio::test]
+async fn unknown_and_held_sends_are_restored_and_raw_blobs_released() {
+    let t = open_test_store().await;
+    let (a, _) = with_identity(&t).await;
+    let now = t.clock.ms();
+    let sealed = t
+        .store
+        .seal_blob(
+            Some(a.clone()),
+            offtray_storage::BlobKind::RawMessage,
+            b"From: x\r\n\r\nraw".to_vec(),
+        )
+        .await
+        .unwrap();
+    let blob = sealed.id().clone();
+    let (a2, b2) = (a.clone(), blob.clone());
+    t.w(move |tx| {
+        tx.blobs().register_sealed(&sealed)?;
+        let mut job = send_job(&a2, "unk", now);
+        job.raw_blob_id = Some(b2.clone());
+        let (j, _) = tx.outbox().create(&job)?;
+        // A job that may still be sent keeps its raw message.
+        assert!(matches!(
+            tx.outbox().release_raw_blob(&j.item.id),
+            Err(StorageError::InvalidState(_))
+        ));
+        let c = tx.outbox().claim_due()?.unwrap();
+        tx.outbox().mark_unknown(
+            &j.item.id,
+            c.claim_token.as_deref().unwrap(),
+            ErrorCategory::Ambiguous,
+            "uncertain",
+        )?;
+        let restored = tx.outbox().restore(&j.item.id)?;
+        assert_eq!(restored.item.status, OutboxStatus::Cancelled);
+        assert!(matches!(
+            tx.outbox().restore(&j.item.id),
+            Err(StorageError::InvalidState(_))
+        ));
+        assert!(tx.outbox().release_raw_blob(&j.item.id)?);
+        assert!(!tx.outbox().release_raw_blob(&j.item.id)?);
+        assert!(tx.blobs().info(&b2)?.is_none(), "unregistered");
+        assert!(
+            tx.outbox()
+                .get(&j.item.id, None)?
+                .unwrap()
+                .raw_blob_id
+                .is_none()
+        );
+        // A held (failed) job is restorable too; a sent one is not.
+        let (h, _) = tx.outbox().create(&send_job(&a2, "held", now))?;
+        let c = tx.outbox().claim_due()?.unwrap();
+        tx.outbox().mark_failed(
+            &h.item.id,
+            c.claim_token.as_deref().unwrap(),
+            ErrorCategory::Permanent,
+            "held",
+        )?;
+        assert_eq!(
+            tx.outbox().restore(&h.item.id)?.item.status,
+            OutboxStatus::Cancelled
+        );
+        let (s, _) = tx.outbox().create(&send_job(&a2, "sent", now))?;
+        let c = tx.outbox().claim_due()?.unwrap();
+        tx.outbox()
+            .mark_sent(&s.item.id, c.claim_token.as_deref().unwrap())?;
+        assert!(tx.outbox().restore(&s.item.id).is_err());
+        Ok(())
+    })
+    .await;
+}

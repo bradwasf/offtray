@@ -47,6 +47,7 @@ import type { LayoutMode } from '../layout/MailApp';
 import { ContextMenuItems, conversationMenu } from '../triage/menuModel';
 import { ConversationRow } from './ConversationRow';
 import { ListHeader, locationTitle } from './ListHeader';
+import { DraftsPanel, OutboxPanel } from './OutboxPanel';
 
 type Item =
   | { type: 'header'; key: string; label: string }
@@ -253,7 +254,14 @@ export function ConversationList({ mode }: { mode: LayoutMode }) {
     e.stopPropagation();
   };
 
+  // Focus from a pointer press must not move the keyboard cursor to the first row: that
+  // scrolls the list to the top between mousedown and mouseup and the click is lost.
+  const pointerFocus = useRef(false);
   const onFocus = () => {
+    if (pointerFocus.current) {
+      pointerFocus.current = false;
+      return;
+    }
     const { activeId: a, openId: o } = navStore.get();
     const first = listOrderStore.get()[0];
     if (!a && !o && first) setActive(first);
@@ -347,6 +355,11 @@ export function ConversationList({ mode }: { mode: LayoutMode }) {
           Showing saved mail. Changes will sync when the connection is back.
         </div>
       ) : null}
+      {location.kind === 'view' &&
+      (location.view === 'drafts' || location.view === 'scheduled' || location.view === 'sent') ? (
+        <OutboxPanel view={location.view} />
+      ) : null}
+      {location.kind === 'view' && location.view === 'drafts' ? <DraftsPanel /> : null}
       <ContextMenu.Root
         onOpenChange={(open) => {
           if (!open) return;
@@ -364,6 +377,12 @@ export function ConversationList({ mode }: { mode: LayoutMode }) {
             aria-busy={q.isFetching ? true : undefined}
             tabIndex={0}
             onKeyDown={onKeyDown}
+            onPointerDown={() => {
+              pointerFocus.current = true;
+              setTimeout(() => {
+                pointerFocus.current = false;
+              }, 0);
+            }}
             onFocus={onFocus}
             onContextMenu={(e) => {
               const row = (e.target as Element).closest<HTMLElement>('[data-id]');

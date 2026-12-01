@@ -87,7 +87,7 @@ async fn migrates_a_synthetic_version_1_database_to_head_preserving_data() {
     let head = Store::open(options(&data, &k, &bk, &clock)).await.unwrap();
     assert_eq!(head.migration().from, 1);
     assert_eq!(head.migration().to, SCHEMA_VERSION);
-    assert_eq!(head.migration().applied, vec![2, 3]);
+    assert_eq!(head.migration().applied, vec![2, 3, 4]);
     assert_eq!(head.info().schema_version, SCHEMA_VERSION);
     let acct = AccountId::new("ACCT1").unwrap();
     let a = acct.clone();
@@ -218,5 +218,5 @@ async fn a_failing_migration_rolls_back_completely() {
     raw.execute_batch("DROP TABLE correspondents;").unwrap();
     drop(raw);
     let fixed = Store::open(options(&data, &k, &bk, &clock)).await.unwrap();
-    assert_eq!(fixed.migration().applied, vec![2, 3]);
+    assert_eq!(fixed.migration().applied, vec![2, 3, 4]);
 }

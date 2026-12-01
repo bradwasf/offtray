@@ -5,21 +5,21 @@ import {
   call,
   onUnauthenticated,
   setCsrfToken,
-  setSessionRefresher,
   buildQuery,
+  SESSION_TOKEN_KEY,
+  sessionToken,
 } from '../src/api/client';
 import { setTransport } from '../src/api/transport';
 import { apiError, bodyOf, json, recordingTransport } from './fakeFetch';
 
 afterEach(() => {
   setCsrfToken(null);
-  setSessionRefresher(null);
 });
 
 const page = { items: [], nextCursor: null };
 
 describe('typed API client', () => {
-  it('builds the path, serializes the query and omits CSRF on GET', async () => {
+  it('builds the path, serializes the query and sends the session token on GET too', async () => {
     const { transport, calls } = recordingTransport(() => json(200, page));
     setTransport(transport);
     setCsrfToken('tok');
@@ -27,7 +27,25 @@ describe('typed API client', () => {
     expect(calls[0]?.url).toBe('/api/v1/conversations?view=inbox&unread=true&limit=25');
     expect(calls[0]?.init.method).toBe('GET');
     expect(calls[0]?.init.credentials).toBe('same-origin');
+    // The cookie alone never authenticates (security review F-02).
+    expect((calls[0]?.init.headers as Record<string, string>)[CSRF_HEADER]).toBe('tok');
+  });
+
+  it('never sends the session token to public routes', async () => {
+    const { transport, calls } = recordingTransport(() => json(200, { product: 'offtray' }));
+    setTransport(transport);
+    setCsrfToken('tok');
+    await call('getMeta').catch(() => undefined);
     expect((calls[0]?.init.headers as Record<string, string>)[CSRF_HEADER]).toBeUndefined();
+  });
+
+  it('keeps the token in localStorage and forgets it on a 401', async () => {
+    setCsrfToken('persisted');
+    expect(localStorage.getItem(SESSION_TOKEN_KEY)).toBe('persisted');
+    setTransport(recordingTransport(() => apiError(401, 'unauthenticated')).transport);
+    await call('listAccounts').catch(() => undefined);
+    expect(sessionToken()).toBeNull();
+    expect(localStorage.getItem(SESSION_TOKEN_KEY)).toBeNull();
   });
 
   it('encodes path parameters and sends the CSRF header and JSON body on non-GET', async () => {
@@ -115,22 +133,6 @@ describe('typed API client', () => {
     await expect(
       call('recoverySignIn', { body: { code: 'R7KD2M4QXT', deviceName: 'x' } }),
     ).rejects.toMatchObject({ code: 'rate_limited', retryAfterSeconds: 42 });
-  });
-
-  it('refreshes the session once and retries after csrf_failed', async () => {
-    let n = 0;
-    const { transport, calls } = recordingTransport(() =>
-      ++n === 1 ? apiError(403, 'csrf_failed') : json(200, DEFAULT_PREFERENCES),
-    );
-    setTransport(transport);
-    setCsrfToken('old');
-    setSessionRefresher(() => {
-      setCsrfToken('new');
-      return Promise.resolve();
-    });
-    await call('updatePreferences', { body: { density: 'compact' } });
-    expect(calls).toHaveLength(2);
-    expect((calls[1]?.init.headers as Record<string, string>)[CSRF_HEADER]).toBe('new');
   });
 
   it('serializes only defined scalar query values', () => {

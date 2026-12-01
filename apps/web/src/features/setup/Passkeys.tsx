@@ -3,7 +3,8 @@ import { Banner, Button, Spinner, TextField } from '@offtray/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { Fingerprint, Info, KeyRound } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
-import { call, errorMessage, isApiError } from '../../api/client';
+import { offerReauth } from '../overlays/reauth';
+import { call, errorMessage, isApiError, setCsrfToken } from '../../api/client';
 import { qk } from '../../api/queries';
 import { PRODUCT_NAME } from '../../app/identity';
 import { defaultDeviceName } from '../../lib/codes';
@@ -11,9 +12,9 @@ import { isMacShell } from '../../lib/shell';
 import {
   createPasskey,
   type PasskeyUnavailableReason,
-  passkeySupport,
   webauthnErrorMessage,
 } from '../../lib/webauthn';
+import { usePasskeySupport } from './queries';
 import { Note } from './shared';
 
 const REASON: Record<PasskeyUnavailableReason, { title: string; body: string }> = {
@@ -24,6 +25,10 @@ const REASON: Record<PasskeyUnavailableReason, { title: string; body: string }> 
   insecure: {
     title: 'Passkeys need HTTPS',
     body: 'This page isn’t served over HTTPS, so your browser won’t create a passkey here. That’s expected before remote access is set up.',
+  },
+  origin: {
+    title: 'Passkeys need this server’s registered HTTPS address',
+    body: `This page is open at ${typeof location !== 'undefined' ? location.host : ''}, which isn’t an address registered for passkeys. Register an HTTPS address with a relying-party ID under Settings › Hosting, then sign in there.`,
   },
   unsupported: {
     title: 'This window can’t create passkeys',
@@ -54,11 +59,12 @@ export function PasskeyCreate({
   submitLabel?: string;
 }) {
   const qc = useQueryClient();
-  const support = passkeySupport();
+  const support = usePasskeySupport();
   const [name, setName] = useState(() => defaultDeviceName());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  if (support.pending) return <Spinner label="Checking passkey support" />;
   if (!support.available && support.reason) return <PasskeyUnavailable reason={support.reason} />;
 
   const create = async (e: FormEvent) => {
@@ -75,12 +81,16 @@ export function PasskeyCreate({
         setError(webauthnErrorMessage(err, 'create'));
         return;
       }
-      const pk = await call('passkeyRegisterVerify', {
+      const registered = await call('passkeyRegisterVerify', {
         body: { challengeId: challenge.challengeId, name: name.trim(), credential },
       });
+      // Registration rotated the session: its new token replaces the old one.
+      setCsrfToken(registered.session.csrfToken);
+      qc.setQueryData(qk.session, registered.session);
       await qc.invalidateQueries({ queryKey: qk.passkeys });
-      onCreated?.(pk);
+      onCreated?.(registered.passkey);
     } catch (err) {
+      offerReauth(err);
       setError(
         isApiError(err, 'precondition_failed') || isApiError(err, 'unsupported')
           ? `${errorMessage(err)}`

@@ -15,9 +15,7 @@ use offtray_security::SecretString;
 use offtray_security::passkeys::{PasskeyConfig, PasskeyManager};
 use offtray_security::recovery::RecoveryCodeManager;
 use offtray_security::redact::SecurityEvent;
-use offtray_security::sessions::{
-    SessionConfig, SessionError, SessionManager, SessionRecord, SessionValidation,
-};
+use offtray_security::sessions::{SessionConfig, SessionError, SessionManager, SessionRecord};
 use offtray_storage::Store;
 use serde_json::Value;
 
@@ -26,8 +24,11 @@ use self::stores::{StoragePasskeyStore, StorageRecoveryStore, StorageSessionStor
 use crate::meta;
 
 /// How long after signing in a browser session may make sensitive changes
-/// (host configuration, recovery-code regeneration, passkey and account
-/// removal). Desktop sessions (bootstrap exchange over the app's private
+/// (host configuration, recovery-code regeneration, passkey registration and
+/// removal, minting pairing codes, account removal). The time is the
+/// session's `authenticated_at`: a pairing code passes on its minter's, and
+/// rotation keeps it, so no credential the session can mint itself renews
+/// it (security review F-01). Desktop sessions (bootstrap exchange over the app's private
 /// pipe, renewed at every launch) are always allowed. See README.
 pub const SENSITIVE_WINDOW: Duration = Duration::from_mins(60);
 
@@ -86,38 +87,43 @@ impl Auth {
         self.clock.now()
     }
 
-    /// Creates a session and returns it as stored (storage assigns the id).
+    /// Creates a session signed in now.
     pub async fn create_session(
         &self,
         kind: DeviceKind,
         device_name: &str,
     ) -> Result<IssuedSession, SessionError> {
-        let created = self.sessions.create(kind, device_name).await?;
-        self.reread(created.token).await
+        self.create_session_authenticated_at(kind, device_name, None)
+            .await
+    }
+
+    /// Creates a session that inherits a sign-in time (a pairing code passes
+    /// on its minter's; `None`: now).
+    pub async fn create_session_authenticated_at(
+        &self,
+        kind: DeviceKind,
+        device_name: &str,
+        authenticated_at: Option<Instant>,
+    ) -> Result<IssuedSession, SessionError> {
+        let c = self
+            .sessions
+            .create_authenticated_at(kind, device_name, authenticated_at)
+            .await?;
+        Ok(IssuedSession {
+            token: c.token,
+            record: c.record,
+            csrf_token: c.csrf_token,
+        })
     }
 
     /// Rotates the session of `token` (privilege change, fixation defence).
+    /// The sign-in time and the creation time are kept.
     pub async fn rotate_session(&self, token: &str) -> Result<Option<IssuedSession>, SessionError> {
-        match self.sessions.rotate(token).await? {
-            Some(created) => Ok(Some(self.reread(created.token).await?)),
-            None => Ok(None),
-        }
-    }
-
-    async fn reread(&self, token: SecretString) -> Result<IssuedSession, SessionError> {
-        match self.sessions.validate(token.expose()).await? {
-            SessionValidation::Valid(record) => {
-                let csrf_token = self.sessions.csrf_token_for(&record);
-                Ok(IssuedSession {
-                    token,
-                    record,
-                    csrf_token,
-                })
-            }
-            SessionValidation::Rejected(_) => Err(SessionError::InvalidConfig(
-                "a session just created could not be read back",
-            )),
-        }
+        Ok(self.sessions.rotate(token).await?.map(|c| IssuedSession {
+            token: c.token,
+            record: c.record,
+            csrf_token: c.csrf_token,
+        }))
     }
 
     /// The contract view of a session.
@@ -145,7 +151,7 @@ impl Auth {
     /// [`SENSITIVE_WINDOW`]).
     pub fn is_fresh(&self, record: &SessionRecord) -> bool {
         record.kind == DeviceKind::Desktop
-            || offtray_security::clock::elapsed(record.created_at, self.now()) <= SENSITIVE_WINDOW
+            || self.sessions.authenticated_within(record, SENSITIVE_WINDOW)
     }
 
     /// Whether the session `id` still exists and is neither expired, idle

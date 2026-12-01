@@ -386,6 +386,13 @@ struct Headless {
     stderr: Arc<Mutex<Vec<u8>>>,
 }
 
+/// The code in `<data>/setup-code.txt` (`<label>: <code>` on the first line).
+fn code_in_file(data: &Path, label: &str) -> Option<String> {
+    let text = std::fs::read_to_string(data.join("setup-code.txt")).ok()?;
+    let rest = text.split(&format!("{label}: ")).nth(1)?;
+    Some(rest.split_whitespace().next()?.to_owned())
+}
+
 impl Headless {
     async fn start(home: &Path, data: &Path, extra: &[&str]) -> (Self, u16, String) {
         let mut child = base_command(home)
@@ -410,19 +417,18 @@ impl Headless {
             {
                 port = rest.split('.').next().and_then(|p| p.parse().ok());
             }
-            if let Some(rest) = text.split("Owner setup code: ").nth(1) {
-                code = rest.split_whitespace().next().unwrap_or("").to_owned();
+            // stderr is a pipe here, not a terminal: the code is in the
+            // data directory's setup-code.txt (F-07), never in the output.
+            if let Some(c) = code_in_file(data, "Owner setup code") {
+                code = c;
             }
             if port.is_some()
                 && (!code.is_empty() || text.contains("Owner setup") || text.contains("listening"))
             {
                 if code.is_empty() {
                     tokio::time::sleep(Duration::from_millis(300)).await;
-                    if let Some(rest) = me.text().split("Owner setup code: ").nth(1) {
-                        rest.split_whitespace()
-                            .next()
-                            .unwrap_or("")
-                            .clone_into(&mut code);
+                    if let Some(c) = code_in_file(data, "Owner setup code") {
+                        code = c;
                     }
                 }
                 break;
@@ -512,12 +518,23 @@ async fn headless_init_run_setup_code_and_sigterm() {
 
     let (mut server, port, setup) = Headless::start(home.path(), &data, &[]).await;
     assert_eq!(setup.len(), 24, "{}", server.text());
+    // F-07: stderr is not a terminal here, so the code is never printed:
+    // it is in a 0600 file in the data directory, and the output says where.
+    assert!(!server.text().contains(&setup), "the code reached stderr");
+    assert!(server.text().contains("setup-code.txt"));
+    let file = data.join("setup-code.txt");
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let mut c = Client::loopback(addr);
     assert_eq!(c.get("/api/v1/meta").await.json()["setup"], "needs_owner");
     let r = c.enroll(&setup, "Laptop").await;
     assert_eq!(r.status, 200, "{}", r.text());
     assert_eq!(c.get("/api/v1/meta").await.json()["setup"], "ready");
+    assert!(!file.exists(), "the code file is deleted once owned");
     assert_eq!(c.enroll(&setup, "Again").await.status, 409);
 
     // `setup-code` on an owned server prints a pairing code (console recovery),
@@ -527,15 +544,11 @@ async fn headless_init_run_setup_code_and_sigterm() {
         &["setup-code", "--data-dir", data.to_str().unwrap()],
     );
     assert_eq!(code, 0, "{err}");
-    let pairing = err
-        .split("Pairing code: ")
-        .nth(1)
-        .unwrap()
-        .split_whitespace()
-        .next()
-        .unwrap();
+    let pairing = code_in_file(&data, "Pairing code").unwrap();
+    assert!(!err.contains(&pairing), "not printed without a terminal");
     let mut phone = Client::loopback(addr);
-    assert_eq!(phone.enroll(pairing, "Phone").await.status, 200);
+    assert_eq!(phone.enroll(&pairing, "Phone").await.status, 200);
+    assert!(!file.exists(), "deleted once used");
 
     // doctor: a clean report with no key material.
     let (code, _, report) = run_cli(
@@ -572,6 +585,38 @@ async fn headless_init_run_setup_code_and_sigterm() {
     );
     assert_eq!(code, 0, "{err}");
     assert!(out.join("mail.db").exists());
+    // The summary says what is NOT in the backup and pluralises correctly.
+    assert!(err.contains("NOT included"), "{err}");
+    assert!(err.contains("the keys"));
+    assert!(!err.contains(" 1 files"));
+    // doctor checks the backup without changing it.
+    let before: Vec<_> = std::fs::read_dir(&out)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    let (code, _, report) = run_cli(
+        home.path(),
+        &[
+            "doctor",
+            "--data-dir",
+            data.to_str().unwrap(),
+            "--backup",
+            out.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 0, "{report}");
+    assert!(
+        report.contains("the backup opens with this installation's keys"),
+        "{report}"
+    );
+    assert!(report.contains("backup integrity check passed"), "{report}");
+    let after: Vec<_> = std::fs::read_dir(&out)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    assert_eq!(before, after, "doctor left the backup as it was");
 
     // SIGTERM: clean exit, port released, nothing secret on stderr.
     assert_eq!(server.terminate().await, Some(0));
@@ -591,7 +636,7 @@ async fn help_and_version() {
     for cmd in ["init", "run", "setup-code", "doctor", "backup", "version"] {
         assert!(out.contains(cmd), "{cmd}");
     }
-    for cmd in ["init", "run", "setup-code", "doctor", "backup"] {
+    for cmd in ["init", "run", "setup-code", "doctor", "backup", "version"] {
         let (code, out, _) = run_cli(home.path(), &[cmd, "--help"]);
         assert_eq!(code, 0, "{cmd}");
         assert!(
@@ -751,4 +796,88 @@ async fn demo_mode_end_to_end_with_the_real_engine() {
     assert!(kinds.contains("changed"), "{kinds:?}");
     assert_eq!(server.terminate().await, Some(0));
     assert!(port_free(port));
+}
+
+/// CPU time of a process in milliseconds (`ps -o time`, 10 ms resolution).
+fn cpu_ms(pid: u32) -> u64 {
+    let out = std::process::Command::new("ps")
+        .args(["-o", "time=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    let t = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    // [[dd-]hh:]mm:ss.cc
+    let (rest, frac) = t.split_once('.').unwrap_or((&t, "0"));
+    let mut secs = 0u64;
+    for part in rest.split([':', '-']) {
+        secs = secs * 60 + part.parse::<u64>().unwrap_or(0);
+    }
+    secs * 1000 + frac.parse::<u64>().unwrap_or(0) * 10
+}
+
+/// Prints the measured numbers (the point of the footprint test).
+#[allow(clippy::print_stderr)]
+fn report_footprint(line: &str) {
+    eprintln!("{line}");
+}
+
+/// Footprint regression guard (ignored by default: run it on a release
+/// build, see the README). The real server in demo mode, both accounts
+/// synced and one event stream open, stays idle for 60 seconds: CPU time
+/// grows by at most a few milliseconds and the engine logs no activity at
+/// all (debug level) beyond the documented event-stream keep-alive.
+///
+/// `cargo test --release -p offtray-server --test process -- --ignored --nocapture idle_footprint`
+#[tokio::test]
+#[ignore = "takes over a minute; run on a release build (see README)"]
+async fn idle_footprint() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    let args = init_args(&data, true);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    assert_eq!(run_cli(home.path(), &args).0, 0);
+    let (mut server, port, setup) = Headless::start(home.path(), &data, &["--log", "debug"]).await;
+    let pid = server.child.id().unwrap();
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let mut c = Client::loopback(addr);
+    assert_eq!(c.enroll(&setup, "Footprint").await.status, 200);
+    // Wait for the initial sync, the history backfill and the body prefetch.
+    for _ in 0..600 {
+        let accounts = c.get("/api/v1/accounts").await.json();
+        let items = accounts["items"].as_array().cloned().unwrap_or_default();
+        if items.len() == 2
+            && items
+                .iter()
+                .all(|a| a["sync"]["phase"] == "idle" && a["sync"]["coverage"]["complete"] == true)
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let mut events = c.events().await;
+    assert_eq!(events.status, 200);
+    // Let the prefetch and the provider's debounced snapshot finish.
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    let log_before = server.text().len();
+    let cpu_before = cpu_ms(pid);
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    let cpu_after = cpu_ms(pid);
+    let window = server.text()[log_before..].to_owned();
+    let activity: Vec<&str> = window
+        .lines()
+        .filter(|l| l.contains("offtray_engine") || l.contains("offtray_provider"))
+        .collect();
+    let grew = cpu_after.saturating_sub(cpu_before);
+    report_footprint(&format!(
+        "idle footprint: cpu {cpu_before} ms -> {cpu_after} ms (+{grew} ms over 60 s); engine/provider log lines in the window: {}",
+        activity.len()
+    ));
+    assert!(
+        activity.is_empty(),
+        "activity while idle:\n{}",
+        activity.join("\n")
+    );
+    assert!(grew <= 20, "CPU time grew by {grew} ms while idle");
+    // The keep-alive comment is the only traffic on the stream (every 50 s).
+    drop(events.next_event(Duration::from_millis(10)).await);
+    assert_eq!(server.terminate().await, Some(0));
 }

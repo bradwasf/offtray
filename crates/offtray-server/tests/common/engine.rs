@@ -285,4 +285,11 @@ impl MailEngine for FakeEngine {
     async fn cancel_outbox_item(&self, _: &OutboxId) -> Result<OutboxItem, EngineError> {
         Ok(example("OutboxItem", 1))
     }
+    async fn resolve_outbox_item(
+        &self,
+        _: &OutboxId,
+        _: offtray_contracts::domain::OutboxAction,
+    ) -> Result<OutboxItem, EngineError> {
+        Ok(example("OutboxItem", 0))
+    }
 }

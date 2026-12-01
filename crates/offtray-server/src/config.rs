@@ -17,6 +17,7 @@
 //! [access]
 //! origins = []                # e.g. ["https://mail.example.ts.net"]
 //! # relying_party_id = "mail.example.ts.net"
+//! # trusted_proxies = ["127.0.0.1"]   # a local proxy such as Tailscale Serve
 //!
 //! [server]
 //! demo = false
@@ -79,6 +80,12 @@ pub struct AccessConfig {
     pub origins: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relying_party_id: Option<String>,
+    /// Exact addresses of reverse proxies in front of the server. Only for
+    /// requests from these addresses is the client address taken from
+    /// `X-Forwarded-For` (right-most untrusted entry), and only for rate
+    /// limiting: never for authentication or the Host/Origin guards.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trusted_proxies: Vec<std::net::IpAddr>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -247,7 +254,20 @@ impl Config {
             "# relying_party_id = \"mail.example.ts.net\"   # enables passkeys on those origins\n",
         );
         s.push_str("# Used only until origins are set from the web UI (Settings > Hosting).\n");
-        s.push_str("origins = []\n\n");
+        s.push_str("origins = []\n");
+        s.push_str(
+            "# Reverse proxies in front of this server (exact addresses). Behind a proxy every\n",
+        );
+        s.push_str(
+            "# client arrives from the proxy's address and shares its rate limits; list the proxy\n",
+        );
+        s.push_str(
+            "# here (for Tailscale Serve or a local reverse proxy: \"127.0.0.1\") so limits apply\n",
+        );
+        s.push_str(
+            "# per client again. Used for rate limiting only, never to authenticate anyone.\n",
+        );
+        s.push_str("# trusted_proxies = [\"127.0.0.1\"]\n\n");
         s.push_str("[server]\n");
         s.push_str("# Start with two synthetic demo accounts when there are none.\n");
         let _ = writeln!(s, "demo = {}", self.server.demo);

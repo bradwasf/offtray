@@ -52,6 +52,7 @@ export const qk = {
   passkeys: ['passkeys'] as const,
   recovery: ['recovery'] as const,
   host: ['host'] as const,
+  meta: ['meta'] as const,
   recipients: (q: string, accountId: string | null) => ['recipients', q, accountId] as const,
 };
 
@@ -238,7 +239,10 @@ export function applyServerEvent(qc: QueryClient, ev: ServerEvent): void {
       void qc.invalidateQueries({ queryKey: qk.mailboxes });
       return;
     case 'outbox':
+      // Scheduled sends are counted in the view counts (the Scheduled view).
       void qc.invalidateQueries({ queryKey: qk.outbox });
+      void qc.invalidateQueries({ queryKey: qk.counts });
+      void qc.invalidateQueries({ queryKey: qk.drafts });
       return;
     case 'session_ended':
       return;
@@ -264,9 +268,11 @@ export function applyServerEvent(qc: QueryClient, ev: ServerEvent): void {
           return;
         case 'drafts':
           void qc.invalidateQueries({ queryKey: qk.drafts });
+          void qc.invalidateQueries({ queryKey: qk.counts });
           return;
         case 'outbox':
           void qc.invalidateQueries({ queryKey: qk.outbox });
+          void qc.invalidateQueries({ queryKey: qk.counts });
           return;
         case 'preferences':
           void qc.invalidateQueries({ queryKey: qk.preferences });

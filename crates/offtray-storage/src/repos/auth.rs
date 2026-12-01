@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{query_named, repo};
 use crate::error::{Result, StorageError};
-use crate::util::{self, enum_str, id_col, typed_id};
+use crate::util::{self, enum_str, id_col};
 
 /// Accepted hash sizes (bytes).
 const HASH_MIN: usize = 32;
@@ -64,9 +64,15 @@ repo!(
     SessionsMut
 );
 
-/// Input of [`SessionsMut::insert`].
+/// Input of [`SessionsMut::insert`]. The caller (the security layer)
+/// chooses the id and the times, so the stored record is exactly the one it
+/// handed out.
 #[derive(Clone, PartialEq, Eq)]
 pub struct NewSession {
+    pub id: SessionId,
+    pub created_at: Instant,
+    /// When the owner last signed in for this session (re-authentication rule).
+    pub authenticated_at: Instant,
     /// Hash of the 256-bit bearer token.
     pub token_hash: Vec<u8>,
     /// Per-session CSRF secret (opaque bytes, at most 64).
@@ -80,6 +86,7 @@ pub struct NewSession {
 impl fmt::Debug for NewSession {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("NewSession")
+            .field("id", &self.id)
             .field("kind", &self.kind)
             .field("device_name", &self.device_name)
             .field("expires_at", &self.expires_at)
@@ -95,6 +102,7 @@ pub struct SessionRecord {
     pub kind: DeviceKind,
     pub device_name: String,
     pub created_at: Instant,
+    pub authenticated_at: Instant,
     pub last_seen_at: Instant,
     pub expires_at: Instant,
     pub revoked_at: Option<Instant>,
@@ -107,6 +115,7 @@ impl fmt::Debug for SessionRecord {
             .field("kind", &self.kind)
             .field("device_name", &self.device_name)
             .field("created_at", &self.created_at)
+            .field("authenticated_at", &self.authenticated_at)
             .field("last_seen_at", &self.last_seen_at)
             .field("expires_at", &self.expires_at)
             .field("revoked_at", &self.revoked_at)
@@ -135,7 +144,7 @@ impl SessionRecord {
     }
 }
 
-const SESSION_COLS: &str = "id, token_hash, csrf_secret, kind, device_name, created_at, last_seen_at, expires_at, revoked_at";
+const SESSION_COLS: &str = "id, token_hash, csrf_secret, kind, device_name, created_at, last_seen_at, expires_at, revoked_at, coalesce(authenticated_at, created_at)";
 
 fn session_row(r: &Row<'_>) -> rusqlite::Result<SessionRecord> {
     Ok(SessionRecord {
@@ -148,6 +157,7 @@ fn session_row(r: &Row<'_>) -> rusqlite::Result<SessionRecord> {
         last_seen_at: util::instant(r.get(6)?),
         expires_at: util::instant(r.get(7)?),
         revoked_at: util::opt_instant(r.get(8)?),
+        authenticated_at: util::instant(r.get(9)?),
     })
 }
 
@@ -192,29 +202,38 @@ impl Sessions<'_> {
 }
 
 impl SessionsMut<'_> {
-    /// Store a new session (marks the owner as enrolled).
+    /// Store a new session with the caller's id and times (marks the owner
+    /// as enrolled). A duplicate id or token hash is refused.
     pub fn insert(&self, s: &NewSession) -> Result<SessionRecord> {
         check_hash(&s.token_hash)?;
         if s.csrf_secret.is_empty() || s.csrf_secret.len() > HASH_MAX {
             return Err(StorageError::Validation("CSRF secret must be 1-64 bytes"));
         }
         check_name(&s.device_name)?;
-        let id: SessionId = typed_id()?;
+        if s.authenticated_at > s.created_at {
+            return Err(StorageError::Validation(
+                "a session cannot be signed in after it was created",
+            ));
+        }
+        if self.get(&s.id)?.is_some() || self.find_by_token_hash(&s.token_hash)?.is_some() {
+            return Err(StorageError::Validation("session already exists"));
+        }
         self.tx.conn.execute(
-            "INSERT INTO sessions (id, token_hash, csrf_secret, kind, device_name, created_at, last_seen_at, expires_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7)",
+            "INSERT INTO sessions (id, token_hash, csrf_secret, kind, device_name, created_at, last_seen_at, expires_at, authenticated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, ?8)",
             params![
-                id.as_str(),
+                s.id.as_str(),
                 s.token_hash,
                 s.csrf_secret,
                 enum_str(&s.kind),
                 s.device_name,
-                self.tx.now,
-                s.expires_at.as_millis()
+                s.created_at.as_millis(),
+                s.expires_at.as_millis(),
+                s.authenticated_at.as_millis()
             ],
         )?;
         mark_owner_enrolled(self.tx)?;
-        self.get(&id)?.ok_or(StorageError::NotFound("session"))
+        self.get(&s.id)?.ok_or(StorageError::NotFound("session"))
     }
 
     /// Record activity (and optionally slide the expiry). False when the
@@ -263,6 +282,8 @@ repo!(
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct NewPasskey {
+    /// The caller's opaque id (`Passkey.id` in the API), 1-64 URL-safe characters.
+    pub id: String,
     /// WebAuthn credential id (raw bytes, at most 1023 per the spec).
     pub credential_id: Vec<u8>,
     /// The security layer's serialized credential (public key, counters).
@@ -326,6 +347,17 @@ fn passkey_row(r: &Row<'_>) -> rusqlite::Result<PasskeyRecord> {
 }
 
 impl Passkeys<'_> {
+    pub fn get(&self, id: &str) -> Result<Option<PasskeyRecord>> {
+        Ok(self
+            .rx
+            .conn
+            .prepare_cached(&format!(
+                "SELECT {PASSKEY_COLS} FROM passkeys WHERE id = ?1"
+            ))?
+            .query_row([id], passkey_row)
+            .optional()?)
+    }
+
     pub fn by_credential_id(&self, credential_id: &[u8]) -> Result<Option<PasskeyRecord>> {
         Ok(self
             .rx
@@ -368,13 +400,18 @@ impl PasskeysMut<'_> {
             return Err(StorageError::Validation("credential must be 1-65536 bytes"));
         }
         check_name(&p.name)?;
+        if !offtray_contracts::ids::is_opaque_id(&p.id) {
+            return Err(StorageError::Validation("passkey id must be an opaque id"));
+        }
         if self.by_credential_id(&p.credential_id)?.is_some() {
             return Err(StorageError::Validation("credential already registered"));
         }
-        let id = util::new_id()?;
+        if self.get(&p.id)?.is_some() {
+            return Err(StorageError::Validation("passkey id already used"));
+        }
         self.tx.conn.execute(
             "INSERT INTO passkeys (id, credential_id, credential, name, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![id, p.credential_id, p.credential, p.name, self.tx.now],
+            params![p.id, p.credential_id, p.credential, p.name, self.tx.now],
         )?;
         mark_owner_enrolled(self.tx)?;
         self.by_credential_id(&p.credential_id)?
@@ -390,6 +427,21 @@ impl PasskeysMut<'_> {
         let n = self.tx.conn.execute(
             "UPDATE passkeys SET credential = ?1, last_used_at = ?2 WHERE credential_id = ?3",
             params![credential, self.tx.now, credential_id],
+        )?;
+        Ok(n == 1)
+    }
+
+    /// Compare-and-set after a successful assertion: replaces the stored
+    /// credential (its signature counter) and stamps the use time only when
+    /// the stored bytes still equal `expected`. False when the passkey is
+    /// gone or another sign-in updated it first.
+    pub fn replace_credential_if(&self, id: &str, expected: &[u8], new: &[u8]) -> Result<bool> {
+        if new.is_empty() || new.len() > 64 * 1024 {
+            return Err(StorageError::Validation("credential must be 1-65536 bytes"));
+        }
+        let n = self.tx.conn.execute(
+            "UPDATE passkeys SET credential = ?1, last_used_at = ?2 WHERE id = ?3 AND credential = ?4",
+            params![new, self.tx.now, id, expected],
         )?;
         Ok(n == 1)
     }
@@ -496,49 +548,56 @@ pub enum CodePurpose {
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct NewOneTimeCode {
+    /// The caller's opaque id.
+    pub id: String,
     pub purpose: CodePurpose,
     pub code_hash: Vec<u8>,
+    pub created_at: Instant,
     pub expires_at: Instant,
-    /// Failed attempts (against any active code of the purpose) after which
-    /// this code stops working. At least 1.
-    pub max_attempts: u32,
     /// The signed-in session that generated a pairing code.
     pub created_by_session: Option<SessionId>,
+    /// The sign-in time a session created with this code inherits.
+    pub authenticated_at: Option<Instant>,
 }
 
 impl fmt::Debug for NewOneTimeCode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("NewOneTimeCode")
+            .field("id", &self.id)
             .field("purpose", &self.purpose)
             .field("expires_at", &self.expires_at)
-            .field("max_attempts", &self.max_attempts)
             .finish_non_exhaustive()
     }
 }
 
-/// Outcome of [`OneTimeCodesMut::verify`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CodeVerification {
-    /// Valid: the code is now used and can never be accepted again.
-    Accepted {
-        id: String,
-        created_by_session: Option<SessionId>,
-    },
-    /// No active code of this purpose has this hash. The failed attempt was
-    /// counted against every active code of the purpose.
-    Rejected,
-    Expired,
-    AlreadyUsed,
-    /// The code exists but too many failed attempts burned it.
-    Exhausted,
+/// A stored code, as [`OneTimeCodesMut::take`] returns it (the hash only).
+#[derive(Clone, PartialEq, Eq)]
+pub struct OneTimeCodeRecord {
+    pub id: String,
+    pub purpose: CodePurpose,
+    pub code_hash: Vec<u8>,
+    pub created_at: Instant,
+    pub expires_at: Instant,
+    pub created_by_session: Option<SessionId>,
+    pub authenticated_at: Option<Instant>,
+}
+
+impl fmt::Debug for OneTimeCodeRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OneTimeCodeRecord")
+            .field("id", &self.id)
+            .field("purpose", &self.purpose)
+            .field("expires_at", &self.expires_at)
+            .finish_non_exhaustive()
+    }
 }
 
 impl OneTimeCodes<'_> {
-    /// Unused, unexpired codes of a purpose that still accept attempts.
+    /// Unused, unexpired codes of a purpose.
     pub fn active_count(&self, purpose: CodePurpose) -> Result<u64> {
         let n: i64 = self.rx.conn.query_row(
             "SELECT count(*) FROM one_time_codes WHERE purpose = ?1 AND used_at IS NULL
-             AND expires_at > ?2 AND attempts < max_attempts",
+             AND expires_at > ?2",
             params![enum_str(&purpose), self.rx.now],
             |r| r.get(0),
         )?;
@@ -547,87 +606,86 @@ impl OneTimeCodes<'_> {
 }
 
 impl OneTimeCodesMut<'_> {
-    /// Store a code hash. A new owner-setup code replaces any unused one
-    /// (there is only ever one console setup code).
-    pub fn insert(&self, code: &NewOneTimeCode) -> Result<String> {
+    /// Store a code hash. A duplicate id or hash is refused. Wrong guesses
+    /// are never counted against codes (no lockout; the HTTP layer rate
+    /// limits redemption).
+    pub fn insert(&self, code: &NewOneTimeCode) -> Result<()> {
         check_hash(&code.code_hash)?;
-        if code.max_attempts == 0 {
-            return Err(StorageError::Validation("max_attempts must be at least 1"));
+        if !offtray_contracts::ids::is_opaque_id(&code.id) {
+            return Err(StorageError::Validation("code id must be an opaque id"));
         }
-        if code.purpose == CodePurpose::OwnerSetup {
-            self.tx.conn.execute(
-                "DELETE FROM one_time_codes WHERE purpose = 'owner_setup' AND used_at IS NULL",
-                [],
-            )?;
+        let dup: i64 = self.tx.conn.query_row(
+            "SELECT count(*) FROM one_time_codes WHERE id = ?1 OR code_hash = ?2",
+            params![code.id, code.code_hash],
+            |r| r.get(0),
+        )?;
+        if dup > 0 {
+            return Err(StorageError::Validation("code already exists"));
         }
-        let id = util::new_id()?;
         self.tx.conn.execute(
-            "INSERT INTO one_time_codes (id, code_hash, purpose, created_at, expires_at, max_attempts, created_by_session)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO one_time_codes (id, code_hash, purpose, created_at, expires_at, max_attempts, created_by_session, authenticated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7)",
             params![
-                id,
+                code.id,
                 code.code_hash,
                 enum_str(&code.purpose),
-                self.tx.now,
+                code.created_at.as_millis(),
                 code.expires_at.as_millis(),
-                i64::from(code.max_attempts),
-                code.created_by_session.as_ref().map(SessionId::as_str)
+                code.created_by_session.as_ref().map(SessionId::as_str),
+                code.authenticated_at.map(Instant::as_millis)
             ],
         )?;
-        Ok(id)
+        Ok(())
     }
 
-    /// Check a presented code (by hash) and consume it atomically. Any
-    /// failure counts one attempt against every active code of the purpose,
-    /// so guessing burns the codes.
-    pub fn verify(&self, purpose: CodePurpose, code_hash: &[u8]) -> Result<CodeVerification> {
-        type Found = (String, Option<i64>, i64, i64, i64, Option<String>);
+    /// Atomically consumes the unused code with this hash if its purpose is
+    /// one of `purposes`, and returns it. Expired codes are consumed and
+    /// returned too: the caller reports them expired. `None` when no unused
+    /// code matches (wrong, used or deleted).
+    pub fn take(
+        &self,
+        code_hash: &[u8],
+        purposes: &[CodePurpose],
+    ) -> Result<Option<OneTimeCodeRecord>> {
         check_hash(code_hash)?;
-        let p = enum_str(&purpose);
-        let now = self.tx.now;
-        let found: Option<Found> = self
+        let row: Option<OneTimeCodeRecord> = self
             .tx
             .conn
             .prepare_cached(
-                "SELECT id, used_at, expires_at, attempts, max_attempts, created_by_session
-                 FROM one_time_codes WHERE code_hash = ?1 AND purpose = ?2",
+                "SELECT id, purpose, code_hash, created_at, expires_at, created_by_session, authenticated_at
+                 FROM one_time_codes WHERE code_hash = ?1 AND used_at IS NULL",
             )?
-            .query_row(params![code_hash, p], |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                ))
+            .query_row([code_hash], |r| {
+                Ok(OneTimeCodeRecord {
+                    id: r.get(0)?,
+                    purpose: util::enum_col(r, 1)?,
+                    code_hash: r.get(2)?,
+                    created_at: util::instant(r.get(3)?),
+                    expires_at: util::instant(r.get(4)?),
+                    created_by_session: r
+                        .get::<_, Option<String>>(5)?
+                        .and_then(|s| SessionId::new(s).ok()),
+                    authenticated_at: util::opt_instant(r.get(6)?),
+                })
             })
             .optional()?;
-        let outcome = match &found {
-            None => CodeVerification::Rejected,
-            Some((_, Some(_), ..)) => CodeVerification::AlreadyUsed,
-            Some((_, None, exp, ..)) if *exp <= now => CodeVerification::Expired,
-            Some((_, None, _, attempts, max, _)) if attempts >= max => CodeVerification::Exhausted,
-            Some((id, None, _, _, _, by)) => {
-                let n = self.tx.conn.execute(
-                    "UPDATE one_time_codes SET used_at = ?1 WHERE id = ?2 AND used_at IS NULL",
-                    params![now, id],
-                )?;
-                if n == 1 {
-                    return Ok(CodeVerification::Accepted {
-                        id: id.clone(),
-                        created_by_session: by.clone().and_then(|s| SessionId::new(s).ok()),
-                    });
-                }
-                CodeVerification::AlreadyUsed
-            }
+        let Some(row) = row.filter(|r| purposes.contains(&r.purpose)) else {
+            return Ok(None);
         };
-        self.tx.conn.execute(
-            "UPDATE one_time_codes SET attempts = attempts + 1
-             WHERE purpose = ?1 AND used_at IS NULL AND expires_at > ?2",
-            params![p, now],
+        let n = self.tx.conn.execute(
+            "UPDATE one_time_codes SET used_at = ?1 WHERE id = ?2 AND used_at IS NULL",
+            params![self.tx.now, row.id],
         )?;
-        Ok(outcome)
+        Ok((n == 1).then_some(row))
+    }
+
+    /// Deletes every unused code of `purpose` (cancelling pairing codes,
+    /// replacing the setup code). Returns the count.
+    pub fn delete_purpose(&self, purpose: CodePurpose) -> Result<u64> {
+        Ok(self.tx.conn.execute(
+            "DELETE FROM one_time_codes WHERE purpose = ?1 AND used_at IS NULL",
+            [enum_str(&purpose)],
+        )? as u64)
     }
 
     /// Delete used and expired codes. Returns the count.

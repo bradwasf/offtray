@@ -25,23 +25,41 @@ use offtray_contracts::{
 use offtray_engine::{
     AttachmentContent, DraftAttachmentUpload, EngineError, EngineStatus, MailEngine,
 };
-use offtray_security::secret_store::SecretStore;
+use offtray_security::SecretStore;
 use offtray_storage::Store;
 use tokio::sync::broadcast;
 
 /// The provider factories this build composes: the mock provider (demo
 /// mode) and, with the `imap` feature, generic IMAP + SMTP.
 pub fn provider_factories() -> Vec<Arc<dyn ProviderFactory>> {
-    let mock: Arc<dyn ProviderFactory> = Arc::new(offtray_provider_mock::MockProviderFactory::new(
+    provider_factories_with(None)
+}
+
+/// Like [`provider_factories`]; with `fixture` (test data, `--demo-fixture`)
+/// the mock factory delivers that mail into the personal demo account.
+pub fn provider_factories_with(
+    fixture: Option<Arc<crate::demo_fixture::FixtureMail>>,
+) -> Vec<Arc<dyn ProviderFactory>> {
+    let inner = offtray_provider_mock::MockProviderFactory::new(
         offtray_provider_mock::MockFactoryOptions::default(),
-    ));
+    );
+    let mock: Arc<dyn ProviderFactory> = match fixture {
+        Some(mail) => Arc::new(crate::demo_fixture::FixtureMockFactory::new(inner, mail)),
+        None => Arc::new(inner),
+    };
     #[cfg(feature = "imap")]
     let imap: Option<Arc<dyn ProviderFactory>> = Some(Arc::new(
         offtray_provider_imap::ImapSmtpProviderFactory::new(),
     ));
     #[cfg(not(feature = "imap"))]
     let imap: Option<Arc<dyn ProviderFactory>> = None;
-    std::iter::once(mock).chain(imap).collect()
+    // Google's own endpoints, always (`GmailProviderFactory::new`).
+    #[cfg(feature = "gmail")]
+    let gmail: Option<Arc<dyn ProviderFactory>> =
+        Some(Arc::new(offtray_provider_gmail::GmailProviderFactory::new()));
+    #[cfg(not(feature = "gmail"))]
+    let gmail: Option<Arc<dyn ProviderFactory>> = None;
+    std::iter::once(mock).chain(imap).chain(gmail).collect()
 }
 
 /// Builds the engine for this process.
@@ -50,7 +68,26 @@ pub fn compose(
     secrets: Arc<dyn SecretStore>,
     clock: Arc<dyn Clock>,
 ) -> Arc<dyn MailEngine> {
-    let providers = provider_factories();
+    compose_with(store, secrets, clock, None)
+}
+
+/// [`compose`] with optional demo fixture mail (test data only).
+pub fn compose_with(
+    store: Store,
+    secrets: Arc<dyn SecretStore>,
+    clock: Arc<dyn Clock>,
+    fixture: Option<Arc<crate::demo_fixture::FixtureMail>>,
+) -> Arc<dyn MailEngine> {
+    compose_with_factories(store, secrets, clock, provider_factories_with(fixture))
+}
+
+/// The engine over explicit provider factories (tests compose fakes here).
+pub fn compose_with_factories(
+    store: Store,
+    secrets: Arc<dyn SecretStore>,
+    clock: Arc<dyn Clock>,
+    providers: Vec<Arc<dyn ProviderFactory>>,
+) -> Arc<dyn MailEngine> {
     #[cfg(feature = "engine")]
     {
         offtray_engine::build_engine(offtray_engine::EngineDeps {
@@ -215,6 +252,13 @@ impl MailEngine for UnavailableEngine {
         Ok(Vec::new())
     }
     async fn cancel_outbox_item(&self, _: &OutboxId) -> Result<OutboxItem, EngineError> {
+        Err(unavailable())
+    }
+    async fn resolve_outbox_item(
+        &self,
+        _: &OutboxId,
+        _: offtray_contracts::domain::OutboxAction,
+    ) -> Result<OutboxItem, EngineError> {
         Err(unavailable())
     }
 }

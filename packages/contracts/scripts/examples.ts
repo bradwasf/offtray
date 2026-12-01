@@ -326,14 +326,24 @@ const outboxItem: In<typeof c.OutboxItem> = {
   updatedAt: T0,
   errorCategory: null,
   errorMessage: null,
+  actions: [],
 };
 
 const outboxFailed: In<typeof c.OutboxItem> = {
   ...outboxItem,
-  draftId: null,
   status: 'unknown',
   errorCategory: 'ambiguous',
   errorMessage: 'The connection closed after the message was handed over.',
+  actions: ['mark_sent', 'restore_draft'],
+};
+
+const outboxHeld: In<typeof c.OutboxItem> = {
+  ...outboxItem,
+  draftId: null,
+  status: 'failed',
+  errorCategory: 'permanent',
+  errorMessage: 'The scheduled time passed while the server was offline.',
+  actions: ['send_now', 'restore_draft'],
 };
 
 const preferencesCustom: In<typeof c.Preferences> = {
@@ -636,10 +646,12 @@ export const examples: Record<string, ExampleGroup> = {
   ),
   Draft: group(c.Draft, { name: 'reply', value: draft }, { name: 'new', value: draftNew }),
   OutboxStatus: group(c.OutboxStatus, { name: 'one', value: 'scheduled' }),
+  OutboxAction: group(c.OutboxAction, { name: 'one', value: 'restore_draft' }),
   OutboxItem: group(
     c.OutboxItem,
     { name: 'undo window', value: outboxItem },
     { name: 'unknown', value: outboxFailed },
+    { name: 'held', value: outboxHeld },
   ),
   Preferences: group(
     c.Preferences,
@@ -698,6 +710,10 @@ export const examples: Record<string, ExampleGroup> = {
         userVerification: 'required',
       },
     },
+  }),
+  PasskeyRegistration: group(c.PasskeyRegistration, {
+    name: 'rotated',
+    value: { passkey, session: sessionInfo },
   }),
   PasskeyRegisterVerify: group(c.PasskeyRegisterVerify, {
     name: 'credential',
@@ -1052,6 +1068,10 @@ export const examples: Record<string, ExampleGroup> = {
     { name: 'scheduled', value: { idempotencyKey: OPERATION, expectedRevision: 1, sendAt: T2 } },
   ),
   OutboxList: group(c.OutboxList, { name: 'two', value: { items: [outboxItem, outboxFailed] } }),
+  ResolveOutboxRequest: group(c.ResolveOutboxRequest, {
+    name: 'mark sent',
+    value: { action: 'mark_sent' },
+  }),
 
   // api: search and recipients
   SearchQuery: group(
