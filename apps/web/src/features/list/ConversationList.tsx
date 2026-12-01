@@ -44,6 +44,7 @@ import {
 import { canAll, triage } from '../commands/commands';
 import { useCommands } from '../commands/CommandsProvider';
 import type { LayoutMode } from '../layout/MailApp';
+import { listSpecFor } from '../triage/doneAll';
 import { ContextMenuItems, conversationMenu } from '../triage/menuModel';
 import { ConversationRow } from './ConversationRow';
 import { ListHeader, locationTitle } from './ListHeader';
@@ -78,17 +79,7 @@ export function ConversationList({ mode }: { mode: LayoutMode }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [menuIds, setMenuIds] = useState<ConversationId[]>([]);
 
-  const spec: ListSpec = useMemo(() => {
-    const f = {
-      unread: filters.unread || undefined,
-      starred: filters.starred || undefined,
-      hasAttachment: filters.hasAttachment || undefined,
-    };
-    if (location.kind === 'mailbox') return { mailboxId: location.mailboxId, ...f };
-    if (location.kind === 'view')
-      return { view: location.view, accountId: location.accountId, ...f };
-    return {};
-  }, [location, filters]);
+  const spec: ListSpec = useMemo(() => listSpecFor(location, filters) ?? {}, [location, filters]);
 
   const isSearch = location.kind === 'search';
   const list = useConversationList(spec, !isSearch);

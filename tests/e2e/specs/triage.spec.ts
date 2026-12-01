@@ -243,6 +243,36 @@ test.describe('triage through the real engine', () => {
     for (const id of ids) expect(back).toContain(id);
   });
 
+  test('Mark all done: the whole inbox on the server, then one undo', async ({ app, owner }) => {
+    const before = await apiListIds(owner.api, { view: 'inbox' });
+    // The demo inbox fits one page; lists longer than a page are covered in apps/web/e2e.
+    expect(before.length).toBeGreaterThan(10);
+    await app.getByRole('button', { name: 'Mark all done' }).click();
+    const dialog = app.getByRole('dialog');
+    await expect(dialog.getByRole('heading')).toHaveText(
+      `Mark all ${before.length.toLocaleString('en-US')} conversations done?`,
+    );
+    await dialog.getByRole('button', { name: 'Mark all done' }).click();
+    await expect
+      .poll(async () => (await apiListIds(owner.api, { view: 'inbox' })).length, {
+        timeout: 15_000,
+      })
+      .toBe(0);
+    const done = new Set(await apiListIds(owner.api, { view: 'done' }));
+    for (const id of before) expect(done.has(id)).toBe(true);
+    await expect(conversationList(app).getByRole('option')).toHaveCount(0);
+
+    await toasts(app).getByRole('button', { name: /Undo/ }).click();
+    await expect
+      .poll(async () => (await apiListIds(owner.api, { view: 'inbox' })).length, {
+        timeout: 15_000,
+      })
+      .toBe(before.length);
+    await app.reload();
+    await expect(conversationList(app).getByRole('option').first()).toBeVisible();
+    expect(new Set(await apiListIds(owner.api, { view: 'inbox' }))).toEqual(new Set(before));
+  });
+
   test('replaying an operation id is idempotent; reusing it for another request conflicts', async ({
     owner,
   }) => {

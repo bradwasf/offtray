@@ -51,6 +51,9 @@ once it makes releases. There are no releases yet.
 - The desktop app bundles the real server by default; client mode signs in
   with a pairing code.
 - Mock provider and synthetic demo mode.
+- "Mark all done" in the inbox views: counts the whole list on the server,
+  asks with that number, archives it in batches and offers one Undo for all
+  of it. Nothing is deleted; accounts without an archive are left out.
 - React web UI and a Tauri desktop app for macOS (local development builds
   only).
 - Documentation: README, self-hosting, providers, security, architecture

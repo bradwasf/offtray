@@ -83,3 +83,71 @@ test('context menu offers the same actions, with app-only labels', async ({ page
   await expect(page.getByTestId('toast').filter({ hasText: /Snoozed until/ })).toBeVisible();
   await expect(rowByText(page, /Lisbon trip/)).toHaveCount(0);
 });
+
+test('Mark all done clears the whole inbox, not only the loaded rows, with one Undo', async ({
+  page,
+}) => {
+  await openApp(page, { scenario: 'large' });
+  await page.getByRole('button', { name: 'Mark all done' }).click();
+  const dialog = page.getByRole('dialog');
+  const title = dialog.getByRole('heading');
+  await expect(title).toHaveText(/^Mark all [\d,]+ conversations done\?$/);
+  const count = Number((await title.innerText()).replace(/[^\d]/g, ''));
+  // More than one page of the list and more than one action request.
+  expect(count).toBeGreaterThan(500);
+  // The account without an archive is left out, and the dialog says so.
+  await expect(dialog).toContainText(/Not included: .* no archive/);
+  await dialog.getByRole('button', { name: 'Mark all done' }).click();
+
+  const toast = page.getByTestId('toast').filter({ hasText: 'Marked done' });
+  await expect(toast).toContainText(`${count} conversations`);
+  await expect(rowByText(page, /Interview loop/)).toHaveCount(0);
+  await expect(rowByText(page, /周五的会议安排/)).toHaveCount(1);
+
+  await toast.getByRole('button', { name: /Undo/ }).click();
+  await expect(rowByText(page, /Interview loop/)).toHaveCount(1);
+  await page.getByRole('button', { name: 'Done', exact: true }).first().click();
+  await expect(rowByText(page, /Interview loop/)).toHaveCount(0);
+});
+
+test('Mark all done asks first, and Cancel changes nothing', async ({ page }) => {
+  await openApp(page);
+  await page.getByRole('button', { name: 'Mark all done' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Nothing is deleted');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(rowByText(page, /Interview loop/)).toHaveCount(1);
+  await expect(page.getByTestId('toast')).toHaveCount(0);
+});
+
+test('Mark all done covers only what an active filter shows', async ({ page }) => {
+  await openApp(page);
+  await page.keyboard.press('Shift+U');
+  await expect(page.getByRole('button', { name: 'Remove filter Unread' })).toBeVisible();
+  await page.getByRole('button', { name: 'Mark all done' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Only what the current filter shows is included (unread)');
+  // Unread mail of the account without an archive stays; the dialog counts it.
+  const skipped = Number(/Not included: (\d+)/.exec(await dialog.innerText())?.[1] ?? 0);
+  await dialog.getByRole('button', { name: 'Mark all done' }).click();
+  await expect(page.getByTestId('toast').filter({ hasText: 'Marked done' })).toBeVisible();
+  await expect(list(page).locator('.row.is-unread')).toHaveCount(skipped);
+  // Read mail was not touched: it is still in the inbox once the filter is off.
+  await page.keyboard.press('Shift+U');
+  await expect(list(page).locator('.row:not(.is-unread)').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: `Inbox ${skipped} unread` })).toBeVisible();
+});
+
+test('Mark all done is offered in the inbox and from the palette, not in Done', async ({
+  page,
+}) => {
+  await openApp(page);
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.keyboard.type('mark all');
+  await expect(page.getByRole('option', { name: /Mark all done/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Done', exact: true }).first().click();
+  await expect(page.getByRole('heading', { name: /^Done/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Mark all done' })).toHaveCount(0);
+});

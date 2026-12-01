@@ -3,11 +3,12 @@ import type {
   ConversationDetail,
   ConversationId,
   ConversationSummary,
+  Mailbox,
   ShellCommand,
   ViewId,
 } from '@offtray/contracts';
 import type { QueryClient } from '@tanstack/react-query';
-import { call } from '../../api/client';
+import { call, errorMessage } from '../../api/client';
 import { forEachListCache, qk } from '../../api/queries';
 import {
   clearSelection,
@@ -27,6 +28,15 @@ import {
   uiStore,
 } from '../../state/app';
 import { dismissToast, latestUndo, showToast } from '../../state/toasts';
+import { confirmAction } from '../overlays/Confirm';
+import {
+  activeFilterText,
+  canDoneAll,
+  collectList,
+  conversationCount,
+  doneAllBusyStore,
+  listSpecFor,
+} from '../triage/doneAll';
 import { runTriage, type TriageRequest } from '../triage/triage';
 
 export type CommandId =
@@ -39,6 +49,7 @@ export type CommandId =
   | 'reply_all'
   | 'forward'
   | 'done'
+  | 'done_all'
   | 'restore'
   | 'trash'
   | 'spam'
@@ -176,6 +187,83 @@ export async function triage(ctx: CommandContext, req: TriageRequest): Promise<v
   await runTriage(ctx.qc, req);
 }
 
+const cachedMailboxes = (ctx: CommandContext): Mailbox[] =>
+  ctx.qc.getQueryData<Mailbox[]>(qk.mailboxes) ?? [];
+
+/** Whether "Mark all done" applies to the list on screen. */
+export function doneAllAvailable(ctx: CommandContext): boolean {
+  return canDoneAll(navStore.get().location, cachedMailboxes(ctx));
+}
+
+/**
+ * Marks every conversation of the current list done: the whole list on the
+ * server, not only the rows loaded so far. It counts first, so the
+ * confirmation names exactly what will change, and mail that arrives in the
+ * meantime is left alone.
+ */
+export async function doneAll(ctx: CommandContext): Promise<void> {
+  if (doneAllBusyStore.get()) return;
+  const { location, filters } = navStore.get();
+  const spec = listSpecFor(location, filters);
+  if (!spec || !doneAllAvailable(ctx)) return;
+  doneAllBusyStore.set(true);
+  try {
+    let all: ConversationSummary[];
+    try {
+      all = await collectList(spec);
+    } catch (e) {
+      showToast({
+        tone: 'danger',
+        message: `Couldn’t read this list. ${errorMessage(e)} Nothing was changed.`,
+      });
+      return;
+    }
+    // An account without an archive refuses Done: leave its mail out and say so.
+    const accounts = new Map(ctx.accounts().map((a) => [a.id, a]));
+    const ids: ConversationId[] = [];
+    const skippedIn = new Set<string>();
+    for (const c of all) {
+      const account = accounts.get(c.accountId);
+      if (!account || account.capabilities.archive) ids.push(c.id);
+      else skippedIn.add(account.displayName);
+    }
+    const skipped = all.length - ids.length;
+    const skippedNames = [...skippedIn].join(', ');
+    if (ids.length === 0) {
+      showToast({
+        tone: 'neutral',
+        message:
+          skipped > 0
+            ? `${skippedNames} ${CAPABILITY_TEXT.archive}.`
+            : 'Nothing here to mark done.',
+      });
+      return;
+    }
+    const filterText = activeFilterText(filters);
+    const body = [
+      'They leave the inbox and stay in Done. Nothing is deleted, and you can undo this right after.',
+      filterText ? `Only what the current filter shows is included (${filterText}).` : '',
+      skipped > 0
+        ? `Not included: ${conversationCount(skipped)} in ${skippedNames}, where there is no archive.`
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const ok = await confirmAction({
+      title:
+        ids.length === 1
+          ? 'Mark 1 conversation done?'
+          : `Mark all ${conversationCount(ids.length)} done?`,
+      body,
+      confirmLabel: 'Mark all done',
+    });
+    if (!ok) return;
+    await triage(ctx, { type: 'done', ids });
+  } finally {
+    doneAllBusyStore.set(false);
+  }
+}
+
 function lastMessage(ctx: CommandContext) {
   const { openId } = navStore.get();
   if (!openId) return null;
@@ -259,6 +347,16 @@ export function buildCommands(ctx: CommandContext): Command[] {
       aliases: 'archive done',
       available: has,
       run: t('done', 'archive'),
+    },
+    {
+      id: 'done_all',
+      label: 'Mark all done',
+      section: 'Conversation',
+      keys: [],
+      aliases: 'archive everything clear inbox zero sweep',
+      available: () =>
+        doneAllAvailable(ctx) && listOrderStore.get().length > 0 && !doneAllBusyStore.get(),
+      run: () => void doneAll(ctx),
     },
     {
       id: 'restore',

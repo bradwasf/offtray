@@ -1,9 +1,10 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import type { Account, Mailbox, SearchPage, ViewId } from '@offtray/contracts';
-import { Button, IconButton } from '@offtray/ui';
+import { Button, IconButton, Spinner } from '@offtray/ui';
 import {
   AlarmClock,
   Check,
+  CheckCheck,
   CircleCheck,
   Ellipsis,
   FolderInput,
@@ -15,7 +16,8 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useState } from 'react';
-import { usePrefs } from '../../api/queries';
+import { useMailboxes, usePrefs } from '../../api/queries';
+import { useStore } from '../../lib/store';
 import { cx } from '../../lib/cx';
 import { formatListTime } from '../../lib/time';
 import {
@@ -33,10 +35,11 @@ import {
   useNav,
   useSelection,
 } from '../../state/app';
-import { canAll, triage } from '../commands/commands';
+import { canAll, doneAll, triage } from '../commands/commands';
 import { useCommands } from '../commands/CommandsProvider';
 import type { LayoutMode } from '../layout/MailApp';
 import { confirmAction } from '../overlays/Confirm';
+import { canDoneAll, useDoneAllBusy } from '../triage/doneAll';
 import { DropdownMenuItems, conversationMenu } from '../triage/menuModel';
 import { SearchBox } from './SearchBox';
 
@@ -92,8 +95,13 @@ export function ListHeader({
   const [searching, setSearching] = useState(location.kind === 'search');
   const onSearchActive = useCallback((a: boolean) => setSearching(a), []);
   const prefs = usePrefs();
+  const { ctx } = useCommands();
+  const { data: mailboxes = [] } = useMailboxes();
+  const listEmpty = useStore(listOrderStore, (ids) => ids.length === 0);
+  const doneAllBusy = useDoneAllBusy();
   const activeFilters = (Object.keys(filters) as (keyof Filters)[]).filter((k) => filters[k]);
   const showSidebarButton = mode !== 'wide' || collapsed;
+  const showDoneAll = canDoneAll(location, mailboxes);
 
   return (
     <header className="list-header">
@@ -117,6 +125,16 @@ export function ListHeader({
         ) : null}
         <div className={cx('list-header__tools', searching && 'is-searching')}>
           <SearchBox onActiveChange={onSearchActive} />
+          {showDoneAll && !searching ? (
+            <IconButton
+              label={doneAllBusy ? 'Marking all done…' : 'Mark all done'}
+              disabled={listEmpty || doneAllBusy}
+              aria-busy={doneAllBusy || undefined}
+              onClick={() => void doneAll(ctx)}
+            >
+              {doneAllBusy ? <Spinner size={16} /> : <CheckCheck />}
+            </IconButton>
+          ) : null}
           {location.kind !== 'search' ? (
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>

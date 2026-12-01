@@ -7,14 +7,15 @@ import type {
   Mailbox,
   MailboxId,
   MailboxRole,
+  OperationId,
   Priority,
   ViewId,
 } from '@offtray/contracts';
 import type { QueryClient } from '@tanstack/react-query';
-import { call, errorMessage } from '../../api/client';
+import { call, errorMessage, isApiError } from '../../api/client';
 import { forEachListCache, type ListData, type ListSpec, qk } from '../../api/queries';
 import { newOperationId } from '../../lib/ids';
-import { showToast } from '../../state/toasts';
+import { showToast, type ToastAction } from '../../state/toasts';
 
 export interface TriageRequest {
   type: ActionType;
@@ -168,11 +169,18 @@ export function restore(qc: QueryClient, snapshot: Snapshot): void {
   for (const [key, data] of snapshot) qc.setQueryData(key, data);
 }
 
+/** Past this many targets, every cached conversation is refreshed in one sweep instead of one by one. */
+const INVALIDATE_EACH_LIMIT = 50;
+
 function invalidateAfter(qc: QueryClient, ids: ConversationId[]): void {
   void qc.invalidateQueries({ queryKey: qk.lists });
   void qc.invalidateQueries({ queryKey: qk.searches });
   void qc.invalidateQueries({ queryKey: qk.counts });
   void qc.invalidateQueries({ queryKey: qk.mailboxes });
+  if (ids.length > INVALIDATE_EACH_LIMIT) {
+    void qc.invalidateQueries({ queryKey: qk.conversations });
+    return;
+  }
   for (const id of ids) void qc.invalidateQueries({ queryKey: qk.conversation(id) });
 }
 
@@ -206,80 +214,138 @@ export function toastText(r: TriageRequest): string {
   return r.ids.length > 1 ? `${base} · ${r.ids.length} conversations` : base;
 }
 
+/** `ActionRequest.conversationIds` holds at most this many: larger actions go in batches. */
+export const ACTION_BATCH = 500;
+
+/** How often one request is retried while the server asks this session to slow down. */
+const RATE_LIMIT_ATTEMPTS = 8;
+const MAX_RATE_LIMIT_WAIT_SECONDS = 30;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Sends one request, waiting and retrying while the server rate-limits this
+ * session. Safe to repeat: the operation id makes the request idempotent.
+ */
+async function patiently<T>(send: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await send();
+    } catch (e) {
+      if (!isApiError(e, 'rate_limited') || attempt >= RATE_LIMIT_ATTEMPTS) throw e;
+      const seconds = Math.min(MAX_RATE_LIMIT_WAIT_SECONDS, Math.max(1, e.retryAfterSeconds ?? 1));
+      await sleep(seconds * 1000);
+    }
+  }
+}
+
+/** What became of a triage action across all of its batches. */
+export interface TriageOutcome {
+  total: number;
+  /** Conversations left as they were. */
+  failed: number;
+  /** The operations the server accepted, in the order they were sent. */
+  operations: OperationId[];
+}
+
 /**
  * Runs one triage action: optimistic update, `performAction` with a fresh
- * operationId, rollback on failure, and an Undo toast backed by `undoAction`.
+ * operationId per batch of `ACTION_BATCH`, rollback on failure, and one Undo
+ * toast backed by `undoAction` for every batch that went through.
  */
-export async function runTriage(qc: QueryClient, r: TriageRequest): Promise<ActionResult | null> {
+export async function runTriage(qc: QueryClient, r: TriageRequest): Promise<TriageOutcome | null> {
   if (r.ids.length === 0) return null;
   await qc.cancelQueries({ queryKey: qk.lists });
   await qc.cancelQueries({ queryKey: qk.searches });
   const snapshot = applyOptimistic(qc, r);
-  const operationId = newOperationId();
-  let result: ActionResult;
-  try {
-    result = await call('performAction', {
-      body: {
-        operationId,
-        type: r.type,
-        conversationIds: r.ids,
-        mailboxId: r.mailboxId,
-        snoozeUntil: r.snoozeUntil,
-        priority: r.priority,
-      },
-    });
-  } catch (e) {
+
+  const operations: OperationId[] = [];
+  const undoable: OperationId[] = [];
+  let failed = 0;
+  let thrown: unknown;
+  let failureMessage: string | undefined;
+  for (let at = 0; at < r.ids.length; at += ACTION_BATCH) {
+    const batch = r.ids.slice(at, at + ACTION_BATCH);
+    const operationId = newOperationId();
+    let result: ActionResult;
+    try {
+      result = await patiently(() =>
+        call('performAction', {
+          body: {
+            operationId,
+            type: r.type,
+            conversationIds: batch,
+            mailboxId: r.mailboxId,
+            snoozeUntil: r.snoozeUntil,
+            priority: r.priority,
+          },
+        }),
+      );
+    } catch (e) {
+      // Nothing after a failed batch is sent: the rest stays as it was.
+      thrown = e;
+      failed += r.ids.length - at;
+      break;
+    }
+    if (result.status === 'failed') {
+      failureMessage ??= result.failures[0]?.message;
+      failed += r.ids.length - at;
+      break;
+    }
+    operations.push(operationId);
+    if (result.undoable) undoable.push(operationId);
+    if (result.status === 'partially_failed') {
+      failureMessage ??= result.failures[0]?.message;
+      failed += result.failures.length;
+    }
+  }
+  const outcome: TriageOutcome = { total: r.ids.length, failed, operations };
+
+  const undo: ToastAction | undefined =
+    undoable.length > 0
+      ? {
+          label: 'Undo',
+          shortcut: 'Z',
+          run: async () => {
+            restore(qc, snapshot);
+            try {
+              // Newest first, so each batch is undone against the state it left.
+              for (const operationId of [...undoable].reverse())
+                await patiently(() => call('undoAction', { params: { operationId } }));
+            } catch (e) {
+              showToast({ tone: 'danger', message: `Couldn’t undo. ${errorMessage(e)}` });
+            } finally {
+              invalidateAfter(qc, r.ids);
+            }
+          },
+        }
+      : undefined;
+
+  if (operations.length === 0) {
     restore(qc, snapshot);
     invalidateAfter(qc, r.ids);
     showToast({
       tone: 'danger',
-      message: `Couldn’t complete that. ${errorMessage(e)} Nothing was changed.`,
+      message:
+        thrown !== undefined
+          ? `Couldn’t complete that. ${errorMessage(thrown)} Nothing was changed.`
+          : failureMessage
+            ? `Couldn’t complete that: ${failureMessage}`
+            : 'Couldn’t complete that. Nothing was changed.',
     });
-    return null;
-  }
-
-  if (result.status === 'failed') {
-    restore(qc, snapshot);
-    invalidateAfter(qc, r.ids);
-    showToast({
-      tone: 'danger',
-      message: result.failures[0]?.message
-        ? `Couldn’t complete that: ${result.failures[0].message}`
-        : 'Couldn’t complete that. Nothing was changed.',
-    });
-    return result;
-  }
-
-  if (result.status === 'partially_failed') {
-    invalidateAfter(qc, r.ids);
-    showToast({
-      tone: 'danger',
-      message: `${result.failures.length} of ${r.ids.length} couldn’t be updated; they were left as they were.`,
-    });
-    return result;
+    return outcome;
   }
 
   invalidateAfter(qc, r.ids);
-  if (TOASTED.has(r.type)) {
+  if (failed > 0) {
     showToast({
-      message: toastText(r),
-      action: result.undoable
-        ? {
-            label: 'Undo',
-            shortcut: 'Z',
-            run: async () => {
-              restore(qc, snapshot);
-              try {
-                await call('undoAction', { params: { operationId } });
-              } catch (e) {
-                showToast({ tone: 'danger', message: `Couldn’t undo. ${errorMessage(e)}` });
-              } finally {
-                invalidateAfter(qc, r.ids);
-              }
-            },
-          }
-        : undefined,
+      tone: 'danger',
+      message: `${failed} of ${r.ids.length} couldn’t be updated; they were left as they were.`,
+      // Only a batched action offers Undo here: it may have changed thousands before it stopped.
+      action: operations.length > 1 || r.ids.length > ACTION_BATCH ? undo : undefined,
     });
+    return outcome;
   }
-  return result;
+  if (TOASTED.has(r.type)) showToast({ message: toastText(r), action: undo });
+  return outcome;
 }
