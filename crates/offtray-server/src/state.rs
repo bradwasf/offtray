@@ -239,71 +239,105 @@ pub struct StateParts {
 }
 
 /// Requests to public routes that may be in flight at once (security review
-/// F-03): anonymous clients can never occupy every handler.
+/// F-03). A slot is taken only once the request body has arrived and is
+/// held while the handler runs (milliseconds for every public route).
 pub const MAX_ANONYMOUS_IN_FLIGHT: usize = 32;
-/// Of those, at most this many from one client key (the peer address, or
-/// the forwarded client behind a configured trusted proxy), so one client
-/// can hold at most an eighth of the budget (security review F-11).
+/// Of those, at most this many from one client network (an IPv4 address,
+/// an IPv6 /64; the forwarded client behind a configured trusted proxy).
 pub const MAX_ANONYMOUS_PER_CLIENT: usize = 4;
+/// Of those, this many are reserved for networks holding no slot at all, so
+/// no set of clients can occupy every slot (security review F-12).
+pub const ANONYMOUS_RESERVED: usize = 8;
 
-/// The anonymous in-flight budget: per client key under a global ceiling.
+#[derive(Debug, Default)]
+struct BudgetState {
+    held: HashMap<String, usize>,
+    shared: usize,
+    reserved: usize,
+}
+
+/// The anonymous in-flight budget (security review F-11, F-12):
+///
+/// - `MAX_ANONYMOUS_IN_FLIGHT - ANONYMOUS_RESERVED` shared slots, at most
+///   `MAX_ANONYMOUS_PER_CLIENT` per client network;
+/// - `ANONYMOUS_RESERVED` slots usable only by a network holding none.
+///
+/// Guarantee: a request from a network holding no slot is refused only when
+/// every shared slot is held (that takes at least 6 networks at 4 each) and
+/// every reserved slot is held by a different further network: fewer than
+/// 14 simultaneously active networks can never make a fresh network's
+/// request wait. Whatever key a request claims, the total never exceeds the
+/// global ceiling.
 #[derive(Debug)]
 pub struct AnonymousBudget {
-    global: Arc<tokio::sync::Semaphore>,
-    per_client: Mutex<HashMap<String, usize>>,
+    state: Mutex<BudgetState>,
+    shared_cap: usize,
+    reserved_cap: usize,
     per_client_cap: usize,
 }
 
-/// One admitted anonymous request; frees its slots when dropped.
+/// One admitted anonymous request; frees its slot when dropped.
 #[derive(Debug)]
 pub struct AnonymousSlot {
     budget: Arc<AnonymousBudget>,
     client: String,
-    _global: tokio::sync::OwnedSemaphorePermit,
+    reserved: bool,
 }
 
 impl AnonymousBudget {
-    pub fn new(global: usize, per_client: usize) -> Arc<Self> {
+    pub fn new(global: usize, per_client: usize, reserved: usize) -> Arc<Self> {
+        let reserved = reserved.min(global);
         Arc::new(Self {
-            global: Arc::new(tokio::sync::Semaphore::new(global)),
-            per_client: Mutex::new(HashMap::new()),
+            state: Mutex::new(BudgetState::default()),
+            shared_cap: global - reserved,
+            reserved_cap: reserved,
             per_client_cap: per_client.max(1),
         })
     }
 
-    /// A slot for `client`, or `None` when that client or everyone is at
-    /// the limit. A client key can only ever split the budget: whatever key
-    /// a request claims, the global ceiling applies.
-    pub fn try_admit(self: &Arc<Self>, client: &str) -> Option<AnonymousSlot> {
-        let mut map = self
-            .per_client
+    fn lock(&self) -> std::sync::MutexGuard<'_, BudgetState> {
+        self.state
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let held = map.get(client).copied().unwrap_or(0);
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A slot for `client`, or `None`.
+    pub fn try_admit(self: &Arc<Self>, client: &str) -> Option<AnonymousSlot> {
+        let mut st = self.lock();
+        let held = st.held.get(client).copied().unwrap_or(0);
         if held >= self.per_client_cap {
             return None;
         }
-        let global = Arc::clone(&self.global).try_acquire_owned().ok()?;
-        map.insert(client.to_owned(), held + 1);
+        let reserved = if st.shared < self.shared_cap {
+            st.shared += 1;
+            false
+        } else if held == 0 && st.reserved < self.reserved_cap {
+            st.reserved += 1;
+            true
+        } else {
+            return None;
+        };
+        st.held.insert(client.to_owned(), held + 1);
         Some(AnonymousSlot {
             budget: Arc::clone(self),
             client: client.to_owned(),
-            _global: global,
+            reserved,
         })
     }
 }
 
 impl Drop for AnonymousSlot {
     fn drop(&mut self) {
-        let mut map = self
-            .budget
-            .per_client
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(n) = map.get_mut(&self.client) {
+        let mut st = self.budget.lock();
+        if self.reserved {
+            st.reserved = st.reserved.saturating_sub(1);
+        } else {
+            st.shared = st.shared.saturating_sub(1);
+        }
+        if let Some(n) = st.held.get_mut(&self.client) {
             *n = n.saturating_sub(1);
             if *n == 0 {
-                map.remove(&self.client);
+                st.held.remove(&self.client);
             }
         }
     }
@@ -392,7 +426,11 @@ impl AppState {
             shutdown: parts.shutdown,
             web_root: parts.web_root,
             trusted_proxies: parts.trusted_proxies,
-            anonymous: AnonymousBudget::new(MAX_ANONYMOUS_IN_FLIGHT, MAX_ANONYMOUS_PER_CLIENT),
+            anonymous: AnonymousBudget::new(
+                MAX_ANONYMOUS_IN_FLIGHT,
+                MAX_ANONYMOUS_PER_CLIENT,
+                ANONYMOUS_RESERVED,
+            ),
             data_dir: parts.data_dir,
         }))
     }
@@ -465,7 +503,7 @@ mod tests {
 
     #[test]
     fn one_client_holds_at_most_its_share_and_keys_never_raise_the_ceiling() {
-        let b = AnonymousBudget::new(8, 2);
+        let b = AnonymousBudget::new(8, 2, 2);
         let a1 = b.try_admit("a").unwrap();
         let _a2 = b.try_admit("a").unwrap();
         assert!(b.try_admit("a").is_none(), "per-client cap");
@@ -477,5 +515,35 @@ mod tests {
         assert!(b.try_admit("fresh").is_none(), "global ceiling");
         drop(a1);
         assert!(b.try_admit("a").is_some(), "freed when the request ends");
+    }
+
+    /// F-12 reproduction: eight networks at their share no longer fill the
+    /// budget; a fresh network always finds a slot while fewer than 14
+    /// networks are active, and networks already holding slots cannot take
+    /// the reserve.
+    #[test]
+    fn a_fresh_network_is_admitted_while_fewer_than_14_networks_flood() {
+        let b = AnonymousBudget::new(
+            MAX_ANONYMOUS_IN_FLIGHT,
+            MAX_ANONYMOUS_PER_CLIENT,
+            ANONYMOUS_RESERVED,
+        );
+        let mut held = Vec::new();
+        for n in 0..13 {
+            for _ in 0..10 {
+                if let Some(s) = b.try_admit(&format!("attacker-{n}")) {
+                    held.push(s);
+                }
+            }
+        }
+        // 6 networks fill the shared 24, 7 more take one reserved slot each.
+        assert_eq!(held.len(), 31);
+        assert!(
+            b.try_admit("attacker-0").is_none(),
+            "a holder cannot take the reserve"
+        );
+        let owner = b.try_admit("owner");
+        assert!(owner.is_some(), "the owner's network is admitted");
+        assert!(b.try_admit("one-more").is_none(), "the ceiling holds");
     }
 }

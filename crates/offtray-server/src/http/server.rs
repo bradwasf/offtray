@@ -20,7 +20,7 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -61,21 +61,52 @@ impl Default for ServeOptions {
     }
 }
 
-/// Set on a connection once one of its requests carried a valid session
-/// (request extension; `dispatch` sets it).
-#[derive(Debug, Clone)]
-pub struct ConnAuth(pub Arc<AtomicBool>);
+/// What the server knows about one connection (request extension).
+/// `dispatch` marks it signed in once one of its requests carried a valid
+/// session, and counts the anonymous requests it has in flight.
+#[derive(Debug, Clone, Default)]
+pub struct ConnAuth {
+    authed: Arc<AtomicBool>,
+    active: Arc<AtomicUsize>,
+}
 
 impl ConnAuth {
     pub fn mark(&self) {
-        self.0.store(true, Ordering::Relaxed);
+        self.authed.store(true, Ordering::Relaxed);
+    }
+
+    /// Marks an anonymous request in flight on this connection until the
+    /// guard is dropped (bounded by the body deadline and the handler
+    /// timeout): such a connection is evicted only after idle ones.
+    pub fn anonymous_request(&self) -> ActiveRequest {
+        self.active.fetch_add(1, Ordering::Relaxed);
+        ActiveRequest(Arc::clone(&self.active))
+    }
+
+    fn signed_in(&self) -> bool {
+        self.authed.load(Ordering::Relaxed)
+    }
+
+    fn busy(&self) -> bool {
+        self.active.load(Ordering::Relaxed) > 0
+    }
+}
+
+/// See [`ConnAuth::anonymous_request`].
+#[derive(Debug)]
+pub struct ActiveRequest(Arc<AtomicUsize>);
+
+impl Drop for ActiveRequest {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
 #[derive(Debug)]
 struct Entry {
-    ip: IpAddr,
-    authed: Arc<AtomicBool>,
+    /// The client network (`super::client_network`).
+    net: IpAddr,
+    conn: ConnAuth,
     close: CancellationToken,
 }
 
@@ -94,45 +125,59 @@ impl Registry {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Admits a connection from `ip` (security review F-11):
+    /// Admits a connection from `ip`, counted by client network (an IPv4
+    /// address, an IPv6 /64; security review F-11, F-12):
     ///
-    /// - at its own per-address cap, an address can only displace its OWN
-    ///   oldest connection that never carried an authenticated request,
-    ///   never another address's; otherwise the newcomer is refused;
-    /// - at the global cap, the address holding the most connections pays:
-    ///   if that is the newcomer's, the newcomer is refused; otherwise that
-    ///   address's oldest unauthenticated connection is closed (none: the
-    ///   newcomer is refused).
+    /// - at its own per-network cap, a network can only displace its OWN
+    ///   oldest connection that never carried a signed-in request, never
+    ///   another network's; otherwise the newcomer is refused;
+    /// - at the global cap, a newcomer whose network already holds strictly
+    ///   more connections than any other is refused; otherwise a connection that
+    ///   never carried a signed-in request is closed: of the busiest
+    ///   network(s) first, idle ones before ones with an anonymous request
+    ///   in flight, oldest first. So a newcomer is always admitted while such
+    ///   a connection exists, whatever the number of attacking networks.
     ///
-    /// `None`: refused.
+    /// Signed-in connections are never closed to make room. `None`: refused.
     fn admit(
         &self,
         ip: IpAddr,
         options: &ServeOptions,
-    ) -> Option<(u64, Arc<AtomicBool>, CancellationToken)> {
+    ) -> Option<(u64, ConnAuth, CancellationToken)> {
+        let net = super::client_network(ip);
         let mut open = self.lock();
-        let oldest_unauthenticated = |open: &HashMap<u64, Entry>, of: IpAddr| {
+        let mut per_net: HashMap<IpAddr, usize> = HashMap::new();
+        for e in open.values() {
+            *per_net.entry(e.net).or_default() += 1;
+        }
+        let mine = per_net.get(&net).copied().unwrap_or(0);
+        // Candidates in eviction order: busiest network, idle before busy,
+        // oldest first.
+        let pick = |only: Option<IpAddr>| {
             open.iter()
-                .filter(|(_, e)| e.ip == of && !e.authed.load(Ordering::Relaxed))
+                .filter(|(_, e)| !e.conn.signed_in() && only.is_none_or(|n| e.net == n))
+                .min_by_key(|(id, e)| {
+                    (
+                        std::cmp::Reverse(per_net.get(&e.net).copied().unwrap_or(0)),
+                        e.conn.busy(),
+                        **id,
+                    )
+                })
                 .map(|(id, _)| *id)
-                .min()
         };
-        let from_ip = open.values().filter(|e| e.ip == ip).count();
-        let victim = if from_ip >= options.max_connections_per_client {
-            Some(oldest_unauthenticated(&open, ip)?)
+        let victim = if mine >= options.max_connections_per_client {
+            Some(pick(Some(net))?)
         } else if open.len() >= options.max_connections {
-            let mut per_ip: HashMap<IpAddr, usize> = HashMap::new();
-            for e in open.values() {
-                *per_ip.entry(e.ip).or_default() += 1;
-            }
-            let (top, top_count) = per_ip
+            let others_max = per_net
                 .iter()
-                .max_by_key(|(addr, n)| (**n, **addr != ip))
-                .map(|(a, n)| (*a, *n))?;
-            if top == ip || from_ip + 1 >= top_count {
+                .filter(|(n, _)| **n != net)
+                .map(|(_, c)| *c)
+                .max()
+                .unwrap_or(0);
+            if mine > others_max {
                 return None;
             }
-            Some(oldest_unauthenticated(&open, top)?)
+            Some(pick(None)?)
         } else {
             None
         };
@@ -140,20 +185,20 @@ impl Registry {
             && let Some(e) = open.remove(&v)
         {
             e.close.cancel();
-            tracing::warn!(target: "offtray_server::http", "connection limit reached; closed an unauthenticated connection of the same or the busiest address");
+            tracing::warn!(target: "offtray_server::http", "connection limit reached; closed a connection that never signed in");
         }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let authed = Arc::new(AtomicBool::new(false));
+        let conn = ConnAuth::default();
         let close = CancellationToken::new();
         open.insert(
             id,
             Entry {
-                ip,
-                authed: Arc::clone(&authed),
+                net,
+                conn: conn.clone(),
                 close: close.clone(),
             },
         );
-        Some((id, authed, close))
+        Some((id, conn, close))
     }
 
     fn release(&self, id: u64) {
@@ -189,7 +234,7 @@ pub async fn serve(
                 continue;
             }
         };
-        let Some((id, authed, close)) = registry.admit(addr.ip().to_canonical(), &options) else {
+        let Some((id, conn, close)) = registry.admit(addr.ip(), &options) else {
             tracing::warn!(target: "offtray_server::http", "connection limit reached; refusing a new connection");
             drop(stream);
             continue;
@@ -202,7 +247,7 @@ pub async fn serve(
         tokio::spawn(async move {
             let conn = ConnCtx {
                 addr,
-                auth: ConnAuth(authed),
+                auth: conn,
                 close,
             };
             match tls {
@@ -296,7 +341,7 @@ pub async fn bind(addr: SocketAddr) -> std::io::Result<TcpListener> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
+    #![allow(clippy::unwrap_used, clippy::panic)]
     use super::*;
 
     fn opts(total: usize, per: usize) -> ServeOptions {
@@ -311,9 +356,7 @@ mod tests {
         s.parse().unwrap()
     }
 
-    /// Security review F-11: a flooding address only ever displaces its own
-    /// connections, never another address's (not a signed-in one, and not
-    /// one still waiting for its first request either).
+    /// F-11: a flooding network only ever displaces its own connections.
     #[test]
     fn a_flooding_address_never_closes_another_address_connections() {
         let r = Registry::default();
@@ -330,27 +373,86 @@ mod tests {
             "the other address was not touched"
         );
         assert!(flood.iter().filter(|c| !c.is_cancelled()).count() <= 4);
-        // Another newcomer is still admitted.
         assert!(r.admit(ip("192.0.2.11"), &o).is_some());
     }
 
+    /// F-12: addresses within one IPv6 /64 are one client for the caps.
     #[test]
-    fn at_the_global_cap_the_busiest_address_pays() {
+    fn one_ipv6_slash_64_is_one_client() {
+        let r = Registry::default();
+        let o = opts(256, 4);
+        let (_, _, other) = r.admit(ip("2001:db8:9::1"), &o).unwrap();
+        let mut flood = Vec::new();
+        for i in 0..1_000u32 {
+            let addr = format!("2001:db8:1:2::{:x}:{:x}", i >> 16, i & 0xffff);
+            if let Some((_, _, c)) = r.admit(ip(&addr), &o) {
+                flood.push(c);
+            }
+        }
+        assert!(
+            flood.iter().filter(|c| !c.is_cancelled()).count() <= 4,
+            "one /64, one share"
+        );
+        assert!(!other.is_cancelled());
+        assert!(r.admit(ip("2001:db8:9::2"), &o).is_some());
+    }
+
+    /// F-12 reproduction: 256+ networks holding one connection each must
+    /// not lock the owner out; the owner is admitted and stays while it
+    /// signs in (a request in flight), even as the churn continues.
+    #[test]
+    fn many_networks_at_the_global_cap_never_lock_the_owner_out() {
+        for attackers in [128u32, 256, 300, 1_000] {
+            let r = Registry::default();
+            let o = opts(256, 64);
+            for i in 0..attackers {
+                let _ = r.admit(ip(&format!("10.{}.{}.1", i / 250, i % 250)), &o);
+            }
+            let (_, owner, owner_close) = r
+                .admit(ip("192.0.2.10"), &o)
+                .unwrap_or_else(|| panic!("owner refused with {attackers} attackers"));
+            // Signing in: a request in flight on that connection.
+            let _active = owner.anonymous_request();
+            for i in 0..attackers {
+                let _ = r.admit(ip(&format!("10.{}.{}.2", 100 + i / 250, i % 250)), &o);
+            }
+            assert!(
+                !owner_close.is_cancelled(),
+                "{attackers} attackers evicted the owner mid sign-in"
+            );
+        }
+    }
+
+    #[test]
+    fn idle_unauthenticated_connections_go_before_busy_ones() {
+        let r = Registry::default();
+        let o = opts(3, 3);
+        let (_, busy, busy_close) = r.admit(ip("192.0.2.1"), &o).unwrap();
+        let _active = busy.anonymous_request();
+        let (_, _, idle_close) = r.admit(ip("192.0.2.2"), &o).unwrap();
+        let _ = r.admit(ip("192.0.2.3"), &o).unwrap();
+        assert!(r.admit(ip("192.0.2.4"), &o).is_some());
+        assert!(!busy_close.is_cancelled(), "the busy (older) one stays");
+        assert!(idle_close.is_cancelled());
+    }
+
+    #[test]
+    fn at_the_global_cap_the_busiest_network_pays() {
         let r = Registry::default();
         let o = opts(6, 6);
         let mut busy = Vec::new();
         for _ in 0..5 {
             busy.push(r.admit(ip("192.0.2.66"), &o).unwrap().2);
         }
-        let (_, authed, quiet) = r.admit(ip("192.0.2.10"), &o).unwrap();
-        authed.store(true, Ordering::Relaxed);
-        // Full. The busiest address's newcomer is refused...
+        let (_, quiet, quiet_close) = r.admit(ip("192.0.2.10"), &o).unwrap();
+        quiet.mark();
+        // Full. The busiest network's newcomer is refused...
         assert!(r.admit(ip("192.0.2.66"), &o).is_none());
-        // ...a different address displaces the busiest one's oldest
-        // unauthenticated connection, never the signed-in one.
+        // ...another network displaces its oldest idle unauthenticated
+        // connection, never the signed-in one.
         assert!(r.admit(ip("192.0.2.12"), &o).is_some());
         assert!(busy[0].is_cancelled());
-        assert!(!quiet.is_cancelled());
+        assert!(!quiet_close.is_cancelled());
     }
 
     #[test]
@@ -358,8 +460,8 @@ mod tests {
         let r = Registry::default();
         let o = opts(4, 2);
         for _ in 0..2 {
-            let (_, authed, _) = r.admit(ip("192.0.2.1"), &o).unwrap();
-            authed.store(true, Ordering::Relaxed);
+            let (_, c, _) = r.admit(ip("192.0.2.1"), &o).unwrap();
+            c.mark();
         }
         assert!(
             r.admit(ip("192.0.2.1"), &o).is_none(),

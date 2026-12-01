@@ -776,7 +776,9 @@ async fn one_client_flooding_slow_anonymous_requests_cannot_block_sign_in() {
         enroll.text()
     );
     assert_eq!(owner.get("/api/v1/auth/session").await.status, 200);
-    // The flooding client itself is held to its share.
+    // Slow bodies hold no budget slot at all (a slot is taken only once the
+    // body has arrived), so even the flooding client's complete requests
+    // are served.
     let mine = other
         .send(
             &other
@@ -784,18 +786,88 @@ async fn one_client_flooding_slow_anonymous_requests_cannot_block_sign_in() {
                 .header("X-Forwarded-For", "203.0.113.66"),
         )
         .await;
-    assert_eq!(mine.status, 429);
-    // A slow anonymous request gives its slot back at the public body
-    // deadline (5 s), even while its connection stays open.
-    tokio::time::sleep(Duration::from_millis(5_500)).await;
-    let later = other
-        .send(
-            &other
-                .req("GET", "/api/v1/meta")
-                .header("X-Forwarded-For", "203.0.113.66"),
-        )
-        .await;
-    assert_eq!(later.status, 200);
+    assert_eq!(mine.status, 200);
     drop(held);
+    server.stop().await;
+}
+
+/// Security review F-12, the reviewer's reproduction: eight client keys
+/// (forged through a trusted loopback proxy) each holding slow public
+/// requests while the owner probes `/meta`, with and without a forwarded
+/// header, and enrols.
+#[tokio::test]
+async fn eight_flooding_networks_cannot_block_sign_in() {
+    use tokio::io::AsyncWriteExt as _;
+    let server = TestServer::with(Options {
+        trusted_proxies: offtray_security::guards::TrustedProxies::new(["127.0.0.1"
+            .parse()
+            .unwrap()]),
+        ..Options::default()
+    })
+    .await;
+    let mut held = Vec::new();
+    for key in 0..8 {
+        for _ in 0..6 {
+            let mut s = tokio::net::TcpStream::connect(server.addr).await.unwrap();
+            let request_head = format!(
+                "GET /api/v1/meta HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Forwarded-For: 198.51.100.{key}\r\nContent-Length: 1000\r\n\r\nx",
+                server.port
+            );
+            s.write_all(request_head.as_bytes()).await.unwrap();
+            held.push(s);
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let owner = server.client();
+    for _ in 0..10 {
+        let r = owner.get("/api/v1/meta").await;
+        assert_eq!(r.status, 200, "no forwarded header: {}", r.text());
+        let r = owner
+            .send(
+                &owner
+                    .req("GET", "/api/v1/meta")
+                    .header("X-Forwarded-For", "203.0.113.7"),
+            )
+            .await;
+        assert_eq!(r.status, 200);
+    }
+    let code = server.setup_code().await;
+    let mut device = server.client();
+    assert_eq!(device.enroll(&code, "Owner").await.status, 200);
+    drop(held);
+    server.stop().await;
+}
+
+/// F-12: forwarded IPv6 clients within one /64 are one client for the
+/// limits (here: the per-client enrolment rate limit).
+#[tokio::test]
+async fn forwarded_ipv6_addresses_in_one_slash_64_share_their_limits() {
+    let server = TestServer::with(Options {
+        real_limits: true,
+        trusted_proxies: offtray_security::guards::TrustedProxies::new(["127.0.0.1"
+            .parse()
+            .unwrap()]),
+        ..Options::default()
+    })
+    .await;
+    let _ = server.setup_code().await;
+    let c = server.client();
+    let enroll = |xff: String| {
+        c.req("POST", "/api/v1/auth/enroll")
+            .header("X-Forwarded-For", &xff)
+            .json(&serde_json::json!({ "code": "AAAA-BBBB-CCCC-DDDD-EEEE", "deviceName": "x" }))
+    };
+    let mut statuses = Vec::new();
+    for i in 0..6 {
+        statuses.push(c.send(&enroll(format!("2001:db8:1:2::{i:x}"))).await.status);
+    }
+    assert_eq!(
+        statuses,
+        [401, 401, 401, 401, 401, 429],
+        "one /64, one bucket"
+    );
+    // Another /64 has its own; an IPv4-mapped address is its IPv4 address.
+    assert_eq!(c.send(&enroll("2001:db8:1:3::1".into())).await.status, 401);
+    assert_eq!(c.send(&enroll("192.0.2.44".into())).await.status, 401);
     server.stop().await;
 }

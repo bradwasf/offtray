@@ -605,7 +605,12 @@ async fn idle_is_idle_and_persistent_failure_is_no_hot_loop() {
         fired <= attempts + 2,
         "{fired} wakeups for {attempts} attempts"
     );
-    assert_eq!(h.phase(&id).await, SyncPhase::Error);
+    // The last retry may still be in flight (real time) when the virtual day
+    // ends; wait for it to land rather than racing it.
+    eventually("persistent failure settles in the error phase", || async {
+        h.phase(&id).await == SyncPhase::Error
+    })
+    .await;
     server.failures().clear();
     h.engine.request_sync(&id).await.unwrap();
     h.synced(&id, &server).await;

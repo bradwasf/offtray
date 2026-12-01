@@ -187,11 +187,28 @@ no route can skip a step:
    test/create, OAuth start, actions with a bulk cost, uploads, pairing
    codes). `429 rate_limited` with `retryAfterSeconds` and `Retry-After`.
    Requests to public routes also need a slot of the anonymous in-flight
-   budget: at most 4 per client key under a global ceiling of 32 (security
-   review F-11), so one client holds at most an eighth of it; a slow public
-   request gives its slot back at the 5 s public body deadline. The client
-   key is the peer address, or the forwarded client behind a configured
-   trusted proxy, exactly as for the rate limits.
+   budget (security review F-11, F-12). The slot is taken only once the
+   request body has arrived and is held while the handler runs (milliseconds
+   on every public route), so a slow body never holds one. 32 slots: 24
+   shared, at most 4 per client network, and 8 reserved for networks holding
+   no slot. **Guarantee:** a request from a network that holds no slot is
+   refused only when all 24 shared slots are held (at least 6 networks at 4
+   each) _and_ each of the 8 reserved slots is held by a different further
+   network, all with handlers running at that moment; fewer than 14
+   simultaneously active networks can never deny a fresh network, and a
+   network can hold at most 4 of the 32 slots (an eighth). Whatever key a
+   request claims, the total never exceeds 32.
+   **Client network** (every per-client limit: rate limits, this budget,
+   connection admission): an IPv4 address as it is, an IPv6 address by its
+   /64 (one host can claim any address in its /64), IPv4-mapped IPv6
+   addresses as IPv4; the peer's, or the forwarded client's behind a
+   configured trusted proxy (normalised the same way).
+   **Residual:** an attacker controlling a very large number of distinct
+   IPv4 addresses or /64s on the owner's private network (or, with
+   `trusted_proxies = ["127.0.0.1"]`, a local process forging keys) can still
+   degrade anonymous routes (sign-in, setup, pairing, recovery, OAuth
+   callback) while the global rate limits hold; signed-in sessions are
+   unaffected.
 5. **Session: two credentials** (security review F-02). The cookie
    (`offtray_session`, or `__Host-offtray_session` with `Secure` on a
    registered HTTPS origin; `HttpOnly`, `SameSite=Strict`, `Path=/`, never
@@ -219,15 +236,19 @@ no route can skip a step:
    paths, never values. Engine errors map to their code; unknown failures are
    `500 internal` with nothing leaked.
 
-Connections (security review F-03, F-11): at most 256 (64 in desktop host
-mode) and 64 per client address. An address at its own cap can only displace
-**its own** oldest connection that never carried an authenticated request,
-never another address's (otherwise the newcomer is refused); at the global
-cap the address holding the most connections pays (its newcomer is refused,
-or, for another address's newcomer, its oldest unauthenticated connection is
-closed). Signed-in connections are never closed to make room. Behind a
+Connections (security review F-03, F-11, F-12): at most 256 (64 in desktop
+host mode) and 64 per client network. A network at its own cap can only
+displace **its own** oldest connection that never carried a signed-in
+request, never another network's (otherwise the newcomer is refused). At the
+global cap, a newcomer whose network already holds strictly more connections
+than any other is refused; otherwise a connection that never carried a
+signed-in request is closed (the busiest networks' first, idle ones before
+ones with an anonymous request in flight, oldest first), so a newcomer is
+always admitted while such a connection exists, however many networks flood,
+and an owner in the middle of signing in is closed only after every idle
+connection. Signed-in connections are never closed to make room. Behind a
 reverse proxy (Tailscale Serve included) every client arrives from the
-proxy's address, so these per-address rules see one client: **the proxy must
+proxy's address, so these per-network rules see one client: **the proxy must
 limit connections itself**. 10 s to send
 request headers, which hyper also applies to the idle time between keep-alive
 requests; 10 s for the TLS handshake; the body deadline above. The event
@@ -580,9 +601,14 @@ cargo test -p offtray-server
   addresses still hits the global limit (I-8); one client flooding slow
   anonymous requests cannot block another client's `/meta`, enrolment or a
   signed-in request, and its slots free at the body deadline (F-11).
-  Connection admission (own-address eviction only, the busiest address pays
-  at the global cap, signed-in connections never displaced) is unit-tested in
-  `src/http/server.rs`.
+  Connection admission (own-network eviction only, the busiest network pays
+  at the global cap, 128 to 1 000 single-connection networks never locking
+  out an owner who is signing in, idle before busy, one IPv6 /64 one client,
+  signed-in connections never displaced) is unit-tested in
+  `src/http/server.rs`; the anonymous budget's reserve in `src/state.rs`;
+  network keys in `src/http/mod.rs`. `security_matrix.rs` also re-creates the
+  reviewer's eight forged networks (F-12) and checks that forwarded IPv6
+  addresses within one /64 share a rate-limit bucket.
 - `tests/auth_flows.rs` also: a new desktop exchange revokes earlier desktop
   sessions and leaves browser sessions alone (I-9).
 - `tests/contract.rs`: real responses of every route validated against

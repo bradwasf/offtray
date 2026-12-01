@@ -140,9 +140,32 @@ async fn healthz(State(state): State<SharedState>, req: Request) -> Response {
     r
 }
 
-/// The rate-limit key of the client: the socket peer address. Forwarded
-/// headers are only consulted for a configured trusted proxy (none in this
-/// version).
+/// The network a client address stands for in every per-client limit
+/// (security review F-12): an IPv4 address as it is (IPv4-mapped IPv6
+/// addresses are normalised to IPv4 first), an IPv6 address by its /64,
+/// since one host can claim any number of addresses within its /64.
+pub fn client_network(ip: std::net::IpAddr) -> std::net::IpAddr {
+    match ip.to_canonical() {
+        std::net::IpAddr::V4(v4) => std::net::IpAddr::V4(v4),
+        std::net::IpAddr::V6(v6) => {
+            let bits = u128::from(v6) & !((1u128 << 64) - 1);
+            std::net::IpAddr::V6(std::net::Ipv6Addr::from(bits))
+        }
+    }
+}
+
+/// The text form of a client network (`192.0.2.7`, `2001:db8:1:2::/64`).
+pub fn network_key(ip: std::net::IpAddr) -> String {
+    match client_network(ip) {
+        std::net::IpAddr::V4(v4) => v4.to_string(),
+        std::net::IpAddr::V6(v6) => format!("{v6}/64"),
+    }
+}
+
+/// The key of the client in every per-client limit (rate limits, the
+/// anonymous budget): the network of the socket peer, or, for a request
+/// from a configured trusted proxy, of the forwarded client address (used
+/// for limits only, never for authentication or the guards).
 pub fn client_key(state: &AppState, req: &Request) -> String {
     let Some(peer) = req.extensions().get::<Peer>() else {
         return "unknown".to_owned();
@@ -168,7 +191,7 @@ pub fn client_key(state: &AppState, req: &Request) -> String {
         },
         &state.trusted_proxies,
     );
-    decision.client_address.to_string()
+    network_key(decision.client_address)
 }
 
 /// Builds the router: the route table, `/healthz`, JSON 404s under `/api`,
@@ -277,3 +300,22 @@ async fn outer(State(state): State<SharedState>, mut req: Request, next: Next) -
 
 /// Default timeout of an API request.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    /// Security review F-12: addresses within one IPv6 /64 are one client;
+    /// IPv4-mapped addresses are the IPv4 address; IPv4 is not grouped.
+    #[test]
+    fn clients_are_keyed_by_network() {
+        let k = |s: &str| network_key(s.parse().unwrap());
+        assert_eq!(k("2001:db8:1:2::1"), k("2001:db8:1:2:ffff:ffff:ffff:ffff"));
+        assert_eq!(k("2001:db8:1:2::1"), "2001:db8:1:2::/64");
+        assert_ne!(k("2001:db8:1:2::1"), k("2001:db8:1:3::1"));
+        assert_eq!(k("::ffff:192.0.2.7"), "192.0.2.7");
+        assert_ne!(k("192.0.2.7"), k("192.0.2.8"));
+        assert_eq!(k("::1"), "::/64");
+    }
+}

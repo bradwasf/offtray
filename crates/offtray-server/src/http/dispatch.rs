@@ -213,19 +213,16 @@ async fn guarded(
         }
     }
 
-    // Anonymous requests share a small in-flight budget (F-03), held until
-    // the response is ready.
-    // Per client key (the peer, or the forwarded client behind a trusted
-    // proxy) under a global ceiling (F-11), held until the response is
-    // ready; a slow body frees it at the public-route body deadline.
-    let _anonymous = if route.auth == RouteAuth::Session {
+    // An anonymous request marks its connection busy until it is answered
+    // (bounded by the body deadline and the handler timeout): connection
+    // admission evicts such a connection only after idle ones (F-12).
+    let _active = if route.auth == RouteAuth::Session {
         None
     } else {
-        let Some(slot) = state.anonymous.try_admit(&client) else {
-            tracing::warn!(target: "offtray_server::guard", "anonymous request budget exhausted");
-            return Err(ApiFailure::rate_limited(1));
-        };
-        Some(slot)
+        parts
+            .extensions
+            .get::<super::server::ConnAuth>()
+            .map(super::server::ConnAuth::anonymous_request)
     };
 
     // Rate limits on every unauthenticated route.
@@ -301,6 +298,20 @@ async fn guarded(
         tracing::warn!(target: "offtray_server::http", "request body too slow");
         ApiFailure::invalid("", "the request body arrived too slowly")
     })??;
+
+    // The anonymous in-flight budget (F-03, F-11, F-12) is taken only once
+    // the body has arrived: a slow body never holds a slot, and a slot is
+    // held only while a handler runs. Per client network under a global
+    // ceiling with a reserve for networks holding none (`AnonymousBudget`).
+    let _anonymous = if public {
+        let Some(slot) = state.anonymous.try_admit(&client) else {
+            tracing::warn!(target: "offtray_server::guard", "anonymous request budget exhausted");
+            return Err(ApiFailure::rate_limited(1));
+        };
+        Some(slot)
+    } else {
+        None
+    };
 
     let ctx = Ctx {
         state,
