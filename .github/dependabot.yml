@@ -1,7 +1,5 @@
 # Dependabot version updates: weekly, minor and patch updates grouped into one
 # pull request per ecosystem, major updates one by one.
-#
-# STATUS: NOT YET EXERCISED (the repository was private when this was written).
 version: 2
 updates:
   - package-ecosystem: cargo

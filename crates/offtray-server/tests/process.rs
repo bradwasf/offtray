@@ -449,6 +449,18 @@ impl Headless {
         String::from_utf8_lossy(&self.stderr.lock().unwrap()).into_owned()
     }
 
+    /// Waits for `needle` in the output. Another thread reads the pipe, so
+    /// text the server has already written may not be here yet.
+    async fn wait_for_text(&self, needle: &str) -> bool {
+        for _ in 0..100 {
+            if self.text().contains(needle) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    }
+
     async fn terminate(&mut self) -> Option<i32> {
         let pid = self.child.id().unwrap();
         std::process::Command::new("kill")
@@ -527,8 +539,12 @@ async fn headless_init_run_setup_code_and_sigterm() {
     assert_eq!(setup.len(), 24, "{}", server.text());
     // F-07: stderr is not a terminal here, so the code is never printed:
     // it is in a 0600 file in the data directory, and the output says where.
+    assert!(
+        server.wait_for_text("setup-code.txt").await,
+        "{}",
+        server.text()
+    );
     assert!(!server.text().contains(&setup), "the code reached stderr");
-    assert!(server.text().contains("setup-code.txt"));
     let file = data.join("setup-code.txt");
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -628,8 +644,8 @@ async fn headless_init_run_setup_code_and_sigterm() {
     // SIGTERM: clean exit, port released, nothing secret on stderr.
     assert_eq!(server.terminate().await, Some(0));
     assert!(port_free(port));
+    assert!(server.wait_for_text("Stopped.").await, "{}", server.text());
     let text = server.text();
-    assert!(text.contains("Stopped."));
     let cookie = c.cookie.clone().unwrap();
     assert!(!text.contains(cookie.split_once('=').unwrap().1));
     assert!(!text.contains(c.csrf.as_deref().unwrap()));

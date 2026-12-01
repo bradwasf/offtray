@@ -1,10 +1,8 @@
-# Continuous integration: Rust, TypeScript, the desktop app and the API contract.
+# Continuous integration: Rust on macOS and Linux, TypeScript, the web UI in
+# Chromium and WebKit against the fake API and against the real server
+# binary, the desktop app and the API contract.
 #
-# STATUS: NOT YET EXERCISED. This file was written and linted (actionlint)
-# but has never run on GitHub-hosted runners, because the repository was
-# private and unpublished when it was written. Every command below was run
-# locally on macOS (see the Makefile), except the Linux and Playwright-on-Linux
-# legs. Expect to fix small things on the first runs.
+# Every job has passed on GitHub-hosted runners (first runs: 2026-12-01).
 #
 # Policy: read-only token, no secrets, `pull_request` only (never
 # `pull_request_target`), every third-party action pinned to a full commit SHA
@@ -34,18 +32,10 @@ jobs:
     name: rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    # The Ubuntu leg is an UNVERIFIED PLATFORM: the server has never been
-    # built on Linux. It may not fail the workflow until it has passed once;
-    # then remove `experimental` from the matrix.
-    continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            experimental: false
-          - os: ubuntu-latest
-            experimental: true
+        os: [macos-latest, ubuntu-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,8 +44,7 @@ jobs:
       # Linux: the default SQLCipher build links the system libcrypto
       # (crates/offtray-storage/README.md, "SQLCipher build matrix"), so it
       # needs the OpenSSL development files. pkg-config, a C compiler and
-      # cmake come with the runner image; add packages here if the first run
-      # reports more (the aws-lc-sys build may want clang).
+      # cmake come with the runner image.
       - name: System packages (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev pkg-config

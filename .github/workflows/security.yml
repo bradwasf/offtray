@@ -1,9 +1,8 @@
 # Security checks: secret scan, dependency policy, advisories, dependency
 # review and CodeQL.
 #
-# STATUS: NOT YET EXERCISED on GitHub-hosted runners (see ci.yml). The
-# commands were run locally: scripts/secret-audit.sh, `cargo deny check`,
-# `pnpm audit`.
+# Every job except dependency review (pull requests only) has passed on
+# GitHub-hosted runners (first runs: 2026-12-01).
 #
 # Policy: read-only token by default, elevated per job only where a job needs
 # it; no secrets; every third-party action pinned to a commit SHA.
@@ -147,8 +146,7 @@ jobs:
         # Rust is listed as supported by CodeQL (editions 2021 and 2024,
         # stable toolchains only; docs: codeql.github.com/docs/codeql-overview/
         # supported-languages-and-frameworks). The docs do not say whether it
-        # is generally available or in preview, and this leg has never run:
-        # treat the Rust result as unverified until it has.
+        # is generally available or in preview; the leg runs and passes.
         include:
           - language: javascript-typescript
             build-mode: none

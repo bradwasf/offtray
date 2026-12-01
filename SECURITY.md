@@ -12,8 +12,6 @@ reporting for this repository: on
 <https://github.com/bradwasf/offtray>, open the **Security** tab and choose
 **Report a vulnerability** (GitHub Security Advisories).
 
-<!-- TODO(owner): confirm private vulnerability reporting is enabled in the repository settings before the repository becomes public. -->
-
 - Do not open a public issue, pull request or discussion for a vulnerability.
 - Do not publish proof-of-concept code or details until a fix is available
   and the advisory is published.
