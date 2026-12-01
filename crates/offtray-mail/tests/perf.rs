@@ -546,9 +546,20 @@ fn the_serializer_cases_of_finding_f10_are_bounded() {
     } else {
         Duration::from_secs(2)
     };
+    // The sanitizer's own time budget (5 s by default) is a different
+    // safeguard with its own test; a slow debug build on a shared runner can
+    // spend more than that here. Give the budget the same bound as the test,
+    // so this test measures the serializer and not the machine.
+    let options = SanitizeEmailOptions {
+        limits: offtray_mail::sanitize::SanitizeLimits {
+            time_budget: bound,
+            ..offtray_mail::sanitize::SanitizeLimits::default()
+        },
+        ..SanitizeEmailOptions::default()
+    };
     let amps = "&".repeat(3_900_000);
     let started = Instant::now();
-    let safe = sanitize_email_html(&amps, &SanitizeEmailOptions::default());
+    let safe = sanitize_email_html(&amps, &options);
     let elapsed = started.elapsed();
     eprintln!("F-10 3.9 million `&`: sanitize {elapsed:?}");
     assert!(elapsed < bound, "{elapsed:?}");
@@ -558,10 +569,7 @@ fn the_serializer_cases_of_finding_f10_are_bounded() {
     let raw = text_message("text/html; charset=utf-8", &"\u{a0}".repeat(1_500_000));
     let started = Instant::now();
     let parsed = parse_message(&raw, &MimeLimits::default()).unwrap();
-    let safe = sanitize_email_html(
-        parsed.html.as_deref().unwrap(),
-        &SanitizeEmailOptions::default(),
-    );
+    let safe = sanitize_email_html(parsed.html.as_deref().unwrap(), &options);
     let elapsed = started.elapsed();
     eprintln!("F-10 1.5 million U+00A0 message: parse + sanitize {elapsed:?}");
     assert!(elapsed < bound, "{elapsed:?}");
@@ -571,7 +579,7 @@ fn the_serializer_cases_of_finding_f10_are_bounded() {
     // Under the cap the same text survives the full pipeline unchanged.
     let nbsp = format!("x{}x", "\u{a0}".repeat(1_000_000));
     let started = Instant::now();
-    let safe = sanitize_email_html(&nbsp, &SanitizeEmailOptions::default());
+    let safe = sanitize_email_html(&nbsp, &options);
     let elapsed = started.elapsed();
     eprintln!("F-10 1 million U+00A0 under the cap: sanitize {elapsed:?}");
     assert!(elapsed < bound, "{elapsed:?}");

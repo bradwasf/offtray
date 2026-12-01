@@ -188,12 +188,33 @@ if [[ "$HISTORY" == 1 ]]; then
 fi
 
 # ---------------------------------------------- 2b. content of publishable files
-# git grep --untracked searches tracked files plus untracked files that are
-# not ignored; -I skips binary files.
-grep_tree() { # check regex redact(0|1) [extra pathspec...]
-  local check="$1" regex="$2" redact="$3"
-  shift 3
-  git grep --untracked -nIE -e "$regex" -- . ':(exclude).private' "$@" 2>/dev/null |
+# Plain grep over the publishable files, not `git grep -E`: git matches with
+# the C library's regex functions, and glibc's need many minutes for the
+# megabyte-long lines of the fixture packs. grep's own matcher is linear.
+# -I skips binary files.
+PUBLISH_NO_LOCK="$TMP/publish.nolock.list"
+grep -vx 'pnpm-lock.yaml' "$PUBLISH_LIST" >"$PUBLISH_NO_LOCK" || true
+
+grep_files() { # grep-mode(-E|-F) pattern list -> path:line:text
+  local mode="$1" pattern="$2" list="$3"
+  [[ -s "$list" ]] || return 0
+  tr '\n' '\0' <"$list" | xargs -0 grep -nIH "$mode" -e "$pattern" -- 2>/dev/null
+  return 0
+}
+
+# The first match of a pattern in a line, for the report. The line is split
+# into short tokens first, so the exact-match search (slow in some regex
+# implementations) never runs over a megabyte-long line.
+first_match() { # regex text
+  local found
+  found="$(printf '%s\n' "$2" | tr ' \t",;()<>' '\n' | grep -E -e "$1" | head -1 |
+    grep -oE -e "$1" | head -1 | cut -c1-80)"
+  printf '%s' "${found:-[match]}"
+}
+
+grep_tree() { # check regex redact(0|1) list
+  local check="$1" regex="$2" redact="$3" list="$4"
+  grep_files -E "$regex" "$list" |
     while IFS= read -r hit; do
       local path="${hit%%:*}" rest="${hit#*:}"
       local ln="${rest%%:*}" text="${rest#*:}"
@@ -201,24 +222,23 @@ grep_tree() { # check regex redact(0|1) [extra pathspec...]
       if [[ "$redact" == 1 ]]; then
         detail="[match redacted]"
       else
-        detail="$(printf '%s' "$text" | grep -oE -e "$regex" | head -1 | cut -c1-80)"
+        detail="$(first_match "$regex" "$text")"
       fi
       record "$check" "$path:$ln" "$path" "$detail"
     done
 }
 
 phase "tree: content patterns"
-grep_tree home-path "$RE_HOME" 0
-grep_tree private-ip "$RE_PRIVATE_IP" 0 ':(exclude)pnpm-lock.yaml'
-grep_tree tailnet-host "$RE_TAILNET" 0
-grep_tree key-material "$RE_KEY" 1
-grep_tree vendor-token "$RE_TOKEN" 1
+grep_tree home-path "$RE_HOME" 0 "$PUBLISH_LIST"
+grep_tree private-ip "$RE_PRIVATE_IP" 0 "$PUBLISH_NO_LOCK"
+grep_tree tailnet-host "$RE_TAILNET" 0 "$PUBLISH_LIST"
+grep_tree key-material "$RE_KEY" 1 "$PUBLISH_LIST"
+grep_tree vendor-token "$RE_TOKEN" 1 "$PUBLISH_LIST"
 
-# Two steps: a fixed-string search finds the lines with an "@" (cheap, also on
-# the megabyte-long lines of the fixture packs), then the address pattern runs
-# on those lines only.
+# A fixed-string search finds the lines with an "@"; each is then cut into
+# tokens of address characters, and the address pattern runs on those.
 phase "tree: e-mail addresses"
-git grep --untracked -nIF -e '@' -- . ':(exclude).private' ':(exclude)pnpm-lock.yaml' 2>/dev/null |
+grep_files -F '@' "$PUBLISH_NO_LOCK" |
   while IFS= read -r hit; do
     path="${hit%%:*}"
     rest="${hit#*:}"
@@ -229,7 +249,8 @@ git grep --untracked -nIF -e '@' -- . ':(exclude).private' ':(exclude)pnpm-lock.
       if ! printf '%s\n' "$addr" | grep -qiE -e "$RE_EMAIL_OK"; then
         record personal-email "$path:$ln" "$path" "$addr"
       fi
-    done < <(printf '%s\n' "$text" | grep -oE -e "$RE_EMAIL" | sort -u)
+    done < <(printf '%s\n' "$text" | tr -c 'A-Za-z0-9._%+@-' '\n' | grep -F '@' |
+      grep -oE -e "$RE_EMAIL" | sort -u)
   done
 
 # ------------------------------------------------ 2c. lines added in history
@@ -251,7 +272,7 @@ if [[ "$HISTORY" == 1 ]]; then
         if [[ "$redact" == 1 ]]; then
           detail="[match redacted]"
         else
-          detail="$(printf '%s' "$text" | grep -oE -e "$regex" | head -1 | cut -c1-80)"
+          detail="$(first_match "$regex" "$text")"
         fi
         record "$check" "history $commit:$path" "$path" "$detail"
       done

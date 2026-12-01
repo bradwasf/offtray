@@ -415,7 +415,14 @@ impl Headless {
             if port.is_none()
                 && let Some(rest) = text.split("is running at http://127.0.0.1:").nth(1)
             {
-                port = rest.split('.').next().and_then(|p| p.parse().ok());
+                // Digits only: a build without the web UI appends a note
+                // before the full stop.
+                port = rest
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect::<String>()
+                    .parse()
+                    .ok();
             }
             // stderr is a pipe here, not a terminal: the code is in the
             // data directory's setup-code.txt (F-07), never in the output.

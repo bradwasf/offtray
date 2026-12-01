@@ -39,7 +39,7 @@ DEMO_PORT ?= 8484
 
 .PHONY: help setup check check-rust check-ts check-desktop test test-rust test-ts \
 	fmt web server demo desktop audit secrets deny pnpm-audit notices notices-check \
-	links e2e contracts clean-demo
+	links e2e e2e-server contracts clean-demo
 
 help: ## List the targets
 	@echo "Offtray make targets:"
@@ -81,6 +81,9 @@ fmt: $(PNPM_SHIM)/pnpm ## Format Rust and TypeScript sources
 
 e2e: $(PNPM_SHIM)/pnpm ## Playwright end-to-end tests of the web UI (Chromium and WebKit)
 	$(PNPM) e2e:web
+
+e2e-server: $(PNPM_SHIM)/pnpm ## Playwright end-to-end tests against the real offtray-server binary
+	$(PNPM) e2e:server
 
 contracts: $(PNPM_SHIM)/pnpm ## Verify the generated API contract files are up to date
 	$(PNPM) openapi:check

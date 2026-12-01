@@ -83,8 +83,9 @@ jobs:
         run: cargo fmt --all --check
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # --no-fail-fast: one run reports every failing test binary.
       - name: cargo test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
   typescript:
     name: typescript
@@ -110,6 +111,7 @@ jobs:
         run: pnpm lint
       - name: Prettier
         run: pnpm format:check
+      # Every package's unit tests; the real-server suite has its own job.
       - name: Unit tests
         run: pnpm test
       - name: Build the web UI
@@ -139,6 +141,59 @@ jobs:
           path: |
             apps/web/test-results
             apps/web/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The real offtray-server binary with its embedded web UI, driven by
+  # Playwright (tests/e2e). Runs on Linux: that is where most self-hosted
+  # servers will run. global-setup.ts builds the web UI and the server (debug)
+  # into target/e2e.
+  e2e-server:
+    name: e2e against the real server
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev pkg-config
+      - name: Rust toolchain
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: rust-e2e
+          workspaces: |
+            . -> target/e2e
+      - name: Enable corepack
+        run: corepack enable
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Playwright browser cache
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Playwright browsers and system dependencies
+        run: pnpm --filter @offtray/e2e exec playwright install --with-deps chromium webkit
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+      - name: Install Playwright system dependencies only (browsers cached)
+        run: pnpm --filter @offtray/e2e exec playwright install-deps chromium webkit
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+      - name: End-to-end tests against the real server (Chromium and WebKit)
+        run: pnpm e2e:server
+      - name: Upload Playwright traces and server logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-server-traces
+          path: tests/e2e/test-results
           if-no-files-found: ignore
           retention-days: 7
 
