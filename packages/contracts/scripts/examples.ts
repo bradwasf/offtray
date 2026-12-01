@@ -376,6 +376,15 @@ const passwordAuth: In<typeof c.PasswordAuth> = {
   password: 'synthetic-app-password',
 };
 
+/** Separate SMTP user name and a derived IMAP user name with its one fallback (iCloud-style). */
+const passwordAuthDerived: In<typeof c.PasswordAuth> = {
+  type: 'password',
+  username: 'alice',
+  smtpUsername: 'alice@example.com',
+  imapUsernameFallback: 'alice@example.com',
+  password: 'synthetic-app-password',
+};
+
 const imapSettingsFull: In<typeof c.ImapSmtpSettings> = {
   imap: { host: 'mail.home.test', port: 1993, security: 'tls' },
   smtp: { host: 'mail.home.test', port: 1465, security: 'tls' },
@@ -787,7 +796,15 @@ export const examples: Record<string, ExampleGroup> = {
   }),
 
   // api: accounts
-  PasswordAuth: group(c.PasswordAuth, { name: 'app password', value: passwordAuth }),
+  PasswordAuth: group(
+    c.PasswordAuth,
+    { name: 'app password', value: passwordAuth },
+    { name: 'separate smtp user name', value: passwordAuthDerived },
+    {
+      name: 'explicit smtp user name only',
+      value: { ...passwordAuth, username: 'alice', smtpUsername: 'alice@example.com' },
+    },
+  ),
   ImapSmtpSettings: group(
     c.ImapSmtpSettings,
     { name: 'private server', value: imapSettingsFull },
@@ -798,6 +815,16 @@ export const examples: Record<string, ExampleGroup> = {
         imap: imapEndpoint,
         smtp: smtpEndpoint,
         auth: passwordAuth,
+        allowPrivateNetwork: false,
+      },
+    },
+    {
+      name: 'separate smtp user name',
+      value: { imap: imapEndpoint, smtp: smtpEndpoint, auth: passwordAuthDerived },
+      canonical: {
+        imap: imapEndpoint,
+        smtp: smtpEndpoint,
+        auth: passwordAuthDerived,
         allowPrivateNetwork: false,
       },
     },

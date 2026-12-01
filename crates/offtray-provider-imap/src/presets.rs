@@ -10,8 +10,86 @@
 use offtray_contracts::capabilities::{
     AuthMethod, ProviderKind, ProviderPreset, ServerEndpoint, SupportStatus, TransportSecurity,
 };
+use serde::{Deserialize, Serialize};
 
 pub const CUSTOM_PRESET_ID: &str = "custom";
+
+/// A form of the account's email address used as a login name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UsernameForm {
+    /// The whole address, `name@domain`.
+    EmailAddress,
+    /// The name part before the last `@`.
+    LocalPart,
+}
+
+/// What a provider documents as its IMAP and SMTP login names, as forms of
+/// the account's address. Presets without guidance use the address (or what
+/// the owner types) for both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UsernameGuidance {
+    /// The IMAP login name to try first.
+    pub imap: UsernameForm,
+    /// The one form to try next if the server rejects `imap`.
+    pub imap_fallback: Option<UsernameForm>,
+    pub smtp: UsernameForm,
+}
+
+/// Login names derived from an address by [`UsernameGuidance::derive`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DerivedUsernames {
+    pub imap: String,
+    pub imap_fallback: Option<String>,
+    pub smtp: String,
+}
+
+impl UsernameForm {
+    /// This form of `address`; `None` when it has no usable `@`.
+    pub fn of(self, address: &str) -> Option<String> {
+        let (local, domain) = address.trim().rsplit_once('@')?;
+        if local.is_empty() || domain.is_empty() {
+            return None;
+        }
+        Some(match self {
+            Self::EmailAddress => format!("{local}@{domain}"),
+            Self::LocalPart => local.to_owned(),
+        })
+    }
+}
+
+impl UsernameGuidance {
+    pub fn derive(&self, address: &str) -> Option<DerivedUsernames> {
+        Some(DerivedUsernames {
+            imap: self.imap.of(address)?,
+            imap_fallback: match self.imap_fallback {
+                Some(form) => Some(form.of(address)?),
+                None => None,
+            },
+            smtp: self.smtp.of(address)?,
+        })
+    }
+}
+
+/// User-name guidance of a preset, where its provider documents one that is
+/// not simply "the full address for both".
+///
+/// iCloud Mail (<https://support.apple.com/en-us/102525>, read 2026-11-30):
+/// the IMAP user name "is usually the name of your iCloud Mail email address
+/// (for example, johnappleseed, not johnappleseed@icloud.com). If your email
+/// client app can't connect to iCloud Mail using just the name of your email
+/// address, try using the full address."; the SMTP user name is "Your full
+/// iCloud Mail email address". Not verified against the live service.
+pub fn username_guidance(preset_id: &str) -> Option<UsernameGuidance> {
+    match preset_id {
+        "icloud" => Some(UsernameGuidance {
+            imap: UsernameForm::LocalPart,
+            imap_fallback: Some(UsernameForm::EmailAddress),
+            smtp: UsernameForm::EmailAddress,
+        }),
+        _ => None,
+    }
+}
 
 #[allow(clippy::unnecessary_wraps)]
 fn endpoint(host: &str, port: u16, security: TransportSecurity) -> Option<ServerEndpoint> {
@@ -67,7 +145,7 @@ pub fn presets() -> Vec<ProviderPreset> {
             "https://support.apple.com/en-us/102525",
             &[
                 "Requires an app-specific password created in your Apple Account settings; your Apple Account password will not work.",
-                "Apple's page names the IMAP user name as the part of your iCloud Mail address before the @ (try the full address if that fails) and the SMTP user name as the full address. This client uses one user name for both, so the full address is the one that can work for both; not yet tested against a live iCloud account.",
+                "Apple documents the IMAP user name as the part of your iCloud Mail address before the @, or the full address if that does not work, and the SMTP user name as the full address. Offtray tries the name part first and the full address once if the name part is rejected, and uses the full address for sending. Not yet tested against a live iCloud account.",
             ],
         ),
         public(

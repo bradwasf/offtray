@@ -9,6 +9,7 @@ import {
   type Account,
   type AccountId,
   CSRF_HEADER,
+  type ImapSmtpSettings,
   type Preferences,
   type ProviderCatalog,
   type RouteDef,
@@ -370,6 +371,23 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
               automaticSentCopy: false,
             },
             {
+              // Mirrors the server's `icloud` preset (its user-name guidance lives in the UI).
+              id: 'icloud',
+              name: 'iCloud Mail',
+              provider: 'imap-smtp',
+              status: 'implemented',
+              domains: ['icloud.com', 'me.com', 'mac.com'],
+              imap: { host: 'imap.mail.me.com', port: 993, security: 'tls' },
+              smtp: { host: 'smtp.mail.me.com', port: 587, security: 'starttls' },
+              authMethods: ['app-password'],
+              helpUrl: 'https://support.apple.com/en-us/102525',
+              notes: [
+                'Requires an app-specific password created in your Apple Account settings.',
+                'Not yet tested against a live iCloud account.',
+              ],
+              automaticSentCopy: false,
+            },
+            {
               id: 'quill-mail',
               name: 'Quill Mail',
               provider: 'imap-smtp',
@@ -420,7 +438,8 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       case 'listAccounts':
         return json(200, { items: db.accounts });
       case 'testAccount': {
-        const s = body as { auth: { password: string }; imap: { host: string } };
+        // `body` was validated against the contract's `ImapSmtpSettings`.
+        const s = body as ImapSmtpSettings;
         const tls = {
           protocol: 'TLSv1.3',
           cipher: 'TLS_AES_256_GCM_SHA384',
@@ -429,6 +448,18 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
         };
         const badHost = s.imap.host.endsWith('.invalid');
         const badPass = s.auth.password === 'wrong';
+        // A derived name part the fake "rejects": with a fallback it signs in
+        // with the full address (as the real server's one retry does).
+        const namePartRejected = s.auth.username.startsWith('full-only');
+        const imapAuthFails = badPass || (namePartRejected && !s.auth.imapUsernameFallback);
+        const imapAuthNote = imapAuthFails
+          ? null
+          : s.auth.imapUsernameFallback
+            ? namePartRejected
+              ? 'Signed in with your full email address as the user name (the name part alone was not accepted).'
+              : 'Signed in with the name part of your email address as the user name.'
+            : null;
+        const smtpFails = s.auth.password === 'smtp-wrong';
         const steps = [
           {
             name: 'resolve',
@@ -443,12 +474,14 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
                 { name: 'imap_connect', ok: true, errorCategory: null, message: null, tls },
                 {
                   name: 'imap_auth',
-                  ok: !badPass,
-                  errorCategory: badPass ? 'auth' : null,
-                  message: badPass ? 'The server rejected the username or app password.' : null,
+                  ok: !imapAuthFails,
+                  errorCategory: imapAuthFails ? 'auth' : null,
+                  message: imapAuthFails
+                    ? 'The server rejected the username or app password.'
+                    : imapAuthNote,
                   tls: null,
                 },
-                ...(badPass
+                ...(imapAuthFails
                   ? []
                   : [
                       {
@@ -461,9 +494,11 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
                       { name: 'smtp_connect', ok: true, errorCategory: null, message: null, tls },
                       {
                         name: 'smtp_auth',
-                        ok: true,
-                        errorCategory: null,
-                        message: null,
+                        ok: !smtpFails,
+                        errorCategory: smtpFails ? 'auth' : null,
+                        message: smtpFails
+                          ? 'The server rejected the username or app password.'
+                          : null,
                         tls: null,
                       },
                     ]),

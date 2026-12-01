@@ -371,6 +371,8 @@ fn account(h: &common::Harness, preset: Option<&str>, password: &str) -> ImapSmt
             auth: PasswordAuth {
                 auth_type: PasswordAuthType::Password,
                 username: USER.to_owned(),
+                smtp_username: None,
+                imap_username_fallback: None,
                 password: password.to_owned(),
             },
             allow_private_network: true,

@@ -196,7 +196,7 @@ impl Connector {
         };
         tokio::select! {
             () = cancel.cancelled() => Err(ConnectFailure { stage: Stage::Auth, error: ProviderError::cancelled(), tls: session.tls.clone() }),
-            r = session.authenticate(&self.username, &self.password) => r.map(|()| session),
+            r = session.authenticate(self.smtp_login(), &self.password) => r.map(|()| session),
         }
     }
 }

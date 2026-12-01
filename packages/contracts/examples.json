@@ -909,6 +909,32 @@
           "imap": { "host": "imap.example.com", "port": 993, "security": "tls" },
           "smtp": { "host": "smtp.example.com", "port": 587, "security": "starttls" }
         }
+      },
+      {
+        "canonical": {
+          "allowPrivateNetwork": false,
+          "auth": {
+            "imapUsernameFallback": "alice@example.com",
+            "password": "synthetic-app-password",
+            "smtpUsername": "alice@example.com",
+            "type": "password",
+            "username": "alice"
+          },
+          "imap": { "host": "imap.example.com", "port": 993, "security": "tls" },
+          "smtp": { "host": "smtp.example.com", "port": 587, "security": "starttls" }
+        },
+        "name": "separate smtp user name",
+        "value": {
+          "auth": {
+            "imapUsernameFallback": "alice@example.com",
+            "password": "synthetic-app-password",
+            "smtpUsername": "alice@example.com",
+            "type": "password",
+            "username": "alice"
+          },
+          "imap": { "host": "imap.example.com", "port": 993, "security": "tls" },
+          "smtp": { "host": "smtp.example.com", "port": 587, "security": "starttls" }
+        }
       }
     ],
     "Instant": [
@@ -1421,6 +1447,25 @@
           "password": "synthetic-app-password",
           "type": "password",
           "username": "alice@example.com"
+        }
+      },
+      {
+        "name": "separate smtp user name",
+        "value": {
+          "imapUsernameFallback": "alice@example.com",
+          "password": "synthetic-app-password",
+          "smtpUsername": "alice@example.com",
+          "type": "password",
+          "username": "alice"
+        }
+      },
+      {
+        "name": "explicit smtp user name only",
+        "value": {
+          "password": "synthetic-app-password",
+          "smtpUsername": "alice@example.com",
+          "type": "password",
+          "username": "alice"
         }
       }
     ],

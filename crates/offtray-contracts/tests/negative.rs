@@ -211,6 +211,31 @@ fn out_of_range_and_over_length_values_are_rejected() {
     invalid::<ImapSmtpSettings>(settings.clone(), "imap.port");
     settings["imap"]["port"] = json!(65_536);
     rejects::<ImapSmtpSettings>(settings);
+    // smtpUsername / imapUsernameFallback: optional, never null, bounded.
+    let auth = example("PasswordAuth", 0);
+    let parsed: PasswordAuth = serde_json::from_value(auth.clone()).unwrap();
+    assert_eq!(parsed.smtp_username, None);
+    assert_eq!(parsed.imap_username_fallback, None);
+    for key in ["smtpUsername", "imapUsernameFallback"] {
+        rejects::<PasswordAuth>(with(auth.clone(), key, Value::Null));
+        assert!(schema_rejects(
+            &component_pointer("PasswordAuth"),
+            &with(auth.clone(), key, Value::Null)
+        ));
+        invalid::<PasswordAuth>(with(auth.clone(), key, json!("a".repeat(321))), key);
+    }
+    invalid::<PasswordAuth>(
+        with(auth.clone(), "smtpUsername", json!("")),
+        "smtpUsername",
+    );
+    invalid::<PasswordAuth>(
+        with(auth.clone(), "imapUsernameFallback", json!("a@")),
+        "imapUsernameFallback",
+    );
+    let separate: PasswordAuth = serde_json::from_value(example("PasswordAuth", 1)).unwrap();
+    assert_eq!(separate.username, "alice");
+    assert_eq!(separate.smtp_username.as_deref(), Some("alice@example.com"));
+    assert!(separate.validate().is_ok());
     invalid::<UpdateDraftRequest>(
         with(
             example("UpdateDraftRequest", 0),

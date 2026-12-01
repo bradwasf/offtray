@@ -58,6 +58,17 @@ certificate (PEM) into the account's extra CA field (`extraCaPem`, at most
 operating system's roots, and the host name is still verified. Public presets
 never accept extra CAs.
 
+## User names
+
+The form has one **Username** (used for IMAP, and for SMTP too) and an
+optional **Use a different user name for sending** for providers that give a
+separate SMTP user name (contract field `smtpUsername`; when it is absent,
+SMTP uses `username`). Both are used exactly as you type them: Offtray never
+rewrites a typed user name and never retries sign-in with another form of it.
+The SMTP user name is stored in the account's settings (it is not a secret);
+only the password goes to the secret store. Separate user names are tested
+against the protocol fakes only, not against a live server.
+
 ## Behaviour worth knowing
 
 - Folders model: Done moves to the Archive folder; without an Archive folder
@@ -71,8 +82,9 @@ never accept extra CAs.
   marked `unknown` and never retried automatically.
 - The connection test in the add-account screen runs each step (name
   resolution, IMAP connection, IMAP sign-in, IMAP capabilities, SMTP
-  connection, SMTP sign-in), reports which one failed and the TLS details of
-  each connection, and never sends mail.
+  connection, SMTP sign-in), says in plain language which one failed (for
+  example that the outgoing server did not accept the user name and
+  password), shows the TLS details of each connection, and never sends mail.
 
 Known limits: single namespace; reply lines are not length-bounded by the
 protocol libraries; without CONDSTORE, flag changes made elsewhere are found

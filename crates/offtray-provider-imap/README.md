@@ -74,8 +74,9 @@ impl ImapSmtpProviderFactory {
                           cancel: &CancellationToken) -> AccountTestResult;
 }
 pub struct ImapSmtpAdapter;                         // ProviderAdapter
-pub struct ImapSmtpConfig { version, imap, smtp, username, email_address, display_name,
-                            preset_id, allow_private_network, extra_ca_pem }   // persisted, no secrets
+pub struct ImapSmtpConfig { version, imap, smtp, username, smtp_username, imap_username_form,
+                            email_address, display_name, preset_id, allow_private_network,
+                            extra_ca_pem }                       // persisted, no secrets
 pub struct ImapSmtpCredentials { password }         // secret store: {"password": "..."}
 pub struct RuntimeOptions { resolver, timeouts, idle_keepalive, reconnect_backoff,
                             flag_poll_limit, assume_automatic_sent_copy }      // code-level only
@@ -83,7 +84,8 @@ pub struct Timeouts { connect, operation, smtp_command, smtp_data }
 pub mod endpoint { Resolver, SystemResolver, ResolveError, resolve_endpoint, classify,
                    normalize_host, check_port, AddressClass, EndpointRole, ValidatedEndpoint }
 pub mod keys { mailbox_key, mailbox_path, message_key, parse_message_key, MessageLocation }
-pub mod presets { presets, preset_by_id, is_public_preset, CUSTOM_PRESET_ID }
+pub mod presets { presets, preset_by_id, is_public_preset, CUSTOM_PRESET_ID,
+                  username_guidance, UsernameGuidance, UsernameForm, DerivedUsernames }
 pub const PRIMARY_IDENTITY_KEY: &str = "primary";
 pub fn unknown_capabilities(automatic_sent_copy: bool) -> ProviderCapabilities;
 ```
@@ -138,8 +140,25 @@ text is never formatted into them. EHLO is `[127.0.0.1]`.
   `automatic_sent_copy` from the preset; no native threads, server search,
   folder creation or send-as.
 - **Authentication:** `AUTHENTICATE PLAIN` when advertised, else `LOGIN`
-  (refused under `LOGINDISABLED`); SMTP `AUTH PLAIN`, then `LOGIN`. After
-  login, `ENABLE CONDSTORE` when CONDSTORE and ENABLE are advertised.
+  (refused under `LOGINDISABLED`); SMTP `AUTH PLAIN`, then `LOGIN`. IMAP
+  signs in as `username`, SMTP as `smtpUsername` when given, else
+  `username`. After login, `ENABLE CONDSTORE` when CONDSTORE and ENABLE are
+  advertised.
+- **User names** (`setup` and the connection test): a request may carry
+  `imapUsernameFallback` only when the client derived `username` from a
+  preset's guidance (the owner typed nothing); it must be the full address
+  whose name part is `username` (at setup, equal to `emailAddress`), else
+  `setup:username-fallback` before any connection. If the first IMAP sign-in
+  fails with category `auth`, the fallback is tried **once** on a fresh
+  connection; nothing else is retried, and never more than two attempts.
+  Both rejected => one `auth` error (`imap:auth:both-forms`). The name that
+  worked is stored as `username`, with `imapUsernameForm` = `local-part` or
+  `email-address` (absent for a typed name), and
+  the test's `imap_auth` step message names the form, never the address. A
+  typed user name is never altered or retried. `smtpUsername` is stored only
+  when it differs from the stored `username`. Configs written before these
+  fields existed load unchanged (`tests/usernames.rs`). The runtime adapter
+  never retries sign-in with another name.
 - **Mailboxes:** `LIST "" "*"` with SPECIAL-USE attributes. Without
   SPECIAL-USE (or XLIST) a short English name map (`FALLBACK_NAMES`) applies
   to top-level folders or `INBOX<delim><name>`, exact case-insensitive, each
@@ -206,7 +225,7 @@ BODY.PEEK[HEADER.FIELDS (REFERENCES IN-REPLY-TO)]`), at most 100 UIDs per
   mutations, appends and sends never are. `disconnect` logs out both
   connections.
 - **Identity:** one identity, `primary`, the account address;
-  `provider_confirmed` is true when the login name is that address (the
+  `provider_confirmed` is true when the SMTP login name is that address (the
   closest confirmation IMAP/SMTP offers).
 
 ## Idle footprint
@@ -251,6 +270,11 @@ recoverable, a missing copy is not).
   readable source the preset stays out (use Custom).
 - Zoho: zoho.com data center hosts only; other regions use Custom.
 - GMX: gmx.com only (gmx.net/.de not verified).
+- **User-name guidance** (`presets::username_guidance`): only `icloud`
+  has one: IMAP the name part, then the full address once; SMTP the full
+  address, as Apple's page (read 2026-11-30) documents. The web UI mirrors
+  this table (`apps/web/src/features/settings/usernames.ts`) and derives the
+  names; the guidance is not part of the HTTP preset object. Not live-tested.
 - No Gmail or Microsoft presets (they use their API adapters). Notes never
   suggest disabling two-factor authentication or iCloud Advanced Data
   Protection.
@@ -291,6 +315,12 @@ the fakes; `OFFTRAY_SKIP_PROTOCOL_TESTS=1` skips them visibly):
   failure, timeouts, IDLE (signal, cancel, unsupported, keepalive, reconnect).
 - `policy.rs`: endpoint matrix, presets, factory `setup` and
   `create_adapter`.
+- `usernames.rs`: iCloud guidance; old configs still load; name-part-only
+  and full-address-only servers (one retry, form recorded and reported);
+  both rejected (exactly two IMAP attempts in the fake's auth log); wrong
+  password (two attempts, no more); SMTP signing in with the separate user
+  name (the sink's auth log); typed user names never altered or retried;
+  malformed fallbacks refused before connecting.
 - `logs.rs`: no secrets or content in logs at TRACE.
 - `conformance.rs`: the shared conformance suite for `imap_full` and
   `imap_minimal`.

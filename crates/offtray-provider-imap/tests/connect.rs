@@ -423,6 +423,8 @@ fn settings(h: &common::Harness, allow_private_network: bool) -> ImapSmtpSetting
         auth: PasswordAuth {
             auth_type: PasswordAuthType::Password,
             username: USER.to_owned(),
+            smtp_username: None,
+            imap_username_fallback: None,
             password: PASSWORD.to_owned(),
         },
         allow_private_network,

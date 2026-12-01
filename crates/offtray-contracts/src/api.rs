@@ -410,8 +410,28 @@ pub enum PasswordAuthType {
 pub struct PasswordAuth {
     #[serde(rename = "type")]
     pub auth_type: PasswordAuthType,
-    /// 1-320 characters.
+    /// IMAP user name (1-320 characters); also the SMTP user name when
+    /// `smtp_username` is absent.
     pub username: String,
+    /// SMTP user name when it differs from the IMAP one (1-320 characters).
+    /// Apple's iCloud Mail settings, for example, give the name part of the
+    /// address for IMAP and the full address for SMTP. Not a secret.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub smtp_username: Option<String>,
+    /// Full address to try once for IMAP if the server rejects `username`
+    /// (3-320 characters). Only sent by a client that derived `username` from
+    /// a preset's documented default, never for a typed user name. The
+    /// provider accepts it only as `username` + `@` + domain.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub imap_username_fallback: Option<String>,
     /// App-specific password where the provider offers one (1-1024
     /// characters). Stored in the secret store, never in the database or logs.
     pub password: String,
@@ -422,6 +442,8 @@ impl fmt::Debug for PasswordAuth {
         f.debug_struct("PasswordAuth")
             .field("auth_type", &self.auth_type)
             .field("username", &self.username)
+            .field("smtp_username", &self.smtp_username)
+            .field("imap_username_fallback", &self.imap_username_fallback)
             .field("password", &Redacted)
             .finish()
     }
@@ -500,6 +522,10 @@ pub struct GmailAccountRequest {
 }
 
 /// Discriminated by `provider`.
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one short-lived value per account-creation request; boxing would change the variant's shape for every caller"
+)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "provider", rename_all = "kebab-case")]
 pub enum CreateAccountRequest {
@@ -1377,6 +1403,13 @@ impl Validate for ServerStatus {
 impl Validate for PasswordAuth {
     fn validate_into(&self, v: &mut Validator) {
         v.str_len("username", &self.username, 1, 320);
+        v.opt_str_len("smtpUsername", self.smtp_username.as_deref(), 1, 320);
+        v.opt_str_len(
+            "imapUsernameFallback",
+            self.imap_username_fallback.as_deref(),
+            3,
+            320,
+        );
         v.str_len("password", &self.password, 1, 1024);
     }
 }

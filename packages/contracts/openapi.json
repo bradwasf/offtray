@@ -999,7 +999,9 @@
       "PasswordAuth": {
         "additionalProperties": false,
         "properties": {
+          "imapUsernameFallback": { "maxLength": 320, "minLength": 3, "type": "string" },
           "password": { "maxLength": 1024, "minLength": 1, "type": "string" },
+          "smtpUsername": { "maxLength": 320, "minLength": 1, "type": "string" },
           "type": { "const": "password", "type": "string" },
           "username": { "maxLength": 320, "minLength": 1, "type": "string" }
         },

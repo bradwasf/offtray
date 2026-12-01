@@ -10,9 +10,13 @@ use offtray_contracts::provider::{ProviderError, SecretJson};
 use serde::{Deserialize, Serialize};
 
 use crate::endpoint::{Resolver, SystemResolver};
+use crate::presets::UsernameForm;
 
 /// Secret-free account configuration produced by `setup` and persisted by the
 /// host.
+///
+/// Fields added after version 1 shipped are optional (`#[serde(default)]`),
+/// so configs stored before them keep loading unchanged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ImapSmtpConfig {
@@ -20,8 +24,16 @@ pub struct ImapSmtpConfig {
     pub version: u8,
     pub imap: ServerEndpoint,
     pub smtp: ServerEndpoint,
-    /// Login name for IMAP and SMTP.
+    /// IMAP login name; also SMTP's when `smtp_username` is `None`. After a
+    /// setup that used a preset's derivation, the form that worked.
     pub username: String,
+    /// SMTP login name when it differs from `username`. Not a secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smtp_username: Option<String>,
+    /// Which derived form of the address IMAP accepted at setup, when the
+    /// user name was derived from a preset's guidance rather than typed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imap_username_form: Option<UsernameForm>,
     /// The account's own address: its single sending identity.
     pub email_address: String,
     pub display_name: String,
@@ -54,6 +66,11 @@ impl ImapSmtpConfig {
         {
             return Err(invalid("username"));
         }
+        if let Some(smtp) = &config.smtp_username
+            && (smtp.is_empty() || smtp.len() > 320 || has_control(smtp))
+        {
+            return Err(invalid("smtpUsername"));
+        }
         if config.email_address.len() < 3 || config.email_address.len() > 320 {
             return Err(invalid("emailAddress"));
         }
@@ -61,6 +78,11 @@ impl ImapSmtpConfig {
             offtray_tls::parse_ca_pem(pem).map_err(|_| invalid("extraCaPem"))?;
         }
         Ok(config)
+    }
+
+    /// The login name used for SMTP.
+    pub fn smtp_login(&self) -> &str {
+        self.smtp_username.as_deref().unwrap_or(&self.username)
     }
 }
 

@@ -376,6 +376,8 @@ impl ConformanceHarness for ImapHarness {
                 security: TransportSecurity::Tls,
             },
             username: owner.clone(),
+            smtp_username: None,
+            imap_username_form: None,
             email_address: owner,
             display_name: fixture.owner.name.clone().unwrap_or_default(),
             preset_id: Some("custom".to_owned()),

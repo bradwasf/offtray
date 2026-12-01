@@ -35,7 +35,7 @@ use offtray_provider_imap::{
 use offtray_testkit_protocols::{
     CertVariant, DEFAULT_PASSWORD, DEFAULT_USER, FakeServers, FlagMode, IMAP_HOST, ImapServer,
     ImapStartRequest, Pki, PkiRequest, ReceivedMessage, SMTP_HOST, SmtpServer, SmtpStartRequest,
-    SyntheticMessage, TlsMode, TlsSpec,
+    SyntheticMessage, TlsMode, TlsSpec, User,
 };
 
 pub const USER: &str = DEFAULT_USER;
@@ -108,6 +108,9 @@ pub struct Profile {
     /// Server TLS constraints: (min, max) versions and OpenSSL group list.
     pub versions: Option<(&'static str, &'static str)>,
     pub curve: Option<&'static str>,
+    /// Accounts of the IMAP fake / SMTP sink (default: `USER`/`PASSWORD`).
+    pub imap_users: Option<Vec<User>>,
+    pub smtp_users: Option<Vec<User>>,
 }
 
 impl Default for Profile {
@@ -121,6 +124,8 @@ impl Default for Profile {
             disable: Vec::new(),
             versions: None,
             curve: None,
+            imap_users: None,
+            smtp_users: None,
         }
     }
 }
@@ -189,15 +194,16 @@ impl Harness {
         if !profile.disable.is_empty() {
             imap_request = imap_request.disable(&profile.disable);
         }
+        if let Some(users) = &profile.imap_users {
+            imap_request = imap_request.users(users.clone());
+        }
         let imap = fakes.imap_start(&imap_request).await.unwrap();
-        let smtp = fakes
-            .smtp_start(&SmtpStartRequest::new(tls_spec(
-                profile.smtp_mode,
-                &smtp_pki,
-                &profile,
-            )))
-            .await
-            .unwrap();
+        let mut smtp_request =
+            SmtpStartRequest::new(tls_spec(profile.smtp_mode, &smtp_pki, &profile));
+        if let Some(users) = &profile.smtp_users {
+            smtp_request = smtp_request.users(users.clone());
+        }
+        let smtp = fakes.smtp_start(&smtp_request).await.unwrap();
         let resolver = Arc::new(TestResolver::default());
         let factory = ImapSmtpProviderFactory::with_runtime(RuntimeOptions {
             resolver: Arc::clone(&resolver) as Arc<dyn Resolver>,
@@ -259,6 +265,8 @@ impl Harness {
             imap: self.imap_endpoint(),
             smtp: self.smtp_endpoint(),
             username: USER.to_owned(),
+            smtp_username: None,
+            imap_username_form: None,
             email_address: USER.to_owned(),
             display_name: "Test User".to_owned(),
             preset_id: Some("custom".to_owned()),

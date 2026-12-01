@@ -42,14 +42,41 @@ global email system"
 ([iCloud data security overview](https://support.apple.com/en-us/102651)), so
 IMAP access works either way.
 
-## User name
+## User names
 
-The preset tells you to use your full iCloud Mail address as the user name,
-and Offtray uses one user name for both IMAP and SMTP. Apple's page says the
-IMAP user name is usually the part before the `@` (trying the full address if
-that fails), and that SMTP uses the full address. Which form iCloud's IMAP
-server accepts with the full address has **not been verified** against the
-live service.
+Apple's [settings page](https://support.apple.com/en-us/102525) (read
+2026-11-30) gives different user names for the two servers:
+
+- IMAP: "This is usually the name of your iCloud Mail email address (for
+  example, johnappleseed, not johnappleseed@icloud.com). If your email client
+  app can't connect to iCloud Mail using just the name of your email address,
+  try using the full address."
+- SMTP: "Your full iCloud Mail email address (for example,
+  johnappleseed@icloud.com, not johnappleseed)."
+
+Offtray follows that without guessing which form your account needs:
+
+1. The add-account form asks only for your iCloud Mail address and the
+   app-specific password. It shows the user names it will use: the part
+   before the `@` for IMAP (with the full address as the one alternative) and
+   the full address for SMTP. You can change either under **Advanced: user
+   names**.
+2. When you have not typed an IMAP user name, Offtray signs in to IMAP with
+   the name part. Only if iCloud rejects that sign-in as a wrong user name or
+   password does it try **once** more with the full address. It never tries
+   more than these two, to avoid locking your account. Other failures (no
+   connection, TLS, timeouts) are not retried.
+3. The connection test says which form worked ("the name part of your email
+   address" or "your full email address"), and the form that worked is stored
+   with the account, so later connections use it directly. If both are
+   rejected, you get one error saying so; check the app-specific password.
+4. A user name you type under Advanced is used exactly as typed and never
+   retried with another form.
+
+This behaviour is tested against local protocol fakes (a server that accepts
+only the name part, one that accepts only the full address, one that accepts
+neither, and an SMTP server that checks the separate user name). It has **not
+been tested against iCloud itself.**
 
 ## Hide My Email
 

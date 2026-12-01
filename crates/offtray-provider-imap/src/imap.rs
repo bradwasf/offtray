@@ -62,7 +62,10 @@ pub struct Connector {
     pub smtp: ServerEndpoint,
     pub allow_private_network: bool,
     pub extra_ca_pem: Option<String>,
+    /// IMAP login name (and SMTP's when `smtp_username` is `None`).
     pub username: String,
+    /// SMTP login name when it differs from the IMAP one.
+    pub smtp_username: Option<String>,
     pub password: String,
     pub resolver: Arc<dyn Resolver>,
     pub timeouts: Timeouts,
@@ -83,6 +86,7 @@ impl Connector {
         allow_private_network: bool,
         extra_ca_pem: Option<String>,
         username: String,
+        smtp_username: Option<String>,
         password: String,
         resolver: Arc<dyn Resolver>,
         timeouts: Timeouts,
@@ -93,11 +97,17 @@ impl Connector {
             allow_private_network,
             extra_ca_pem,
             username,
+            smtp_username,
             password,
             resolver,
             timeouts,
             tls: OnceCell::new(),
         }
+    }
+
+    /// The login name used for SMTP.
+    pub fn smtp_login(&self) -> &str {
+        self.smtp_username.as_deref().unwrap_or(&self.username)
     }
 
     /// The TLS policy client, built once (loading the system roots off the
@@ -155,7 +165,22 @@ impl Connector {
         endpoint: &ValidatedEndpoint,
         cancel: &CancellationToken,
     ) -> Result<ImapSession, ConnectFailure> {
-        let work = self.open_inner(endpoint);
+        self.open_imap_as(endpoint, &self.username, cancel).await
+    }
+
+    /// Like `open_imap_at`, signing in as `username` instead of the
+    /// configured name (the one documented fallback of account setup).
+    #[allow(
+        clippy::result_large_err,
+        reason = "rare setup failure carrying its TLS details"
+    )]
+    pub async fn open_imap_as(
+        &self,
+        endpoint: &ValidatedEndpoint,
+        username: &str,
+        cancel: &CancellationToken,
+    ) -> Result<ImapSession, ConnectFailure> {
+        let work = self.open_inner(endpoint, username);
         tokio::select! {
             () = cancel.cancelled() => Err(ConnectFailure::at(Stage::Connect, ProviderError::cancelled())),
             r = tokio::time::timeout(self.timeouts.connect, work) => match r {
@@ -176,6 +201,7 @@ impl Connector {
     async fn open_inner(
         &self,
         endpoint: &ValidatedEndpoint,
+        username: &str,
     ) -> Result<ImapSession, ConnectFailure> {
         let connect_fail = |e: ProviderError| ConnectFailure::at(Stage::Connect, e);
         let tls = self.client_tls().await.map_err(connect_fail)?;
@@ -234,7 +260,7 @@ impl Connector {
         let plain = pre_auth.contains("AUTH=PLAIN");
         let session = if plain {
             let auth = PlainAuth {
-                username: self.username.clone(),
+                username: username.to_owned(),
                 password: self.password.clone(),
             };
             client.authenticate("PLAIN", auth).await
@@ -245,7 +271,7 @@ impl Connector {
                     .with_diagnostic("imap:no-auth-mechanism"),
             ));
         } else {
-            client.login(&self.username, &self.password).await
+            client.login(username, &self.password).await
         };
         let session = session.map_err(|(e, _)| {
             let mut error = imap_error(e).into_provider();

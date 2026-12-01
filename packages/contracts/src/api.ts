@@ -220,7 +220,24 @@ export type ServerStatus = z.infer<typeof ServerStatus>;
 
 export const PasswordAuth = z.object({
   type: z.literal('password'),
+  /** IMAP user name; also the SMTP user name when `smtpUsername` is absent. */
   username: z.string().min(1).max(320),
+  /**
+   * SMTP user name when it differs from the IMAP one. Some providers document
+   * different forms for the two servers: Apple's iCloud Mail settings give the
+   * name part of the address (without `@icloud.com`) for IMAP and the full
+   * address for SMTP. Absent: SMTP uses `username`. Not a secret.
+   */
+  smtpUsername: z.string().min(1).max(320).optional(),
+  /**
+   * Full address to try ONCE for IMAP if the server rejects `username`. Sent
+   * only by a client that derived `username` itself from a preset's documented
+   * default (iCloud: the name part first, the full address if that fails),
+   * never when the owner typed the user name. Must be `username` + `@` +
+   * domain (and, when creating an account, equal `emailAddress`); the server
+   * refuses anything else. At most two IMAP sign-in attempts result.
+   */
+  imapUsernameFallback: z.string().min(3).max(320).optional(),
   /** App-specific password where the provider offers one. Stored in the secret store, never in the database or logs. */
   password: z.string().min(1).max(1024),
 });

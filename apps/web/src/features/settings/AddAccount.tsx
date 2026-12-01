@@ -26,6 +26,7 @@ import { cx } from '../../lib/cx';
 import { isLoopbackHost } from '../../lib/origins';
 import { openExternal, safeExternalUrl } from '../../lib/shell';
 import { CopyButton } from '../setup/shared';
+import { STEP_FAILURE, buildAuth, deriveUsernames, firstFailure, guidanceFor } from './usernames';
 
 const STATUS_TEXT: Record<ProviderPreset['status'], string> = {
   'live-tested': 'Tested with the live service',
@@ -196,6 +197,8 @@ function AccountForm({
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
+  const [smtpUsername, setSmtpUsername] = useState('');
+  const [separateSmtp, setSeparateSmtp] = useState(false);
   const [password, setPassword] = useState('');
   const [imapHost, setImapHost] = useState(preset?.imap?.host ?? '');
   const [imapPort, setImapPort] = useState(String(preset?.imap?.port ?? 993));
@@ -210,10 +213,21 @@ function AccountForm({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // Presets whose provider documents different user names (iCloud) ask only
+  // for the address and derive them; the owner can override under Advanced.
+  const guidance = guidanceFor(preset?.id);
+  const derived = guidance ? deriveUsernames(guidance, email) : null;
+  const auth = buildAuth({
+    email,
+    password,
+    username,
+    smtpUsername: guidance || separateSmtp ? smtpUsername : '',
+    guidance,
+  });
   const settings = (): ImapSmtpSettings => ({
     imap: { host: imapHost.trim(), port: Number(imapPort), security: imapSec },
     smtp: { host: smtpHost.trim(), port: Number(smtpPort), security: smtpSec },
-    auth: { type: 'password', username: (username || email).trim(), password },
+    auth,
     allowPrivateNetwork: preset ? false : allowPrivate,
     ...(!preset && caPem.trim() ? { extraCaPem: caPem.trim() } : {}),
   });
@@ -295,14 +309,16 @@ function AccountForm({
           autoComplete="off"
           onChange={(e) => setEmail(e.target.value)}
         />
-        <TextField
-          label="Username"
-          hint="Usually your email address"
-          value={username}
-          placeholder={email}
-          autoComplete="off"
-          onChange={(e) => setUsername(e.target.value)}
-        />
+        {guidance ? null : (
+          <TextField
+            label="Username"
+            hint="Usually your email address"
+            value={username}
+            placeholder={email}
+            autoComplete="off"
+            onChange={(e) => setUsername(e.target.value)}
+          />
+        )}
         <TextField
           label={passwordLabel}
           type="password"
@@ -317,6 +333,77 @@ function AccountForm({
           onChange={(e) => setPassword(e.target.value)}
         />
       </div>
+      {guidance ? (
+        <div className="derived-names">
+          <p className="check-row__hint" aria-live="polite" data-testid="derived-names">
+            {auth.username && (derived || username.trim()) ? (
+              <>
+                Signs in to incoming mail as <code>{auth.username}</code>
+                {auth.imapUsernameFallback ? (
+                  <>
+                    {' '}
+                    (or <code>{auth.imapUsernameFallback}</code>, tried once if that isn’t accepted)
+                  </>
+                ) : null}{' '}
+                and sends as <code>{auth.smtpUsername ?? auth.username}</code>.
+              </>
+            ) : (
+              'Your user names are derived from your email address.'
+            )}
+          </p>
+          <details className="advanced" open={username || smtpUsername ? true : undefined}>
+            <summary>Advanced: user names</summary>
+            <div className="advanced__body">
+              <p className="check-row__hint">
+                Leave these empty to use the names above. A user name you type is used exactly as
+                typed, with no second attempt.
+              </p>
+              <div className="form-grid">
+                <TextField
+                  label="Incoming mail (IMAP) user name"
+                  value={username}
+                  placeholder={derived?.imap ?? ''}
+                  autoComplete="off"
+                  onChange={(e) => setUsername(e.target.value)}
+                />
+                <TextField
+                  label="Outgoing mail (SMTP) user name"
+                  value={smtpUsername}
+                  placeholder={derived?.smtp ?? ''}
+                  autoComplete="off"
+                  onChange={(e) => setSmtpUsername(e.target.value)}
+                />
+              </div>
+            </div>
+          </details>
+        </div>
+      ) : null}
+      {!preset ? (
+        <div className="separate-smtp">
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={separateSmtp}
+              onChange={(e) => setSeparateSmtp(e.target.checked)}
+            />
+            <span>
+              Use a different user name for sending
+              <span className="check-row__hint">
+                Only if your provider gives a separate user name for outgoing mail (SMTP).
+              </span>
+            </span>
+          </label>
+          {separateSmtp ? (
+            <TextField
+              label="User name for sending (SMTP)"
+              value={smtpUsername}
+              placeholder={(username || email).trim()}
+              autoComplete="off"
+              onChange={(e) => setSmtpUsername(e.target.value)}
+            />
+          ) : null}
+        </div>
+      ) : null}
       {!preset ? (
         <fieldset className="server-fields">
           <legend>Servers</legend>
@@ -399,6 +486,11 @@ function AccountForm({
         </fieldset>
       ) : null}
 
+      {result && !result.ok && firstFailure(result) ? (
+        <Banner tone="danger" icon={<TriangleExclamationPoint />} role="alert">
+          {STEP_FAILURE[firstFailure(result) ?? 'resolve']}
+        </Banner>
+      ) : null}
       {result ? (
         <ol className="test-steps" aria-label="Connection test">
           {result.steps.map((s) => (

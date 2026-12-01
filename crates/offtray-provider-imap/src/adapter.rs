@@ -190,6 +190,7 @@ impl ImapSmtpAdapter {
             config.allow_private_network,
             config.extra_ca_pem.clone(),
             config.username.clone(),
+            config.smtp_username.clone(),
             password,
             Arc::clone(&runtime.resolver),
             runtime.timeouts,
@@ -352,10 +353,10 @@ impl ProviderAdapter for ImapSmtpAdapter {
             address: self.config.email_address.clone(),
             is_default: true,
             // IMAP/SMTP cannot confirm From addresses; the closest is that the
-            // address is the login both servers authenticated.
+            // address is the login the sending (SMTP) server authenticated.
             provider_confirmed: self
                 .config
-                .username
+                .smtp_login()
                 .eq_ignore_ascii_case(&self.config.email_address),
         }])
     }
