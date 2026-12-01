@@ -160,6 +160,7 @@ impl ConformanceHarness for GmailHarness {
             stall: true,
             sent_envelopes: true,
             unconfirmed_identity: true,
+            push_reports_connect: false,
         }
     }
 

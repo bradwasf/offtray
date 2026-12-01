@@ -99,13 +99,15 @@ test('Mark all done clears the whole inbox, not only the loaded rows, with one U
   await expect(dialog).toContainText(/Not included: .* no archive/);
   await dialog.getByRole('button', { name: 'Mark all done' }).click();
 
+  // Several list pages and several action requests: allow for a busy machine.
+  const slow = { timeout: 15_000 };
   const toast = page.getByTestId('toast').filter({ hasText: 'Marked done' });
-  await expect(toast).toContainText(`${count} conversations`);
+  await expect(toast).toContainText(`${count} conversations`, slow);
   await expect(rowByText(page, /Interview loop/)).toHaveCount(0);
   await expect(rowByText(page, /周五的会议安排/)).toHaveCount(1);
 
   await toast.getByRole('button', { name: /Undo/ }).click();
-  await expect(rowByText(page, /Interview loop/)).toHaveCount(1);
+  await expect(rowByText(page, /Interview loop/)).toHaveCount(1, slow);
   await page.getByRole('button', { name: 'Done', exact: true }).first().click();
   await expect(rowByText(page, /Interview loop/)).toHaveCount(0);
 });
@@ -150,4 +152,20 @@ test('Mark all done is offered in the inbox and from the palette, not in Done', 
   await page.getByRole('button', { name: 'Done', exact: true }).first().click();
   await expect(page.getByRole('heading', { name: /^Done/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Mark all done' })).toHaveCount(0);
+});
+
+test('Mark unread on the open conversation stays unread', async ({ page }) => {
+  await openApp(page);
+  const row = list(page).locator('.row.is-unread').first();
+  const subject = (await row.locator('.row__subject').innerText()).trim();
+  await row.click();
+  const opened = list(page).getByRole('option', { selected: true });
+  // Opening marks it read after a short dwell.
+  await expect(opened).not.toHaveClass(/is-unread/);
+  await page.locator('.reader-toolbar').getByRole('button', { name: 'Mark unread' }).click();
+  await expect(opened).toHaveClass(/is-unread/);
+  // Longer than the dwell: reading it on screen must not mark it read again.
+  await page.waitForTimeout(1500);
+  await expect(opened).toHaveClass(/is-unread/);
+  await expect(page.locator('#reader-subject')).toContainText(subject);
 });

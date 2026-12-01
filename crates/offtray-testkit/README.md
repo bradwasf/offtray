@@ -65,7 +65,8 @@ packs' generation instant.
        fn name(&self) -> &str { "imap_fake" }                      // test-name prefix
        fn capabilities(&self) -> ProviderCapabilities { /* what connect must report */ }
        fn features(&self) -> Features { Features { expire_cursor: true, reset_inbox: true, stall: true,
-                                                   sent_envelopes: true, unconfirmed_identity: true } }
+                                                   sent_envelopes: true, unconfirmed_identity: true,
+                                                  push_reports_connect: false } }
        fn raw_fidelity(&self) -> RawFidelity { RawFidelity::Exact } // or Headers
        fn now(&self) -> Instant { DEFAULT_NOW }                    // 2026-01-15T12:00:00Z
        async fn create_adapter(&self, fixture: &ConformanceFixture)
@@ -161,7 +162,9 @@ Assertions return failures; nothing panics.
   is returned as `Ok(Rejected)` with an error, nothing sent.
 - Drafts: save, replace (old gone), delete, delete again is a no-op.
 - Push: `wait_for_changes` blocks, wakes `Changed` on new mail, honours
-  cancellation; without `push` it returns `Unsupported`.
+  cancellation; without `push` it returns `Unsupported`. With
+  `features.push_reports_connect` the first call must return `Changed`
+  (the channel has just opened) before the rest is checked.
 
 Inapplicable cases are reported `ignored, <reason>` (missing capability,
 the capability being present for "missing capability" cases, the other

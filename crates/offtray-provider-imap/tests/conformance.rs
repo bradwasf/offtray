@@ -314,6 +314,7 @@ impl ConformanceHarness for ImapHarness {
             sent_envelopes: true,
             // One identity per IMAP/SMTP account.
             unconfirmed_identity: false,
+            push_reports_connect: true,
         }
     }
 

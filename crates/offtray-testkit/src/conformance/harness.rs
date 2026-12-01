@@ -94,6 +94,9 @@ pub struct Features {
     pub stall: bool,
     pub sent_envelopes: bool,
     pub unconfirmed_identity: bool,
+    /// The adapter reports `ChangeWait::Changed` once when its push channel
+    /// has just been opened (IMAP IDLE), before it parks.
+    pub push_reports_connect: bool,
 }
 
 /// How exactly `fetch_raw` must reproduce the fixture bytes.

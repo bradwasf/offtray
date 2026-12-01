@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 export interface AppOptions {
   scenario?: 'default' | 'empty' | 'hostile' | 'large';
@@ -72,3 +72,24 @@ export const storageSnapshot = (page: Page) =>
     local: Object.fromEntries(Object.entries(localStorage)),
     session: Object.fromEntries(Object.entries(sessionStorage)),
   }));
+
+/**
+ * Puts the caret at the start of a text area (above the signature). Done
+ * directly: the key chord for "start of text" differs between platforms.
+ */
+export const caretToStart = (textarea: Locator) =>
+  textarea.evaluate((el: HTMLTextAreaElement) => {
+    el.focus();
+    el.setSelectionRange(0, 0);
+  });
+
+/**
+ * Whether this browser has the WebAuthn API at all. Playwright's WebKit on
+ * Linux does not, and the UI then says so instead of explaining the address.
+ */
+export const hasPasskeyApi = (page: Page) =>
+  page.evaluate(
+    () =>
+      typeof window.PublicKeyCredential === 'function' &&
+      typeof navigator.credentials?.create === 'function',
+  );

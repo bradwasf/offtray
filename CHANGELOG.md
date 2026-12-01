@@ -59,6 +59,17 @@ once it makes releases. There are no releases yet.
 - Documentation: README, self-hosting, providers, security, architecture
   decision records, development guides, acceptance matrix.
 
+### Fixed
+
+- "Mark unread" on the open conversation stays unread: reading on screen no
+  longer marks it read again after the dwell. Found by the first Linux CI
+  run, where the timing differs.
+- IMAP: mail that arrived between a sync and the IDLE connection being ready
+  could go unnoticed until the next change or the keepalive. A newly opened
+  IDLE connection now reports one change, so the engine syncs once more.
+- Demo fixture packs are byte-identical on every platform (the PNG writer no
+  longer depends on zlib's architecture-specific match finder).
+
 ### Security
 
 Fixes for the independent review of December 2026

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openApp, rowByText } from './helpers';
+import { caretToStart, openApp, rowByText } from './helpers';
 
 test('autosave, conflict that never overwrites silently, and Undo Send restoring the draft', async ({
   page,
@@ -17,7 +17,7 @@ test('autosave, conflict that never overwrites silently, and Undo Send restoring
   await composer.getByLabel('Subject').fill('Plan for Thursday');
   const body = composer.getByRole('textbox', { name: 'Message' });
   await body.click();
-  await body.press('ControlOrMeta+ArrowUp');
+  await caretToStart(body);
   await body.pressSequentially('Draft agenda below. ');
   await expect(composer.getByRole('status')).toHaveText(/Saved/, { timeout: 5000 });
 

@@ -383,7 +383,9 @@ pub struct SendOutcome {
 /// Result of [`ProviderAdapter::wait_for_changes`](super::ProviderAdapter::wait_for_changes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ChangeWait {
-    /// The provider signalled a change: run an incremental sync.
+    /// The provider signalled a change: run an incremental sync. An adapter
+    /// also reports this once when its push channel has just been opened or
+    /// reopened, because it cannot rule out changes from before it listened.
     Changed,
     /// The wait ended without a signal (for example the IMAP IDLE refresh
     /// interval elapsed). The engine may wait again; a sync is optional.

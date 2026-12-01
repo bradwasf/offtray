@@ -191,6 +191,7 @@ impl ConformanceHarness for MockHarness {
             stall: true,
             sent_envelopes: true,
             unconfirmed_identity: true,
+            push_reports_connect: false,
         }
     }
 

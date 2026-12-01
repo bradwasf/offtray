@@ -87,12 +87,29 @@ function ConversationView({ id, mode }: { id: ConversationId; mode: LayoutMode }
   const conv = detail?.conversation;
   const account = conv ? accounts.get(conv.accountId) : undefined;
 
-  // Mark read after a short dwell, so arrowing through the list doesn't mark everything read.
+  // Mark read after a short dwell, so arrowing through the list doesn't mark
+  // everything read. Once per time a conversation is opened, and again only
+  // when a new message arrives in it: otherwise "Mark unread" on the open
+  // conversation would be undone moments later.
+  // (This component is mounted per opened conversation, so the note starts empty.)
+  const autoRead = useRef<{ id: ConversationId; messages: number } | null>(null);
+  const convId = conv?.id;
+  const unread = (conv?.unreadCount ?? 0) > 0;
+  const messageCount = conv?.messageCount ?? 0;
   useEffect(() => {
-    if (!conv || conv.unreadCount === 0 || !prefs.markReadOnOpen) return;
-    const t = setTimeout(() => void triage(ctx, { type: 'mark_read', ids: [conv.id] }), 600);
+    if (!convId) return;
+    const seen = autoRead.current;
+    if (seen && seen.id === convId && seen.messages >= messageCount) return;
+    const settle = () => {
+      autoRead.current = { id: convId, messages: messageCount };
+    };
+    if (!unread || !prefs.markReadOnOpen) return settle();
+    const t = setTimeout(() => {
+      settle();
+      void triage(ctx, { type: 'mark_read', ids: [convId] });
+    }, 600);
     return () => clearTimeout(t);
-  }, [conv?.id, conv?.unreadCount === 0, prefs.markReadOnOpen, ctx, conv]);
+  }, [convId, unread, messageCount, prefs.markReadOnOpen, ctx]);
 
   const expandedDefault = useMemo(
     () => defaultExpanded(detail),

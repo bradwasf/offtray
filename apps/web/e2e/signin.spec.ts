@@ -1,5 +1,13 @@
 import { expect, type Page, test } from '@playwright/test';
-import { fakeUrl, list, openApp, openSettings, rowByText, storageSnapshot } from './helpers';
+import {
+  caretToStart,
+  fakeUrl,
+  list,
+  openApp,
+  openSettings,
+  rowByText,
+  storageSnapshot,
+} from './helpers';
 
 const title = (page: Page, name: string | RegExp) => page.getByRole('heading', { level: 1, name });
 
@@ -119,7 +127,7 @@ test('session ended mid-compose: sign in again and the message comes back', asyn
   await composer.getByLabel('Subject').fill('Budget notes');
   const body = composer.getByRole('textbox', { name: 'Message' });
   await body.click();
-  await body.press('ControlOrMeta+ArrowUp');
+  await caretToStart(body);
   await body.pressSequentially('First part. ');
   await expect(composer.getByRole('status')).toHaveText(/Saved/, { timeout: 5000 });
   await body.pressSequentially('Typed just before the session ended.');

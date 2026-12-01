@@ -119,3 +119,17 @@ export async function openConversation(page: Page, id: string): Promise<void> {
 }
 
 export const reader = (page: Page) => page.getByRole('region', { name: /conversation|reader/i });
+
+/**
+ * Whether this browser has the WebAuthn API at all. Playwright's WebKit on
+ * Linux does not, and the UI then says so instead of explaining the address.
+ */
+export const hasPasskeyApi = (page: Page) =>
+  page.evaluate(
+    () =>
+      typeof window.PublicKeyCredential === 'function' &&
+      typeof navigator.credentials?.create === 'function',
+  );
+
+/** The explanation shown where passkeys cannot be created without the API. */
+export const NO_PASSKEY_API_TEXT = 'This window can’t create passkeys';

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { fakeUrl, list, storageSnapshot } from './helpers';
+import { fakeUrl, hasPasskeyApi, list, storageSnapshot } from './helpers';
 
 const title = (page: Page, name: string | RegExp) => page.getByRole('heading', { level: 1, name });
 
@@ -63,7 +63,13 @@ test('first-run setup, end to end, on a headless server', async ({
     await page.getByRole('button', { name: 'Create passkey' }).click();
     await expect(page.getByText('“Work laptop” is ready.')).toBeVisible();
   } else {
-    await expect(page.getByText(/Passkeys need a domain name/)).toBeVisible();
+    await expect(
+      page.getByText(
+        (await hasPasskeyApi(page))
+          ? /Passkeys need a domain name/
+          : /This window can’t create passkeys/,
+      ),
+    ).toBeVisible();
     await expect(page.getByText(/add a passkey later/i)).toBeVisible();
   }
   await page.getByRole('button', { name: 'Show my recovery codes' }).click();

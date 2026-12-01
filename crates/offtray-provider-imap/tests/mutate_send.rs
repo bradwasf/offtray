@@ -932,6 +932,14 @@ async fn refused_identities_and_senders_are_rejected_before_connecting() {
 async fn idle_reports_new_inbox_mail() {
     let h = harness!(Profile::full());
     let adapter = h.connected().await;
+    // A newly opened IDLE connection reports one change (it cannot know what
+    // arrived before it listened), then parks.
+    assert_eq!(
+        adapter.wait_for_changes(&cancel()).await.unwrap(),
+        ChangeWait::Changed
+    );
+    assert!(!h.commands("EXAMINE").await.is_empty());
+    assert!(h.commands("IDLE").await.is_empty());
     let token = cancel();
     let waiting = tokio::spawn({
         let adapter = std::sync::Arc::new(adapter);
@@ -957,6 +965,10 @@ async fn idle_reports_new_inbox_mail() {
 async fn idle_is_cancellable_promptly() {
     let h = harness!(Profile::full());
     let adapter = h.connected().await;
+    assert_eq!(
+        adapter.wait_for_changes(&cancel()).await.unwrap(),
+        ChangeWait::Changed
+    );
     let token = cancel();
     let child = token.clone();
     tokio::spawn(async move {
@@ -989,6 +1001,10 @@ async fn idle_keepalive_reissues_and_reconnects_after_a_drop() {
     let mut h = harness!(Profile::full());
     h.with_runtime(|r| r.idle_keepalive = Duration::from_millis(100));
     let adapter = h.connected().await;
+    assert_eq!(
+        adapter.wait_for_changes(&cancel()).await.unwrap(),
+        ChangeWait::Changed
+    );
     for _ in 0..3 {
         assert_eq!(
             adapter.wait_for_changes(&cancel()).await.unwrap(),

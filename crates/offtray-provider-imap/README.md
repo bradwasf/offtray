@@ -214,8 +214,10 @@ BODY.PEEK[HEADER.FIELDS (REFERENCES IN-REPLY-TO)]`), at most 100 UIDs per
 - **wait_for_changes:** IDLE on a dedicated INBOX connection (EXAMINE).
   Returns `Changed` on any untagged update, `Quiet` after `idle_keepalive`
   (default 25 min; the connection stays and the next call re-issues IDLE),
-  `Unsupported` without IDLE. A lost connection is re-established with
-  jittered exponential backoff (1 s .. 60 s) and reported as `Changed`.
+  `Unsupported` without IDLE. A connection that was just opened, the first
+  one or a replacement for a lost one (jittered exponential backoff,
+  1 s .. 60 s), is reported as `Changed` once: mail that arrived before it
+  selected the mailbox is never announced on it, so one sync catches up.
   Cancellation drops the IDLE connection at once.
 - **Connections:** one primary IMAP connection used serially (folder
   selection never interleaves), one IDLE connection, one short-lived SMTP

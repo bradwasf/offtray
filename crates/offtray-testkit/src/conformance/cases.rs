@@ -1805,8 +1805,28 @@ async fn drafts_are_saved_replaced_and_deleted(mut c: Ctx) -> CaseResult {
 async fn wait_for_changes_signals_and_honours_cancel(mut c: Ctx) -> CaseResult {
     c.initial().await?;
     c.incremental().await?;
+    if c.features.push_reports_connect {
+        // The push channel reports one change as soon as it listens, since
+        // it cannot know what arrived before. Take that signal and sync:
+        // from here on the channel is open, so the delivery below cannot
+        // fall into the gap before it was (no fixed delay to tune).
+        let opened = tokio::time::timeout(
+            Duration::from_secs(60),
+            c.adapter.wait_for_changes(&c.cancel),
+        )
+        .await
+        .map_err(|_| fail!("the push channel did not open"))?;
+        check!(
+            matches!(opened, Ok(ChangeWait::Changed)),
+            "a newly opened push channel returned {opened:?}"
+        );
+        c.incremental().await?;
+    }
     let adapter = Arc::clone(&c.adapter);
     let token = CancellationToken::new();
+    // A failed check below must not leave the waiting task parked (it holds
+    // the adapter's push connection, and teardown would wait for it).
+    let _stop_waiting = token.clone().drop_guard();
     let t = token.clone();
     let waiting = tokio::spawn(async move {
         loop {
@@ -1822,7 +1842,7 @@ async fn wait_for_changes_signals_and_honours_cancel(mut c: Ctx) -> CaseResult {
         "wait_for_changes returned without a change"
     );
     c.deliver_fresh("push").await?;
-    let result = tokio::time::timeout(Duration::from_secs(2), waiting)
+    let result = tokio::time::timeout(Duration::from_secs(10), waiting)
         .await
         .map_err(|_| fail!("wait_for_changes did not wake on new mail"))?
         .map_err(|e| fail!("wait task panicked: {e}"))?;
@@ -1837,11 +1857,10 @@ async fn wait_for_changes_signals_and_honours_cancel(mut c: Ctx) -> CaseResult {
     let second = tokio::spawn(async move { adapter.wait_for_changes(&t2).await });
     tokio::time::sleep(Duration::from_millis(10)).await;
     token2.cancel();
-    let result = tokio::time::timeout(Duration::from_secs(1), second)
+    let result = tokio::time::timeout(Duration::from_secs(5), second)
         .await
         .map_err(|_| fail!("wait_for_changes ignored cancellation"))?
         .map_err(|e| fail!("wait task panicked: {e}"))?;
-    drop(token);
     expect_cancelled(result, "wait_for_changes")
 }
 

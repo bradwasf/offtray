@@ -1,5 +1,6 @@
 import { Api } from '../support/api';
 import { conversationList, expect, secondDevice, test } from '../support/fixtures';
+import { hasPasskeyApi, NO_PASSKEY_API_TEXT } from '../support/ui';
 
 test.describe('first run against the real server', () => {
   test('unreachable, setup, claim, recovery codes, add mail, inbox', async ({
@@ -24,7 +25,11 @@ test.describe('first run against the real server', () => {
 
     // Loopback HTTP at an IP address: passkeys are unavailable and explained.
     await expect(page.getByRole('heading', { name: 'Secure your access' })).toBeVisible();
-    await expect(page.getByText('Passkeys need a domain name')).toBeVisible();
+    await expect(
+      page.getByText(
+        (await hasPasskeyApi(page)) ? 'Passkeys need a domain name' : NO_PASSKEY_API_TEXT,
+      ),
+    ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Create passkey' })).toHaveCount(0);
 
     // Recovery codes are required before anything else, shown once.
@@ -119,7 +124,11 @@ test('at http://localhost the server says passkeys are unavailable and the UI ex
   await expect(page.getByRole('heading', { name: 'Secure your access' })).toBeVisible();
   // A secure context with a name, but not a registered HTTPS origin: the server's verdict wins.
   await expect(
-    page.getByText('Passkeys need this server’s registered HTTPS address'),
+    page.getByText(
+      (await hasPasskeyApi(page))
+        ? 'Passkeys need this server’s registered HTTPS address'
+        : NO_PASSKEY_API_TEXT,
+    ),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create passkey' })).toHaveCount(0);
   const meta = (await (await page.request.get(`${local}/api/v1/meta`)).json()) as {
