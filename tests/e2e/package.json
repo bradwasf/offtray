@@ -1,0 +1,20 @@
+{
+  "name": "@offtray/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "End-to-end suite: the real offtray-server binary with its embedded web UI, in Chromium and WebKit.",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "playwright test --project=chromium --project=webkit",
+    "test:chromium": "playwright test --project=chromium",
+    "test:webkit": "playwright test --project=webkit"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@offtray/contracts": "workspace:*",
+    "@playwright/test": "^1.65.1",
+    "zod": "^4.6.7"
+  }
+}
