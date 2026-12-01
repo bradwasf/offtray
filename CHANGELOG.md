@@ -45,7 +45,8 @@ once it makes releases. There are no releases yet.
   the rate limits (rate limiting only).
 - `Makefile` front door (`setup`, `server`, `demo`, `check`, `desktop`,
   `audit`, `notices`, `links`), release builds with build paths remapped and
-  verified, `THIRD_PARTY_NOTICES.md`, GitHub Actions workflows (not yet run).
+  verified, `THIRD_PARTY_NOTICES.md`, GitHub Actions workflows for CI and security
+  checks on macOS and Linux (the release workflow has not run yet).
 - End-to-end suite against the real server binary in Chromium and WebKit
   (`tests/e2e`).
 - The desktop app bundles the real server by default; client mode signs in

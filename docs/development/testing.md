@@ -7,24 +7,30 @@ not mocked away.
 
 ## Latest recorded runs
 
-All on the development Mac, 2026-12-01, reported by the project lead (the
-first row by the engineer who made the last change):
+All on 2026-12-01. "Mac" is the development Mac, reported by the project
+lead; "CI" is GitHub Actions on the commit that introduced this table
+revision (`macos-latest` and `ubuntu-latest` runners).
 
-| Suite                                           | Command                                            | Result                            |
-| ----------------------------------------------- | -------------------------------------------------- | --------------------------------- |
-| Rust workspace                                  | `cargo test --workspace`                           | 1069 passed, 0 failed, 57 ignored |
-| Web UI against the fake API (Chromium + WebKit) | `make e2e` (`pnpm --filter @offtray/web test:e2e`) | 149 passed, 1 skipped             |
-| Real server, end to end (Chromium + WebKit)     | `corepack pnpm --filter @offtray/e2e test`         | 86 passed                         |
-| Secret and personal-data audit                  | `bash scripts/secret-audit.sh`                     | no findings                       |
-| Dependency policy, both Cargo workspaces        | `cargo deny check`                                 | ok                                |
+| Suite                                           | Command                                               | Result                                                                       |
+| ----------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Rust workspace                                  | `cargo test --workspace`                              | Mac and CI macOS: 1069 passed, 57 ignored; CI Linux: 1068 passed, 57 ignored |
+| TypeScript unit tests                           | `pnpm test`                                           | 351 passed (Mac and CI Linux)                                                |
+| Web UI against the fake API (Chromium + WebKit) | `make e2e` (`pnpm --filter @offtray/web test:e2e`)    | 159 passed, 1 skipped (Mac and CI Linux)                                     |
+| Real server, end to end (Chromium + WebKit)     | `make e2e-server` (`pnpm --filter @offtray/e2e test`) | 88 passed (Mac and CI Linux)                                                 |
+| Secret and personal-data audit                  | `bash scripts/secret-audit.sh`                        | no findings (Mac and CI Linux)                                               |
+| Dependency policy, both Cargo workspaces        | `cargo deny check`                                    | ok (Mac and CI Linux)                                                        |
 
 Ignored Rust tests include conformance cases that do not apply to an
 adapter's capabilities (each reported with its reason) and opt-in
 measurements such as the idle-footprint tests; the full breakdown was not
-recorded. **Continuous integration:** GitHub Actions workflows exist in
-`.github/workflows/` (CI, security, release) but have **never run**: Actions
-is disabled on the private repository to avoid paid macOS minutes. Every
-result above comes from local runs. See the
+recorded. The Linux count is one lower because the Keychain test only exists
+on macOS.
+
+**Continuous integration:** `.github/workflows/ci.yml` and `security.yml` run
+on every push to `main` and every pull request. The first runs found two
+real bugs (a "Mark unread" that did not stick, a gap in IMAP push), several
+tests that depended on the speed or platform of the development Mac, and one
+Linux-only lint; all are fixed. `release.yml` has never run. See the
 [acceptance matrix](../acceptance-matrix.md) for what has and has not been
 run.
 

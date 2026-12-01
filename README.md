@@ -19,7 +19,8 @@ no OAuth broker and no telemetry. You bring your own hosting.
 >   against Google.
 > - There are no releases and no downloads. The only desktop builds are
 >   ad hoc signed local development builds you make yourself (there is no
->   Apple Developer ID yet). Linux builds have not been run.
+>   Apple Developer ID yet). On Linux the server builds and passes its tests
+>   in CI (x86-64); nobody has run it as a service there yet.
 > - An independent security review found 0 Critical, 0 High, 4 Medium and
 >   5 Low issues. They were fixed, and the reviewer verified the fixes in two
 >   further passes, which turned up one more Medium and two Low issues; at the
@@ -27,9 +28,9 @@ no OAuth broker and no telemetry. You bring your own hosting.
 >   fixed afterwards has not been re-verified
 >   ([report](docs/security/review-2026-12.md)). This is a review, not a
 >   formal audit.
-> - GitHub Actions workflows exist but have never run: Actions is disabled on
->   the private repository. The test evidence comes from local runs
->   ([acceptance matrix](docs/acceptance-matrix.md)).
+> - Continuous integration runs on every change (macOS and Linux). The release
+>   workflow has never run. What has and has not been tested is in the
+>   [acceptance matrix](docs/acceptance-matrix.md).
 > - The mobile web app (PWA), the public website, a container image, Microsoft
 >   accounts, local AI features and push notifications are planned, not built.
 >   See [`docs/implementation-status.md`](docs/implementation-status.md).

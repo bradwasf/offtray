@@ -47,14 +47,14 @@ make notices        # regenerate THIRD_PARTY_NOTICES.md after dependency changes
 ```
 
 The end-to-end suite against the real server binary is
-`corepack pnpm --filter @offtray/e2e test`; desktop changes also need
+`make e2e-server` (`corepack pnpm --filter @offtray/e2e test`); desktop changes also need
 `make check-desktop`. For one crate or package, use the commands underneath
 (`cargo test -p offtray-<crate>`, `pnpm --filter @offtray/<pkg> test`); see
 [`docs/development/README.md`](docs/development/README.md).
 
-The GitHub Actions workflows in `.github/workflows/` have not run yet
-(Actions is disabled while the repository is private), so run the checks
-locally and say in the pull request which ones you ran.
+GitHub Actions runs the same checks on every pull request, on macOS and
+Linux (`.github/workflows/ci.yml` and `security.yml`). Run them locally
+first: a first-time contributor's runs wait for a maintainer's approval.
 
 ## Conventions
 

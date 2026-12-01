@@ -20,9 +20,8 @@ security review with all nine findings addressed. Details in
   [`docs/security/review-2026-12.md`](docs/security/review-2026-12.md)); the
   changes for F-12 and I-11 landed after its last pass and still need an
   independent look.
-- **First CI runs**: the workflows in `.github/workflows/` have never run
-  (Actions is disabled on the private repository); expect small fixes on the
-  first runs.
+- **First release build**: the release workflow in `.github/workflows/` has
+  never run; CI and the security checks run on every change.
 - **Gmail from the desktop app**: opening Google's consent page from the
   sandboxed server needs a shell-side flow the contract does not have yet.
 

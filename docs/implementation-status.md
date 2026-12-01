@@ -34,9 +34,9 @@ history.
 | Real-server end-to-end suite (`tests/e2e`)                                          | Implemented: the real binary in Chromium and WebKit                                                                                                                                                                                              | 86 passed (lead, 2026-12-01)                               |
 | Desktop app (`apps/desktop`)                                                        | Real server bundled; App Sandbox on; host and client mode; ad hoc signed development builds only                                                                                                                                                 | smoke test with the real server; client-mode test          |
 | Build entry points                                                                  | `Makefile` (`make setup`, `server`, `demo`, `check`, `desktop`, `audit`, `notices`, `links`); release builds remap and verify build paths                                                                                                        | `make server`                                              |
-| CI                                                                                  | Workflows written (`.github/workflows/`), never run: GitHub Actions is disabled on the private repository                                                                                                                                        |                                                            |
+| CI                                                                                  | GitHub Actions on every push and pull request: Rust on macOS and Linux, TypeScript, both browser suites, desktop, contract, secret audit, dependency policy, CodeQL. The release workflow has never run                                          |
 | Independent security review                                                         | Done at `0e3a44c` (0 Critical, 0 High, 4 Medium, 5 Low); fixed; two verification passes by the reviewer (`bdfbe5e`, `07b6ce9`) found one more Medium and two Low issues, also fixed; nothing at Medium or above open at the last verified commit | [`security/review-2026-12.md`](security/review-2026-12.md) |
-| Linux                                                                               | Not built or tested                                                                                                                                                                                                                              |                                                            |
+| Linux                                                                               | Builds and passes the test suite and both browser suites in CI (`ubuntu-latest`, x86-64); not yet run as a service by a person; no packages                                                                                                      |
 | PWA, public website, container image, Microsoft Graph, local AI, push notifications | Planned, not built                                                                                                                                                                                                                               |                                                            |
 
 Latest recorded runs (2026-12-01, commit `a95d660`, by the lead): `cargo test --workspace` 1069 passed,
@@ -63,19 +63,19 @@ footprint), `crates/offtray-storage/README.md` (benchmark),
 
 ## Phases
 
-| #   | Phase                                                               | Status                                                                                       |
-| --- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| 1   | Architecture and contracts                                          | Done                                                                                         |
-| 2   | Rust foundations: contracts, storage, security, mail, mock provider | Done                                                                                         |
-| 3   | Engine, server, IMAP/SMTP and Gmail adapters                        | Done against fakes; live-provider tests open                                                 |
-| 4   | Desktop app, setup and bring-your-own-hosting onboarding            | Done as local development builds; signed builds blocked on a Developer ID                    |
-| 5   | Integration, packaging, footprint measurement                       | Done on macOS (real-server suite, desktop with the real server, footprint)                   |
-| 6   | Security and reliability review                                     | Review done; fixes verified by the reviewer in two passes; one later Low fix not re-verified |
-| 7   | Public release of the source                                        | Repository exists, private until the public-source gate passes                               |
+| #   | Phase                                                               | Status                                                                                                                                  |
+| --- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Architecture and contracts                                          | Done                                                                                                                                    |
+| 2   | Rust foundations: contracts, storage, security, mail, mock provider | Done                                                                                                                                    |
+| 3   | Engine, server, IMAP/SMTP and Gmail adapters                        | Done against fakes; live-provider tests open                                                                                            |
+| 4   | Desktop app, setup and bring-your-own-hosting onboarding            | Done as local development builds; signed builds blocked on a Developer ID                                                               |
+| 5   | Integration, packaging, footprint measurement                       | Done on macOS (real-server suite, desktop with the real server, footprint)                                                              |
+| 6   | Security and reliability review                                     | Review done; fixes verified by the reviewer in two passes; one later Low fix not re-verified                                            |
+| 7   | Public release of the source                                        | Public since 2026-12-01, after the secret and personal-data audit, the license review and the documentation pass; CI has run since then |
 
-Still open: live-provider tests, Linux, signed binaries, the PWA, the public
-website, Microsoft accounts, local AI features, push notifications, and the
-first CI runs.
+Still open: live-provider tests, running on Linux outside CI, signed
+binaries, the PWA, the public website, Microsoft accounts, local AI features
+and push notifications.
 
 ## Decisions made by the owner
 
@@ -86,13 +86,13 @@ first CI runs.
 - The backend is one standalone executable with minimal dependencies and a
   low idle footprint.
 - Post-quantum cryptography wherever possible.
+- The source is public (2026-12-01), with CI on GitHub Actions.
 
 ## Decisions made without owner input
 
 - License: Apache-2.0.
 - Bundle identifier `app.offtray.Offtray` (placeholder until the owner
   confirms a domain).
-- The GitHub repository is private until the public-source gate passes.
 
 ## Open prerequisites (owner)
 
