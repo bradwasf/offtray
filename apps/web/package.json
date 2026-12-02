@@ -7,9 +7,9 @@
   "scripts": {
     "dev": "vite",
     "dev:fake": "VITE_FAKE_API=1 vite",
-    "build": "tsc -p tsconfig.json && vite build",
+    "build": "tsc -p tsconfig.json && tsc -p src/sw/tsconfig.json && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p src/sw/tsconfig.json",
     "test": "vitest run",
     "build:e2e": "VITE_FAKE_API=1 vite build --outDir build/e2e --emptyOutDir",
     "test:e2e": "VITE_FAKE_API=1 vite build --outDir build/e2e --emptyOutDir && playwright test --project=chromium --project=webkit",

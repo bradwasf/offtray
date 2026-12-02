@@ -2,9 +2,24 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Zoom is never suppressed. `interactive-widget` lets Chromium shrink the layout for the on-screen keyboard; Safari is handled with visualViewport. -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
     <meta name="referrer" content="no-referrer" />
     <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="%THEME_DARK%" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="%THEME_LIGHT%" media="(prefers-color-scheme: light)" />
+    <meta name="application-name" content="%APP_NAME%" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="%APP_NAME%" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <title>%APP_NAME%</title>
   </head>
   <body>

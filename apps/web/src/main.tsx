@@ -9,6 +9,8 @@ import './styles/screens.css';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 import { applyInitialAppearance } from './app/appearance';
+import { watchInstallState } from './pwa/install';
+import { registerServiceWorker } from './pwa/register';
 
 async function start(): Promise<void> {
   // The fake API is compiled in only when VITE_FAKE_API=1 at build time; this
@@ -21,6 +23,8 @@ async function start(): Promise<void> {
     installFakeApi(setTransport);
   }
   applyInitialAppearance();
+  watchInstallState();
+  registerServiceWorker();
   const root = document.getElementById('root');
   if (root) createRoot(root).render(<App />);
 }
