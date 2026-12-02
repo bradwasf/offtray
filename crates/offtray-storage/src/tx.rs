@@ -18,8 +18,8 @@ use rusqlite::Connection;
 use crate::blobs::BlobId;
 use crate::error::{Result, StorageError};
 use crate::repos::{
-    accounts, auth, blobs as blob_repo, conversations, correspondents, drafts, mailboxes, messages,
-    queues, search, settings, snoozes, sync,
+    accounts, ai_settings, auth, blobs as blob_repo, conversations, correspondents, drafts,
+    mailboxes, messages, queues, search, settings, snoozes, sync,
 };
 use crate::util;
 
@@ -94,6 +94,9 @@ impl<'c> Rx<'c> {
     }
     pub fn host_config(&self) -> settings::HostConfigRepo<'_> {
         settings::HostConfigRepo { rx: self }
+    }
+    pub fn ai_settings(&self) -> ai_settings::AiSettingsRepo<'_> {
+        ai_settings::AiSettingsRepo { rx: self }
     }
     pub fn adapter_state(&self) -> settings::AdapterState<'_> {
         settings::AdapterState { rx: self }
@@ -255,6 +258,9 @@ impl<'c> Tx<'c> {
     }
     pub fn host_config(&self) -> settings::HostConfigMut<'_> {
         settings::HostConfigMut::new(self)
+    }
+    pub fn ai_settings(&self) -> ai_settings::AiSettingsMut<'_> {
+        ai_settings::AiSettingsMut::new(self)
     }
     pub fn adapter_state(&self) -> settings::AdapterStateMut<'_> {
         settings::AdapterStateMut::new(self)
