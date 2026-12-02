@@ -293,6 +293,9 @@ builds, `withGlobalTauri` off. Menu and shortcut commands are delivered as
 
 ### Compared with the legacy Swift shell
 
+The Swift shell was removed from the tree in `0e3a44c` and remains in git
+history.
+
 | Legacy (WKWebView directly)                                         | Tauri                                                                                                                                      | Notes                                                                                                                                                 |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Navigation policy by frame, type and user activation                | URL-only (`on_navigation`)                                                                                                                 | Main-frame-only rules for `about:blank`/`about:srcdoc` cannot be enforced; external links are never opened from navigations, only through the bridge. |

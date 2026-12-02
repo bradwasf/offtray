@@ -101,9 +101,9 @@ demo: $(PNPM_SHIM)/pnpm ## Run the server on synthetic demo data in a throwaway 
 	@echo "demo: two synthetic mail accounts, no provider, no network; keys are plain files next to the data (--key-files), never the Keychain"
 	rm -rf $(DEMO_DIR)
 	mkdir -p $(DEMO_DIR)
-	$(SERVER_DEBUG) init --data-dir $(DEMO_DIR)/data --key-files --demo
+	$(SERVER_DEBUG) init --data-dir $(DEMO_DIR)/data --key-files --demo --listen 127.0.0.1:$(DEMO_PORT)
 	@echo "demo: starting on http://127.0.0.1:$(DEMO_PORT); the owner setup code is printed below"
-	exec $(SERVER_DEBUG) run --data-dir $(DEMO_DIR)/data --listen 127.0.0.1:$(DEMO_PORT) --demo
+	exec $(SERVER_DEBUG) run --data-dir $(DEMO_DIR)/data --demo
 
 clean-demo: ## Delete the demo directory
 	rm -rf $(DEMO_DIR)
