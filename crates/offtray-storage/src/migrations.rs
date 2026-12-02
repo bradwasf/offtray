@@ -43,10 +43,18 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "messages too expensive to display",
         up: |c| c.execute_batch(schema::MIGRATION_5).map_err(Into::into),
     },
+    Migration {
+        version: 6,
+        name: "provider draft synchronization",
+        up: |c| {
+            c.execute_batch(schema::MIGRATION_DRAFT_SYNC)
+                .map_err(Into::into)
+        },
+    },
 ];
 
 /// Schema version this build creates and understands.
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 
 fn migration_2(c: &Connection) -> Result<()> {
     c.execute_batch(schema::MIGRATION_2)?;

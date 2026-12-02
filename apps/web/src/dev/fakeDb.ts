@@ -677,6 +677,7 @@ export class FakeDb {
       attachments,
       updatedAt: iso(this.now()),
       syncState: 'local',
+      syncConflict: false,
     };
     this.drafts.set(draft.id, draft);
     return draft;

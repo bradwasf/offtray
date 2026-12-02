@@ -697,6 +697,7 @@
           "kind": "reply",
           "revision": 3,
           "subject": "Re: Quarterly planning notes",
+          "syncConflict": false,
           "syncState": "synced",
           "to": [{ "address": "bob@example.org", "name": null }],
           "updatedAt": "2026-01-31T10:15:42.123Z"
@@ -718,6 +719,7 @@
           "kind": "new",
           "revision": 1,
           "subject": "",
+          "syncConflict": false,
           "syncState": "local",
           "to": [],
           "updatedAt": "2026-01-31T09:30:00.000Z"
@@ -789,6 +791,7 @@
               "kind": "reply",
               "revision": 3,
               "subject": "Re: Quarterly planning notes",
+              "syncConflict": false,
               "syncState": "synced",
               "to": [{ "address": "bob@example.org", "name": null }],
               "updatedAt": "2026-01-31T10:15:42.123Z"
@@ -807,6 +810,7 @@
               "kind": "new",
               "revision": 1,
               "subject": "",
+              "syncConflict": false,
               "syncState": "local",
               "to": [],
               "updatedAt": "2026-01-31T09:30:00.000Z"

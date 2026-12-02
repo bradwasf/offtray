@@ -254,10 +254,12 @@ pub(crate) async fn send_draft(
     );
     shared.invalidate_counts();
     shared.wake_sends.notify_one();
+    // A queued draft is not saved at the provider: re-arm the drafts timer.
+    crate::drafts_sync::wake(shared, &item.account_id);
     Ok(item)
 }
 
-fn random_hex(bytes: usize) -> Result<String> {
+pub(crate) fn random_hex(bytes: usize) -> Result<String> {
     let mut buf = vec![0u8; bytes];
     offtray_security::tokens::fill_random(&mut buf)
         .map_err(|_| error::internal("The random number generator failed."))?;
@@ -410,6 +412,8 @@ fn publish_job(shared: &Shared, item: &OutboxItem) {
         &Affected::all(),
     );
     shared.invalidate_counts();
+    // A sent draft's provider copy is deleted by the drafts worker.
+    crate::drafts_sync::wake(shared, &item.account_id);
 }
 
 /// The draft of a job that did not go out returns to the drafts.
@@ -422,12 +426,13 @@ fn restore_draft(tx: &Tx<'_>, job: &SendJob) -> std::result::Result<(), StorageE
     Ok(())
 }
 
-/// The draft of a job that went out is deleted.
+/// The draft of a job that went out is deleted, and its provider copy is
+/// queued for deletion (once; ADR 0019).
 fn delete_sent_draft(tx: &Tx<'_>, job: &SendJob) -> std::result::Result<(), StorageError> {
     if let Some(d) = &job.item.draft_id
         && tx.drafts().send_job(d, None).ok().flatten().as_ref() == Some(&job.item.id)
     {
-        tx.drafts().delete(d, None)?;
+        tx.drafts().discard(d, None)?;
     }
     Ok(())
 }

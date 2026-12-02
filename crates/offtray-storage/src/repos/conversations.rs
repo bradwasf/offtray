@@ -338,8 +338,9 @@ impl Conversations<'_> {
     /// equals `inbox`; `scheduled` is the number of outbox items not yet
     /// handed to the provider). `accounts[id]`: unread inbox conversations
     /// per account, every account listed. `totals`: item counts for
-    /// `drafts` (drafts-view conversations plus app drafts never stored at
-    /// the provider), `snoozed`, `pinned` and `scheduled`.
+    /// `drafts` (drafts-view conversations, whose provider drafts Offtray
+    /// does not hold, plus every local draft not queued for sending),
+    /// `snoozed`, `pinned` and `scheduled`.
     pub fn counts(&self) -> Result<ViewCounts> {
         let sums: Vec<String> = COUNTED
             .iter()
@@ -398,9 +399,7 @@ impl Conversations<'_> {
             "SELECT count(*) FROM conversations c INDEXED BY conversations_drafts
              WHERE c.n_drafts > 0 AND c.message_count > 0",
         )?;
-        let local_drafts = one(
-            "SELECT count(*) FROM drafts WHERE provider_draft_key IS NULL AND send_job_id IS NULL",
-        )?;
+        let local_drafts = one("SELECT count(*) FROM drafts WHERE send_job_id IS NULL")?;
         let snoozed = one(
             "SELECT count(*) FROM snoozes s JOIN conversations c ON c.id = s.conversation_id
              WHERE s.state = 'active' AND s.wake_at > :now AND c.message_count > 0",
@@ -703,6 +702,19 @@ pub(crate) fn merge(
 
 /* ------------------------------------------------------------- aggregates */
 
+/// SQL condition over a message row `m` in Drafts: the provider draft is a
+/// copy of a local draft (by key, by the token of its Message-ID, ADR 0019)
+/// or is queued for deletion. Such a copy is not counted as a separate
+/// draft; the local draft is.
+pub(crate) const DRAFT_COPY_HELD_LOCALLY: &str = "(EXISTS (SELECT 1 FROM drafts d
+   WHERE d.account_id = m.account_id
+     AND (d.provider_linked_key = m.provider_key OR d.provider_draft_key = m.provider_key
+          OR (d.provider_token IS NOT NULL AND m.rfc_message_id IS NOT NULL
+              AND m.rfc_message_id >= '<' || d.provider_token || '.'
+              AND m.rfc_message_id < '<' || d.provider_token || '/')))
+ OR EXISTS (SELECT 1 FROM draft_provider_deletes x
+   WHERE x.account_id = m.account_id AND x.provider_key = m.provider_key))";
+
 fn has_app_local_data(tx: &Tx<'_>, id: &str) -> Result<bool> {
     Ok(tx
         .conn
@@ -745,11 +757,13 @@ pub(crate) fn recompute(tx: &Tx<'_>, ids: &[String]) -> Result<()> {
             continue;
         }
         let rows: Vec<Agg> = {
-            let mut stmt = c.prepare_cached(
-                "SELECT unread, starred, has_attachments, placement, received_at, from_json, subject, snippet,
-                        id, copy_of
-                 FROM messages WHERE conversation_id = ?1 ORDER BY received_at, pk",
-            )?;
+            let mut stmt = c.prepare_cached(&format!(
+                "SELECT unread, starred, has_attachments,
+                        CASE WHEN placement = 'drafts' AND {DRAFT_COPY_HELD_LOCALLY}
+                             THEN 'held_draft' ELSE placement END,
+                        received_at, from_json, subject, snippet, id, copy_of
+                 FROM messages m WHERE conversation_id = ?1 ORDER BY received_at, pk"
+            ))?;
             let it = stmt.query_map([id.as_str()], |r| {
                 Ok(Agg {
                     unread: r.get(0)?,
@@ -770,7 +784,7 @@ pub(crate) fn recompute(tx: &Tx<'_>, ids: &[String]) -> Result<()> {
             c.execute("DELETE FROM conversations WHERE id = ?1", [id.as_str()])?;
             continue;
         }
-        let mut n = [0i64; 6]; // inbox archive sent drafts trash junk
+        let mut n = [0i64; 7]; // inbox archive sent drafts trash junk held-draft
         let (mut starred, mut has_att, mut last) = (0i64, 0i64, i64::MIN);
         // One logical message per folder-copy group (see `messages.copy_of`).
         let present: std::collections::HashSet<&str> = rows.iter().map(|r| r.id.as_str()).collect();
@@ -783,6 +797,9 @@ pub(crate) fn recompute(tx: &Tx<'_>, ids: &[String]) -> Result<()> {
                 "archive" => 1,
                 "sent" => 2,
                 "drafts" => 3,
+                // A provider draft Offtray holds as a local draft: counted
+                // once, through the local draft (`local_drafts` below).
+                "held_draft" => 6,
                 "trash" => 4,
                 _ => 5,
             };
@@ -812,8 +829,7 @@ pub(crate) fn recompute(tx: &Tx<'_>, ids: &[String]) -> Result<()> {
             participants.into_iter().skip(skip).map(|p| p.1).collect();
         let local_drafts: i64 = c
             .prepare_cached(
-                "SELECT count(*) FROM drafts WHERE conversation_id = ?1 AND sync_state <> 'synced'
-                   AND send_job_id IS NULL",
+                "SELECT count(*) FROM drafts WHERE conversation_id = ?1 AND send_job_id IS NULL",
             )?
             .query_row([id.as_str()], |r| r.get(0))?;
         let snippet = rows.last().map_or_else(String::new, |r| r.snippet.clone());

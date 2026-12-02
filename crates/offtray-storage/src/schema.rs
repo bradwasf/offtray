@@ -543,3 +543,44 @@ CREATE TABLE render_blocks (
   recorded_at INTEGER NOT NULL
 ) STRICT;
 ";
+
+/// Migration (draft sync): provider draft synchronization (ADR 0019).
+///
+/// `drafts`: the per-draft Message-ID token and the sequence number of the
+/// last copy Offtray stored, that copy's Message-ID, the key of the copy
+/// sync has seen (`provider_linked_key`), the revision the provider copy
+/// holds, the push schedule (debounce, deadline, attempts) and the conflict
+/// flag. `draft_provider_deletes`: the durable queue of provider drafts to
+/// delete (replaced copies, discarded and sent drafts) with the Message-ID
+/// and token of the draft they belonged to; completed rows stay for a while
+/// so copies still in the local mirror are not imported again.
+pub(crate) const MIGRATION_DRAFT_SYNC: &str = r"
+ALTER TABLE drafts ADD COLUMN provider_token TEXT;
+ALTER TABLE drafts ADD COLUMN provider_seq INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE drafts ADD COLUMN provider_message_id TEXT;
+ALTER TABLE drafts ADD COLUMN provider_linked_key TEXT;
+ALTER TABLE drafts ADD COLUMN provider_revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE drafts ADD COLUMN push_after INTEGER;
+ALTER TABLE drafts ADD COLUMN push_deadline INTEGER;
+ALTER TABLE drafts ADD COLUMN push_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE drafts ADD COLUMN sync_conflict INTEGER NOT NULL DEFAULT 0 CHECK (sync_conflict IN (0,1));
+CREATE INDEX drafts_push_due ON drafts (push_after) WHERE push_after IS NOT NULL;
+CREATE INDEX drafts_provider_message
+  ON drafts (account_id, provider_message_id) WHERE provider_message_id IS NOT NULL;
+
+CREATE TABLE draft_provider_deletes (
+  id INTEGER PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+  provider_key TEXT NOT NULL,
+  rfc_message_id TEXT,
+  provider_token TEXT,
+  state TEXT NOT NULL CHECK (state IN ('pending','done','failed')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  finished_at INTEGER,
+  UNIQUE (account_id, provider_key)
+) STRICT;
+CREATE INDEX draft_provider_deletes_due
+  ON draft_provider_deletes (next_attempt_at) WHERE state = 'pending';
+";

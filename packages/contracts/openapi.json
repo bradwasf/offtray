@@ -445,6 +445,7 @@
           "kind": { "$ref": "#/components/schemas/DraftKind" },
           "revision": { "exclusiveMinimum": 0, "maximum": 9007199254740991, "type": "integer" },
           "subject": { "maxLength": 998, "type": "string" },
+          "syncConflict": { "type": "boolean" },
           "syncState": { "enum": ["local", "syncing", "synced", "error"], "type": "string" },
           "to": {
             "items": { "$ref": "#/components/schemas/EmailAddress" },
@@ -469,7 +470,8 @@
           "revision",
           "attachments",
           "updatedAt",
-          "syncState"
+          "syncState",
+          "syncConflict"
         ],
         "type": "object"
       },
