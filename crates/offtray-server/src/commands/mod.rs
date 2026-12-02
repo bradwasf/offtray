@@ -3,6 +3,7 @@
 
 pub mod backup;
 pub mod doctor;
+pub mod healthcheck;
 pub mod init;
 pub mod run;
 pub mod setup_code;
