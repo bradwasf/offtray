@@ -107,6 +107,7 @@ pub async fn init(args: InitArgs) -> Result<(), Failure> {
             log: Some("normal".to_owned()),
             web_root: None,
         },
+        backup: config::BackupConfig::default(),
     };
     config
         .check()

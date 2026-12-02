@@ -303,6 +303,13 @@ async fn serve(
             "The data directory could not be created.",
         ));
     }
+    // Refuse a second server (or a running restore) on the same directory.
+    let _instance = crate::commands::lock::try_acquire(&v.data_dir).map_err(|_| {
+        FatalError::new(
+            FatalCode::Internal,
+            "Another Offtray server is using the data directory.",
+        )
+    })?;
     let keys = StoreKeys::new(
         Key256::from_bytes(v.database_key.expose()).map_err(|e| storage_fatal(&e))?,
         Key256::from_bytes(v.blob_key.expose()).map_err(|e| storage_fatal(&e))?,

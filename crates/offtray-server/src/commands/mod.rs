@@ -2,9 +2,13 @@
 //! operator go to stderr in plain language.
 
 pub mod backup;
+pub mod backup_key;
 pub mod doctor;
 pub mod init;
+pub mod lock;
+pub mod restore;
 pub mod run;
+pub mod scheduled;
 pub mod setup_code;
 
 use std::path::{Path, PathBuf};

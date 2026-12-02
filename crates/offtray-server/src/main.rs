@@ -69,7 +69,13 @@ fn main() {
             }
             Command::SetupCode(l) => commands::setup_code::setup_code(l).await,
             Command::Doctor { locate, backup } => commands::doctor::doctor(locate, backup).await,
-            Command::Backup { locate, out } => commands::backup::backup(locate, out).await,
+            Command::Backup {
+                locate,
+                out,
+                recipient,
+            } => commands::backup::backup(locate, out, recipient).await,
+            Command::BackupKey(a) => commands::backup_key::backup_key(a).await,
+            Command::Restore(a) => commands::restore::restore(*a).await,
             Command::Help(_) | Command::Version => Ok(()),
         };
         match result {
