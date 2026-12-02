@@ -11,6 +11,7 @@
 
 mod common;
 
+use offtray_contracts::ai::{AiSettings, AiTaskRequest, AiTaskResult};
 use offtray_contracts::api::*;
 use offtray_contracts::domain::*;
 use offtray_contracts::events::ServerEvent;
@@ -82,6 +83,9 @@ fn unknown_fields_are_rejected_everywhere() {
         "PasskeyLoginVerify" => PasskeyLoginVerify,
         "RecoverySignIn" => RecoverySignIn,
         "UpdateHostConfig" => UpdateHostConfig,
+        "AiSettings" => AiSettings,
+        "AiTaskRequest" => AiTaskRequest,
+        "AiTaskResult" => AiTaskResult,
         "ImapSmtpSettings" => ImapSmtpSettings,
         "CreateAccountRequest" => CreateAccountRequest,
         "ConversationListQuery" => ConversationListQuery,

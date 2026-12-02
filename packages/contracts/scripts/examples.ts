@@ -1217,6 +1217,99 @@ export const examples: Record<string, ExampleGroup> = {
     { name: 'session ended', value: { type: 'session_ended' } },
   ),
 
+  // ai
+  AiSettings: group(
+    c.AiSettings,
+    { name: 'default off', value: c.DEFAULT_AI_SETTINGS },
+    {
+      name: 'enabled',
+      value: { enabled: true, endpoint: 'http://[::1]:11434', model: 'synthetic-model:8b' },
+    },
+  ),
+  AiModel: group(
+    c.AiModel,
+    {
+      name: 'described',
+      value: {
+        name: 'synthetic-model:8b',
+        sizeBytes: 4920753328,
+        parameterSize: '8B',
+        family: 'synthetic',
+      },
+    },
+    {
+      name: 'bare',
+      value: { name: 'other-model:latest', sizeBytes: null, parameterSize: null, family: null },
+    },
+  ),
+  AiModelList: group(
+    c.AiModelList,
+    {
+      name: 'one',
+      value: {
+        items: [{ name: 'synthetic-model:8b', sizeBytes: 1024, parameterSize: '8B', family: null }],
+      },
+    },
+    { name: 'none', value: { items: [] } },
+  ),
+  AiTask: group(c.AiTask, { name: 'summarize', value: 'summarize' }),
+  AiTaskRequest: group(c.AiTaskRequest, {
+    name: 'summary',
+    value: { taskId: OPERATION, task: 'summarize', conversationId: CONVERSATION },
+  }),
+  AiActionItem: group(
+    c.AiActionItem,
+    { name: 'with due', value: { text: 'Send the revised floor plan', due: 'Friday noon' } },
+    { name: 'no due', value: { text: 'Confirm the venue', due: null } },
+  ),
+  AiLabelSuggestion: group(c.AiLabelSuggestion, {
+    name: 'nested',
+    value: { mailboxId: MAILBOX_PROJECTS, name: 'Projects / Harbor' },
+  }),
+  AiTaskResult: group(
+    c.AiTaskResult,
+    {
+      name: 'summary',
+      value: {
+        task: 'summarize',
+        model: 'synthetic-model:8b',
+        inputTruncated: false,
+        summary: 'Alice asks for the revised floor plan before Friday.',
+      },
+    },
+    {
+      name: 'action items',
+      value: {
+        task: 'action_items',
+        model: 'synthetic-model:8b',
+        inputTruncated: true,
+        items: [
+          { text: 'Send the revised floor plan', due: 'Friday noon' },
+          { text: 'Confirm the venue', due: null },
+        ],
+      },
+    },
+    {
+      name: 'labels',
+      value: {
+        task: 'suggest_labels',
+        model: 'synthetic-model:8b',
+        inputTruncated: false,
+        labels: [{ mailboxId: MAILBOX_PROJECTS, name: 'Projects / Harbor' }],
+        dropped: 1,
+      },
+    },
+    {
+      name: 'reply',
+      value: {
+        task: 'draft_reply',
+        model: 'synthetic-model:8b',
+        inputTruncated: false,
+        body: 'Hi Alice,\n\nThanks, I will send the plan by Friday.\n',
+      },
+    },
+  ),
+
   // inline route schemas (synthesized names)
   ListPasskeysResponse: group(defined(c.routes.listPasskeys.response), {
     name: 'two',

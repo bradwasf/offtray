@@ -287,6 +287,122 @@
       }
     ],
     "ActionType": [{ "name": "one", "value": "set_priority" }],
+    "AiActionItem": [
+      {
+        "name": "with due",
+        "value": { "due": "Friday noon", "text": "Send the revised floor plan" }
+      },
+      { "name": "no due", "value": { "due": null, "text": "Confirm the venue" } }
+    ],
+    "AiLabelSuggestion": [
+      {
+        "name": "nested",
+        "value": { "mailboxId": "01JK3V7Q9ZMBOX000000000002", "name": "Projects / Harbor" }
+      }
+    ],
+    "AiModel": [
+      {
+        "name": "described",
+        "value": {
+          "family": "synthetic",
+          "name": "synthetic-model:8b",
+          "parameterSize": "8B",
+          "sizeBytes": 4920753328
+        }
+      },
+      {
+        "name": "bare",
+        "value": {
+          "family": null,
+          "name": "other-model:latest",
+          "parameterSize": null,
+          "sizeBytes": null
+        }
+      }
+    ],
+    "AiModelList": [
+      {
+        "name": "one",
+        "value": {
+          "items": [
+            {
+              "family": null,
+              "name": "synthetic-model:8b",
+              "parameterSize": "8B",
+              "sizeBytes": 1024
+            }
+          ]
+        }
+      },
+      { "name": "none", "value": { "items": [] } }
+    ],
+    "AiSettings": [
+      {
+        "name": "default off",
+        "value": { "enabled": false, "endpoint": "http://127.0.0.1:11434", "model": null }
+      },
+      {
+        "name": "enabled",
+        "value": {
+          "enabled": true,
+          "endpoint": "http://[::1]:11434",
+          "model": "synthetic-model:8b"
+        }
+      }
+    ],
+    "AiTask": [{ "name": "summarize", "value": "summarize" }],
+    "AiTaskRequest": [
+      {
+        "name": "summary",
+        "value": {
+          "conversationId": "01JK3V7Q9ZCONV000000000001",
+          "task": "summarize",
+          "taskId": "op_7f3c9a1e-5b2d-4c8e-9f10-2a3b4c5d6e7f"
+        }
+      }
+    ],
+    "AiTaskResult": [
+      {
+        "name": "summary",
+        "value": {
+          "inputTruncated": false,
+          "model": "synthetic-model:8b",
+          "summary": "Alice asks for the revised floor plan before Friday.",
+          "task": "summarize"
+        }
+      },
+      {
+        "name": "action items",
+        "value": {
+          "inputTruncated": true,
+          "items": [
+            { "due": "Friday noon", "text": "Send the revised floor plan" },
+            { "due": null, "text": "Confirm the venue" }
+          ],
+          "model": "synthetic-model:8b",
+          "task": "action_items"
+        }
+      },
+      {
+        "name": "labels",
+        "value": {
+          "dropped": 1,
+          "inputTruncated": false,
+          "labels": [{ "mailboxId": "01JK3V7Q9ZMBOX000000000002", "name": "Projects / Harbor" }],
+          "model": "synthetic-model:8b",
+          "task": "suggest_labels"
+        }
+      },
+      {
+        "name": "reply",
+        "value": {
+          "body": "Hi Alice,\n\nThanks, I will send the plan by Friday.\n",
+          "inputTruncated": false,
+          "model": "synthetic-model:8b",
+          "task": "draft_reply"
+        }
+      }
+    ],
     "ApiError": [
       {
         "name": "validation",

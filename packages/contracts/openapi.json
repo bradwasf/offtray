@@ -149,6 +149,137 @@
         ],
         "type": "string"
       },
+      "AiActionItem": {
+        "additionalProperties": false,
+        "properties": {
+          "due": {
+            "anyOf": [{ "maxLength": 80, "minLength": 1, "type": "string" }, { "type": "null" }]
+          },
+          "text": { "maxLength": 300, "minLength": 1, "type": "string" }
+        },
+        "required": ["text", "due"],
+        "type": "object"
+      },
+      "AiLabelSuggestion": {
+        "additionalProperties": false,
+        "properties": {
+          "mailboxId": { "$ref": "#/components/schemas/MailboxId" },
+          "name": { "maxLength": 1024, "minLength": 1, "type": "string" }
+        },
+        "required": ["mailboxId", "name"],
+        "type": "object"
+      },
+      "AiModel": {
+        "additionalProperties": false,
+        "properties": {
+          "family": { "anyOf": [{ "maxLength": 64, "type": "string" }, { "type": "null" }] },
+          "name": { "maxLength": 200, "minLength": 1, "type": "string" },
+          "parameterSize": { "anyOf": [{ "maxLength": 32, "type": "string" }, { "type": "null" }] },
+          "sizeBytes": {
+            "anyOf": [
+              { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": ["name", "sizeBytes", "parameterSize", "family"],
+        "type": "object"
+      },
+      "AiModelList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": { "$ref": "#/components/schemas/AiModel" },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": ["items"],
+        "type": "object"
+      },
+      "AiSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "endpoint": { "maxLength": 100, "minLength": 1, "type": "string" },
+          "model": {
+            "anyOf": [{ "maxLength": 200, "minLength": 1, "type": "string" }, { "type": "null" }]
+          }
+        },
+        "required": ["enabled", "endpoint", "model"],
+        "type": "object"
+      },
+      "AiTask": {
+        "enum": ["summarize", "action_items", "suggest_labels", "draft_reply"],
+        "type": "string"
+      },
+      "AiTaskRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "conversationId": { "$ref": "#/components/schemas/ConversationId" },
+          "task": { "$ref": "#/components/schemas/AiTask" },
+          "taskId": { "$ref": "#/components/schemas/OperationId" }
+        },
+        "required": ["taskId", "task", "conversationId"],
+        "type": "object"
+      },
+      "AiTaskResult": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "inputTruncated": { "type": "boolean" },
+              "model": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "summary": { "maxLength": 1500, "minLength": 1, "type": "string" },
+              "task": { "const": "summarize", "type": "string" }
+            },
+            "required": ["task", "model", "inputTruncated", "summary"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "inputTruncated": { "type": "boolean" },
+              "items": {
+                "items": { "$ref": "#/components/schemas/AiActionItem" },
+                "maxItems": 10,
+                "type": "array"
+              },
+              "model": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "task": { "const": "action_items", "type": "string" }
+            },
+            "required": ["task", "model", "inputTruncated", "items"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "dropped": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+              "inputTruncated": { "type": "boolean" },
+              "labels": {
+                "items": { "$ref": "#/components/schemas/AiLabelSuggestion" },
+                "maxItems": 5,
+                "type": "array"
+              },
+              "model": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "task": { "const": "suggest_labels", "type": "string" }
+            },
+            "required": ["task", "model", "inputTruncated", "labels", "dropped"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "body": { "maxLength": 4000, "minLength": 1, "type": "string" },
+              "inputTruncated": { "type": "boolean" },
+              "model": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "task": { "const": "draft_reply", "type": "string" }
+            },
+            "required": ["task", "model", "inputTruncated", "body"],
+            "type": "object"
+          }
+        ]
+      },
       "ApiError": {
         "additionalProperties": false,
         "properties": {
@@ -1954,6 +2085,124 @@
             },
             "description": "OK"
           },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/ai/models": {
+      "get": {
+        "operationId": "listAiModels",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/AiModelList" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/ai/settings": {
+      "get": {
+        "operationId": "getAiSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/AiSettings" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      },
+      "put": {
+        "operationId": "updateAiSettings",
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/AiSettings" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/AiSettings" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/ai/tasks": {
+      "post": {
+        "operationId": "runAiTask",
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/AiTaskRequest" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/AiTaskResult" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/ai/tasks/{taskId}/cancel": {
+      "post": {
+        "operationId": "cancelAiTask",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "taskId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/OperationId" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "No content" },
           "default": {
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }

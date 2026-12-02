@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AiModelList, AiSettings, AiTaskRequest, AiTaskResult } from './ai';
 import { ProviderCapabilities, ProviderPreset, ServerEndpoint, TlsInfo } from './capabilities';
 import {
   Account,
@@ -968,6 +969,48 @@ export const routes = {
     params: z.object({ outboxId: OutboxId }),
     body: ResolveOutboxRequest,
     response: OutboxItem,
+  }),
+
+  // local AI (optional, off by default; see docs/features/local-ai.md)
+  getAiSettings: route({
+    method: 'GET',
+    path: '/ai/settings',
+    auth: 'session',
+    response: AiSettings,
+  }),
+  /** Rejects an endpoint that is not loopback (`validation_failed` on `endpoint`). */
+  updateAiSettings: route({
+    method: 'PUT',
+    path: '/ai/settings',
+    auth: 'session',
+    body: AiSettings,
+    response: AiSettings,
+  }),
+  /** Models installed on the local server. `conflict` while AI is off; `unavailable` when it cannot be reached. */
+  listAiModels: route({
+    method: 'GET',
+    path: '/ai/models',
+    auth: 'session',
+    response: AiModelList,
+  }),
+  /**
+   * Runs one task over a conversation and returns a validated suggestion.
+   * Read-only: it never changes, sends or fetches anything. One task runs at
+   * a time; `rate_limited` when the small queue is full.
+   */
+  runAiTask: route({
+    method: 'POST',
+    path: '/ai/tasks',
+    auth: 'session',
+    body: AiTaskRequest,
+    response: AiTaskResult,
+  }),
+  /** Stops a running or queued task. Succeeds when there is no such task. */
+  cancelAiTask: route({
+    method: 'POST',
+    path: '/ai/tasks/:taskId/cancel',
+    auth: 'session',
+    params: z.object({ taskId: OperationId }),
   }),
 
   /** Server-sent events stream of `ServerEvent`. */

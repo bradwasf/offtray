@@ -32,6 +32,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as prettier from 'prettier';
 import { z } from 'zod';
+import * as aiModule from '../src/ai';
 import * as apiModule from '../src/api';
 import { API_PREFIX, CSRF_HEADER, routes, SESSION_COOKIE, type RouteDef } from '../src/api';
 import * as capabilitiesModule from '../src/capabilities';
@@ -56,6 +57,7 @@ const SOURCE_MODULES: Record<string, Record<string, unknown>> = {
   domain: domainModule,
   api: apiModule,
   events: eventsModule,
+  ai: aiModule,
 };
 
 /** Routes whose response is not JSON. Everything else without a response schema is 204. */
