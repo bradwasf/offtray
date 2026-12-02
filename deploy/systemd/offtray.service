@@ -1,0 +1,102 @@
+# Offtray server as a hardened systemd service.
+# Walkthrough (install, upgrade, backup, uninstall): docs/self-hosting/linux.md
+#
+# Layout:
+#   /usr/local/bin/offtray-server     the binary (root:root 0755)
+#   /var/lib/offtray                  data: configuration, encrypted database,
+#                                     blobs (StateDirectory, offtray:offtray 0700)
+#   /etc/offtray/keys/*.key           the four keys (root:root, dir 0700,
+#                                     files 0400): the service user cannot read
+#                                     them; systemd hands them to the service
+#                                     with LoadCredential= at each start
+#   /run/offtray                      the keys while the service runs
+#                                     (RuntimeDirectory, tmpfs, offtray 0700,
+#                                     removed when it stops); offtray.toml's
+#                                     keys.key_dir points here
+#
+# The server checks that its key files are owned by its own user with no
+# group or other access. systemd's credential files are owned by root and
+# readable through an ACL, so ExecStartPre copies them (0600) into the
+# private runtime directory first.
+
+[Unit]
+Description=Offtray mail server
+Documentation=https://github.com/bradwasf/offtray/blob/main/docs/self-hosting/linux.md
+Wants=network-online.target
+After=network-online.target
+# Give up after 5 failed starts within 10 minutes (see Restart= below).
+StartLimitIntervalSec=10min
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User=offtray
+Group=offtray
+UMask=0077
+
+LoadCredential=database.key:/etc/offtray/keys/database.key
+LoadCredential=blob.key:/etc/offtray/keys/blob.key
+LoadCredential=server-secret.key:/etc/offtray/keys/server-secret.key
+LoadCredential=secret-store.key:/etc/offtray/keys/secret-store.key
+RuntimeDirectory=offtray
+RuntimeDirectoryMode=0700
+StateDirectory=offtray
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/offtray
+
+ExecStartPre=/usr/bin/install -m 0600 %d/database.key %d/blob.key %d/server-secret.key %d/secret-store.key %t/offtray/
+ExecStart=/usr/local/bin/offtray-server run --data-dir /var/lib/offtray
+
+# Graceful stop: the server finishes open requests and closes the database
+# on SIGTERM, normally within a second or two.
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=30s
+Restart=on-failure
+RestartSec=5s
+# Exponential backoff from 5 s to 5 min (systemd 254 and later; older
+# versions log that they ignore these two lines and retry every 5 s).
+RestartSteps=5
+RestartMaxDelaySec=5min
+
+# Footprint: background priority for CPU and disk, bounded resources.
+Nice=10
+CPUSchedulingPolicy=batch
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+MemoryHigh=384M
+MemoryMax=512M
+TasksMax=64
+LimitNOFILE=4096
+
+# Sandbox.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+# AF_UNIX and AF_NETLINK: name resolution (nss, resolved; address sorting).
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target
