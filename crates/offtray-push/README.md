@@ -73,7 +73,7 @@ NONCE = HKDF-SHA-256(salt, IKM, "Content-Encoding: nonce\0", 12)
 ```
 
 Every plaintext is padded to 128 octets, so every Offtray push body is
-exactly 231 octets: the push service cannot tell a test from a new-mail
+exactly 230 octets: the push service cannot tell a test from a new-mail
 notice or one count from another by size.
 
 HTTP request: `POST <endpoint path>` over HTTPS/1.1 to the endpoint host,
