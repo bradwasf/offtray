@@ -404,7 +404,10 @@ fn every_enum_variant_matches_the_schema() {
     );
     check_enum(
         &prop("StartOAuthRequest", "provider"),
-        all_variants!(OAuthProvider { Gmail }),
+        all_variants!(OAuthProvider {
+            Gmail,
+            MicrosoftGraph
+        }),
     );
     check_enum(
         &prop("OAuthAuthorization", "status"),
@@ -439,6 +442,8 @@ fn union_tags_match_the_schema() {
             .unwrap()
             .iter()
             .map(|branch| {
+                // A branch is inline or a `$ref` to a named component.
+                let branch = branch["$ref"].as_str().map_or(branch, resolve);
                 branch["properties"][field]["const"]
                     .as_str()
                     .unwrap()
@@ -482,6 +487,7 @@ fn union_tags_match_the_schema() {
         ProviderKind::Mock,
         ProviderKind::ImapSmtp,
         ProviderKind::Gmail,
+        ProviderKind::MicrosoftGraph,
     ]
     .iter()
     .map(|k| k.as_str().to_owned())

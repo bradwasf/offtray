@@ -120,11 +120,11 @@ pub(crate) async fn create_account(
         .factory(kind)
         .ok_or_else(|| error::unsupported("This provider is not available."))?;
     let now = shared.now();
-    let authorization = match &request {
-        CreateAccountRequest::Gmail(g) => {
+    let authorization = match request.authorization_id() {
+        Some(authorization_id) => {
             let (auth_kind, auth) = shared
                 .oauth
-                .completed(&g.authorization_id, now)
+                .completed(authorization_id, now)
                 .ok_or_else(|| error::not_found("Authorization"))?;
             if auth_kind != kind {
                 return Err(error::invalid(
@@ -133,7 +133,7 @@ pub(crate) async fn create_account(
             }
             Some(auth)
         }
-        _ => None,
+        None => None,
     };
     let cancel = shared
         .root_token()
@@ -186,8 +186,8 @@ pub(crate) async fn create_account(
     let rt = AccountRuntime::new(id.clone(), factory, false, &parent);
     match finish_create(shared, &rt, &setup, &cancel).await {
         Ok(()) => {
-            if let CreateAccountRequest::Gmail(g) = &request {
-                shared.oauth.remove(&g.authorization_id);
+            if let Some(authorization_id) = request.authorization_id() {
+                shared.oauth.remove(authorization_id);
             }
             if shared.is_started() && shared.root_token().is_some() {
                 start_runtime(shared, &rt);

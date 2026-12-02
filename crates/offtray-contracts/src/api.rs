@@ -532,6 +532,7 @@ pub enum CreateAccountRequest {
     Mock(MockAccountRequest),
     ImapSmtp(ImapSmtpAccountRequest),
     Gmail(GmailAccountRequest),
+    MicrosoftGraph(crate::microsoft::MicrosoftAccountRequest),
 }
 
 impl CreateAccountRequest {
@@ -541,6 +542,17 @@ impl CreateAccountRequest {
             Self::Mock(_) => ProviderKind::Mock,
             Self::ImapSmtp(_) => ProviderKind::ImapSmtp,
             Self::Gmail(_) => ProviderKind::Gmail,
+            Self::MicrosoftGraph(_) => ProviderKind::MicrosoftGraph,
+        }
+    }
+
+    /// The completed OAuth authorization this request refers to, for
+    /// providers that sign in with OAuth.
+    pub fn authorization_id(&self) -> Option<&str> {
+        match self {
+            Self::Gmail(g) => Some(&g.authorization_id),
+            Self::MicrosoftGraph(m) => Some(&m.authorization_id),
+            Self::Mock(_) | Self::ImapSmtp(_) => None,
         }
     }
 }
@@ -1105,12 +1117,13 @@ pub struct RecipientSuggestQuery {
 
 /* -------------------------------------------------------------------- oauth */
 
-/// The literal `"gmail"` (the only bring-your-own OAuth provider so far).
+/// The bring-your-own OAuth providers: `"gmail"` or `"microsoft-graph"`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "kebab-case")]
 pub enum OAuthProvider {
     #[default]
     Gmail,
+    MicrosoftGraph,
 }
 
 /// Bring-your-own OAuth client. Nothing is brokered by the project.
@@ -1127,6 +1140,15 @@ pub struct StartOAuthRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub client_secret: Option<String>,
+    /// Microsoft only: the Entra tenant (`common`, `consumers`,
+    /// `organizations`, a tenant ID or domain). See
+    /// [`crate::microsoft::MicrosoftTenant`].
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tenant: Option<crate::microsoft::MicrosoftTenant>,
 }
 
 impl fmt::Debug for StartOAuthRequest {
@@ -1135,6 +1157,7 @@ impl fmt::Debug for StartOAuthRequest {
             .field("provider", &self.provider)
             .field("client_id", &self.client_id)
             .field("client_secret", &redact_opt(self.client_secret.as_ref()))
+            .field("tenant", &self.tenant)
             .finish()
     }
 }
@@ -1450,6 +1473,7 @@ impl Validate for CreateAccountRequest {
             Self::Mock(r) => r.validate_into(v),
             Self::ImapSmtp(r) => r.validate_into(v),
             Self::Gmail(r) => r.validate_into(v),
+            Self::MicrosoftGraph(r) => r.validate_into(v),
         }
     }
 }

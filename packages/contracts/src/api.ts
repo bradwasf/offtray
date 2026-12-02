@@ -16,6 +16,7 @@ import {
   Priority,
 } from './domain';
 import { ErrorCategory } from './errors';
+import { MicrosoftAccountRequest, MicrosoftTenant } from './microsoft';
 import {
   AccountId,
   AttachmentId,
@@ -281,6 +282,7 @@ export const CreateAccountRequest = z.discriminatedUnion('provider', [
     authorizationId: z.string().min(1).max(128),
     displayName: z.string().min(1).max(128).optional(),
   }),
+  MicrosoftAccountRequest,
 ]);
 export type CreateAccountRequest = z.infer<typeof CreateAccountRequest>;
 
@@ -509,9 +511,11 @@ export type RecipientSuggestions = z.infer<typeof RecipientSuggestions>;
  * installed-app client is stored in the secret store, never in the database.
  */
 export const StartOAuthRequest = z.object({
-  provider: z.literal('gmail'),
+  provider: z.enum(['gmail', 'microsoft-graph']),
   clientId: z.string().min(8).max(256),
   clientSecret: z.string().min(1).max(256).optional(),
+  /** Microsoft only: the Entra tenant to sign in with (default `common`). */
+  tenant: MicrosoftTenant.optional(),
 });
 export type StartOAuthRequest = z.infer<typeof StartOAuthRequest>;
 

@@ -38,6 +38,7 @@ import * as capabilitiesModule from '../src/capabilities';
 import * as domainModule from '../src/domain';
 import * as errorsModule from '../src/errors';
 import * as eventsModule from '../src/events';
+import * as microsoftModule from '../src/microsoft';
 import * as idsModule from '../src/ids';
 import { examples, type ExampleEntry } from './examples';
 
@@ -56,6 +57,7 @@ const SOURCE_MODULES: Record<string, Record<string, unknown>> = {
   domain: domainModule,
   api: apiModule,
   events: eventsModule,
+  microsoft: microsoftModule,
 };
 
 /** Routes whose response is not JSON. Everything else without a response schema is 204. */

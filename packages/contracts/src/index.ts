@@ -2,6 +2,7 @@ export * from './ids';
 export * from './errors';
 export * from './capabilities';
 export * from './domain';
+export * from './microsoft';
 export * from './api';
 export * from './events';
 export * from './desktop-ipc';

@@ -54,6 +54,7 @@ pub mod domain;
 pub mod errors;
 pub mod events;
 pub mod ids;
+pub mod microsoft;
 pub mod provider;
 pub mod routes;
 pub mod search;
