@@ -585,4 +585,138 @@ const H = {
     }
     return { opened: !!w };
   },
+
+  // Settings (already open) > Accounts > Add account > Gmail with a
+  // synthetic OAuth client, then "Open Google sign-in", the way an owner
+  // does it. The UI's own start request is observed (a response clone),
+  // never changed: `state` is what Google would echo to the redirect, so the
+  // app can play that redirect. The consent URL itself is not returned.
+  async gmailStart(clientId, clientSecret) {
+    const dialog = await until(() => document.querySelector('.settings'), 8000);
+    if (!dialog) return { step: 'settings' };
+    const button = (root, re) =>
+      [...root.querySelectorAll('button')].find((b) => re.test(b.textContent.trim()));
+    const field = (re) => {
+      const l = [...dialog.querySelectorAll('label')].find((x) => re.test(x.textContent.trim()));
+      return l ? l.control : null;
+    };
+    const fill = (input, value) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const accounts = await until(
+      () => button(dialog.querySelector('nav') || dialog, /^Accounts$/),
+      5000,
+    );
+    if (!accounts) return { step: 'accounts' };
+    accounts.click();
+    const add = await until(() => button(dialog, /^Add account$/), 8000);
+    if (!add) return { step: 'add account' };
+    add.click();
+    const gmail = await until(() => {
+      const b = [...dialog.querySelectorAll('button.provider')].find((x) =>
+        /^Gmail/.test((x.querySelector('.provider__name') || {}).textContent || ''),
+      );
+      return b && !b.disabled ? b : null;
+    }, 8000);
+    if (!gmail) return { step: 'gmail preset' };
+    gmail.click();
+    const id = await until(() => field(/^Client ID/), 5000);
+    const secret = field(/^Client secret/);
+    if (!id || !secret) return { step: 'client form' };
+    fill(id, clientId);
+    fill(secret, clientSecret);
+
+    let started = null;
+    const original = window.fetch;
+    window.fetch = async function (input, init) {
+      const r = await original.call(this, input, init);
+      try {
+        const u = new URL(typeof input === 'string' ? input : input.url, location.href);
+        if (
+          init &&
+          init.method === 'POST' &&
+          u.pathname === '/api/v1/oauth/authorizations' &&
+          r.ok
+        ) {
+          started = await r.clone().json();
+        }
+      } catch (_) {
+        /* not the start request */
+      }
+      return r;
+    };
+    let shown = null;
+    try {
+      const cont = await until(() => {
+        const b = button(dialog, /^Continue$/);
+        return b && !b.disabled ? b : null;
+      }, 5000);
+      if (!cont) return { step: 'continue' };
+      cont.click();
+      shown = await until(() => dialog.querySelector('code[aria-label="Redirect URI"]'), 15000);
+    } finally {
+      window.fetch = original;
+    }
+    if (!shown || !started) return { step: 'authorize', started: !!started };
+    const secretCleared = (field(/^Client secret/) || { value: '' }).value === '';
+    const consent = new URL(started.authorizationUrl);
+    const q = consent.searchParams;
+    const open = button(dialog, /^Open Google sign-in$/);
+    if (!open) return { step: 'open button' };
+    open.click();
+    const waiting = !!(await until(() => /Waiting for Google/.test(dialog.textContent), 5000));
+    return {
+      step: 'waiting',
+      authorizationId: started.authorizationId,
+      status: started.status,
+      redirectUriShown: shown.textContent.trim(),
+      redirectUri: started.redirectUri,
+      consentProtocol: consent.protocol,
+      consentHost: consent.host,
+      consentRedirectUri: q.get('redirect_uri'),
+      consentClientIdMatches: q.get('client_id') === clientId,
+      consentHasSecret: consent.href.includes(encodeURIComponent(clientSecret)),
+      scope: q.get('scope'),
+      responseType: q.get('response_type'),
+      codeChallengeMethod: q.get('code_challenge_method'),
+      stateLength: (q.get('state') || '').length,
+      state: q.get('state'),
+      secretCleared,
+      waiting,
+    };
+  },
+
+  // After the redirect: the UI's poll shows the outcome, the server agrees,
+  // nothing was connected, and "Start again" returns to the form. Closes
+  // Settings afterwards.
+  async gmailOutcome(authorizationId) {
+    const dialog = document.querySelector('.settings');
+    if (!dialog) return { step: 'settings' };
+    const denied = !!(await until(() => /Access wasn’t granted/.test(dialog.textContent), 20000));
+    const a = await api('/oauth/authorizations/' + enc(authorizationId));
+    const accounts = ((await api('/accounts')).body || {}).items || [];
+    const again = [...dialog.querySelectorAll('button')].find(
+      (b) => b.textContent.trim() === 'Start again',
+    );
+    if (again) again.click();
+    const backToForm = !!(await until(
+      () =>
+        [...dialog.querySelectorAll('label')].some((l) => /^Client ID/.test(l.textContent.trim())),
+      5000,
+    ));
+    const close = dialog.querySelector('button[aria-label="Close settings"]');
+    if (close) close.click();
+    const closed = !!(await until(() => !document.querySelector('.settings'), 5000));
+    return {
+      denied,
+      apiStatus: a.status,
+      authorizationStatus: a.body ? a.body.status : null,
+      consentUrlCleared: !!a.body && a.body.authorizationUrl === null,
+      accounts: accounts.length,
+      gmailAccounts: accounts.filter((x) => x.provider === 'gmail').length,
+      backToForm,
+      closed,
+    };
+  },
 };

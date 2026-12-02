@@ -317,6 +317,7 @@ Release builds run in the App Sandbox and the bundled server inherits it.
 | Loopback listener     | `network.server` (inherited)                                                  | `server.ready` (origin `http://127.0.0.1:<port>`), `http.healthz`, exchange, page load, `server.portReleased`                                                                  |
 | Database, sync        | the container's Application Support                                           | `sandbox.serverWorksInsideContainer`: `mail.db` in the container, both demo accounts synced from the mock provider, `ipc.activity` (sync requests answered `204`)              |
 | Outbound HTTPS / mail | `network.client`                                                              | not exercised (the mock provider needs no network); the app's own meta check runs unsandboxed in `real_server.rs`                                                              |
+| OAuth redirect        | the loopback listener; the browser is opened by the app, not the server       | `gmail.*`: the consent link leaves through the bridge, and the system browser's redirect reaches the sandboxed server's callback                                               |
 | Data                  | the container's Application Support                                           | `dataDir.mode0700`                                                                                                                                                             |
 | Keychain              | login keychain items owned by the app                                         | `keychain.databaseAndBlobKeys`, `ipc.secretBrokerRoundTrip`, `cleanup.keychain`                                                                                                |
 | Attachments           | `files.user-selected.read-write` via the save panel                           | `download.savedQuarantinedNeverOpened` (the panel itself is skipped in automated runs)                                                                                         |
@@ -333,8 +334,12 @@ are not synchronizable. Consequence for local builds: after a rebuild macOS
 asks once whether the new binary may read the existing keys.
 
 Consequence of the sandbox for the server: it can do nothing outside the
-container without a shell-side flow (for example opening the browser for an
-OAuth consent page needs a contract message that does not exist yet).
+container itself. Where something must happen outside, the UI asks the app
+through the bridge. Gmail's consent page is the example: the server only
+builds the link, the UI hands it to `open_external` on the owner's click, the
+app opens the default browser, and Google redirects that browser to the
+server's loopback callback, which the sandbox allows (`network.server`). No
+extra contract message is needed.
 
 ## Packaging and signing
 
@@ -423,8 +428,8 @@ The checks drive the real UI through compiled-in page helpers
 (`src/smoke/page.js`, run in the main frame with `callAsyncJavaScript`):
 clicks, the native menu command, "Load images", an attachment download.
 
-**`real`** (default; what `build.sh` runs), 46 checks in a sandboxed build
-(44 unsandboxed, without the two sandbox checks): server ready, handshake
+**`real`** (default; what `build.sh` runs), 53 checks in a sandboxed build
+(51 unsandboxed, without the two sandbox checks): server ready, handshake
 (`/healthz`, exchange with `Origin`), both keys, data dir 0700, `/healthz`
 exact body, session routes with cookie + `x-csrf-token` (and whether the
 cookie alone is still accepted: records which side of the F-02 server change
@@ -448,7 +453,16 @@ quarantined and never opened; `open_external` without a user gesture refused;
 `window.open` denied; a foreign navigation cancelled; the secret broker
 (server secret stored under the test service); `activity` syncing → idle after
 the page requests a sync of both accounts; `badge`; no protocol anomalies;
-sandbox probe (sandboxed builds); graceful stop, process gone, port released;
+adding a Gmail account up to Google (Settings from the native command,
+Accounts, Add account, Gmail, a synthetic client ID and secret, Continue:
+the UI shows the app server's own loopback redirect URI, the consent link is
+`https://accounts.google.com` with that redirect URI, `gmail.modify`, PKCE
+S256, a state and no client secret; "Open Google sign-in" posts
+`open_external`, which the bridge accepts and the gate holds for want of a
+real click; Google's redirect for a declined consent, sent from outside the
+webview as a browser sends it (no cookie, no `Origin`, cross-site), gets the
+static callback page; the UI's poll shows the refusal, nothing is connected,
+and the same redirect again is refused); sandbox probe (sandboxed builds); graceful stop, process gone, port released;
 cleanup.
 
 **`stub`** (`scripts/smoke-debug.sh --profile stub`, debug binary with
@@ -611,6 +625,10 @@ Not verified without a person, or not at all:
 - the save panel (automated runs save into their temporary directory) and
   opening a link in the browser after a real click (`open_external` is
   proven refused without one, never opened);
+- Gmail beyond the redirect: Google's consent page itself and the sandboxed
+  server's token exchange and sync against Google (the `gmail.*` checks
+  decline the consent, so no code is exchanged; this needs a Google test
+  account and OAuth client, an owner prerequisite);
 - notifications and the Dock badge on screen (messages received, display
   skipped), launch at login (never toggled), the first-close notice;
 - client mode over HTTPS in the webview (needs the CA in the system trust

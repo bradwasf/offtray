@@ -184,6 +184,15 @@ impl App {
         lock(&self.counters).get(key).copied().unwrap_or(0)
     }
 
+    /// The sum of every counter whose key starts with `prefix`.
+    pub fn counter_prefix(&self, prefix: &str) -> u64 {
+        lock(&self.counters)
+            .iter()
+            .filter(|(k, _)| k.starts_with(prefix))
+            .map(|(_, v)| *v)
+            .sum()
+    }
+
     pub fn next_seq(&self) -> u64 {
         self.seq.fetch_add(1, Ordering::Relaxed) + 1
     }

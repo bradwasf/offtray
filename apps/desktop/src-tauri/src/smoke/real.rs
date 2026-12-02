@@ -21,6 +21,7 @@ use offtray_ipc::{
 use serde_json::{Value, json};
 use tauri::{AppHandle, WebviewWindow};
 use tokio::io::AsyncWriteExt as _;
+use url::Url;
 
 use crate::automation::{Checks, is, num, page, wait_for};
 use crate::main_window;
@@ -42,6 +43,7 @@ pub async fn run(app: &AppHandle, shared: &Shared, c: &mut Checks) -> Result<(),
     remote_images_and_attachments(shared, c, &window).await?;
     bridge_and_policy(app, shared, c, &window, &origin).await?;
     broker_and_activity(shared, c, &window).await?;
+    gmail_consent(app, shared, c, &window, &origin).await?;
     sandbox_probe(shared, c).await;
     Ok(())
 }
@@ -465,6 +467,203 @@ async fn bridge_and_policy(
         n.to_string(),
     );
     Ok(())
+}
+
+/// A synthetic OAuth client ID and secret for the Gmail check. Never sent
+/// anywhere: the consent page is not opened and no code is exchanged.
+const SMOKE_CLIENT_ID: &str = "1234567890-offtray-smoke.apps.googleusercontent.com";
+const SMOKE_CLIENT_SECRET: &str = "offtray-smoke-client-secret";
+
+/// Adding a Gmail account from inside the app, up to Google: Settings >
+/// Accounts > Add account > Gmail in the real UI, the consent link handed to
+/// the bridge, and Google's redirect to the server's loopback callback played
+/// from outside the webview as a browser would send it (no cookie, no
+/// `Origin`, cross-site). The consent is declined (`error=access_denied`), so
+/// nothing needs Google or the network; a granted consent continues with the
+/// code exchange covered by `crates/offtray-server/tests/gmail.rs`.
+#[allow(clippy::too_many_lines)] // one assertion per smoke check
+async fn gmail_consent(
+    app: &AppHandle,
+    shared: &Shared,
+    c: &mut Checks,
+    window: &WebviewWindow,
+    origin: &Origin,
+) -> Result<(), String> {
+    let refused_before = shared.counter("external.refused.no_user_activation");
+    let rejected_before = shared.counter_prefix("bridge.rejected.");
+    let opened = main_window::dispatch(app, shared, ShellCommand::Settings);
+    let s = page(
+        window,
+        "gmailStart",
+        &json!([SMOKE_CLIENT_ID, SMOKE_CLIENT_SECRET]),
+    )
+    .await?;
+    let callback = origin.join("/api/v1/oauth/callback");
+    let redirect = callback.as_ref().map(Url::as_str);
+    let text = |k: &str| s.get(k).and_then(Value::as_str);
+    c.add(
+        "gmail.consentStartedFromUi",
+        opened
+            && is(&s, "step", &json!("waiting"))
+            && is(&s, "status", &json!("pending"))
+            && is(&s, "secretCleared", &json!(true))
+            && is(&s, "waiting", &json!(true)),
+        format!(
+            "Settings from the native command: {opened}; reached {}; authorization {}; secret field cleared {}; waiting shown {}",
+            s.get("step").map_or_default(ToString::to_string),
+            s.get("status").map_or_default(ToString::to_string),
+            s.get("secretCleared").map_or_default(ToString::to_string),
+            s.get("waiting").map_or_default(ToString::to_string),
+        ),
+    );
+    c.add(
+        "gmail.loopbackRedirectUri",
+        redirect.is_some()
+            && text("redirectUri") == redirect
+            && text("redirectUriShown") == redirect
+            && text("consentRedirectUri") == redirect,
+        format!(
+            "the UI shows, and the consent link carries, the app server's own callback {}",
+            redirect.unwrap_or("(none)")
+        ),
+    );
+    c.add(
+        "gmail.consentLink",
+        text("consentProtocol") == Some("https:")
+            && text("consentHost") == Some("accounts.google.com")
+            && is(&s, "consentClientIdMatches", &json!(true))
+            && is(&s, "consentHasSecret", &json!(false))
+            && text("scope") == Some("https://www.googleapis.com/auth/gmail.modify")
+            && text("responseType") == Some("code")
+            && text("codeChallengeMethod") == Some("S256")
+            && num(&s, "stateLength") >= 32,
+        format!(
+            "{}//{}; the owner's client ID; no client secret in the URL: {}; scope {}; response_type {}; PKCE {}; state of {} characters",
+            text("consentProtocol").unwrap_or("?"),
+            text("consentHost").unwrap_or("?"),
+            is(&s, "consentHasSecret", &json!(false)),
+            text("scope").unwrap_or("?"),
+            text("responseType").unwrap_or("?"),
+            text("codeChallengeMethod").unwrap_or("?"),
+            num(&s, "stateLength"),
+        ),
+    );
+    let refused = shared.counter("external.refused.no_user_activation") - refused_before;
+    let rejected = shared.counter_prefix("bridge.rejected.") - rejected_before;
+    c.add(
+        "gmail.consentLinkThroughBridge",
+        refused >= 1 && rejected == 0 && shared.counter("external.opened") == 0,
+        format!(
+            "\"Open Google sign-in\" posted open_external; the bridge accepted the link ({rejected} rejected) and the gate held it for want of a real click ({refused}); a real click opens the default browser"
+        ),
+    );
+
+    let (Some(callback), Some(state), Some(authorization_id)) = (
+        callback,
+        text("state").map(str::to_owned),
+        text("authorizationId").map(str::to_owned),
+    ) else {
+        return Ok(());
+    };
+    let first = browser_redirect(&callback, &state).await;
+    let o = page(window, "gmailOutcome", &json!([authorization_id])).await?;
+    let replay = browser_redirect(&callback, &state).await;
+    c.add(
+        "gmail.browserRedirectReachesServer",
+        first.as_ref().is_some_and(|r| {
+            r.status == 200
+                && r.html
+                && r.csp_default_none
+                && r.body.contains("Authorization did not complete")
+        }),
+        format!(
+            "GET /api/v1/oauth/callback?state=…&error=access_denied, no cookie, no Origin, cross-site: {}",
+            first.as_ref().map_or_else(|| "no answer".to_owned(), BrowserAnswer::summary)
+        ),
+    );
+    c.add(
+        "gmail.declinedConsentShownAndNothingConnected",
+        is(&o, "denied", &json!(true))
+            && num(&o, "apiStatus") == 200
+            && is(&o, "authorizationStatus", &json!("denied"))
+            && is(&o, "consentUrlCleared", &json!(true))
+            && num(&o, "accounts") == 2
+            && num(&o, "gmailAccounts") == 0
+            && is(&o, "backToForm", &json!(true))
+            && is(&o, "closed", &json!(true)),
+        o.to_string(),
+    );
+    c.add(
+        "gmail.redirectStateSingleUse",
+        replay
+            .as_ref()
+            .is_some_and(|r| r.status == 200 && r.body.contains("Authorization did not complete")),
+        format!(
+            "the same redirect again: {}",
+            replay
+                .as_ref()
+                .map_or_else(|| "no answer".to_owned(), BrowserAnswer::summary)
+        ),
+    );
+    Ok(())
+}
+
+struct BrowserAnswer {
+    status: u16,
+    html: bool,
+    csp_default_none: bool,
+    body: String,
+}
+
+impl BrowserAnswer {
+    fn summary(&self) -> String {
+        let page = if self.body.contains("Authorization did not complete") {
+            "the static \"did not complete\" page"
+        } else if self.body.contains("Account connected") {
+            "the static \"connected\" page"
+        } else {
+            "another page"
+        };
+        format!(
+            "{} {page}, text/html {}, CSP default-src 'none' {}",
+            self.status, self.html, self.csp_default_none
+        )
+    }
+}
+
+/// Google's redirect after a declined consent, as the system browser sends
+/// it to the loopback redirect URI.
+async fn browser_redirect(callback: &Url, state: &str) -> Option<BrowserAnswer> {
+    let mut url = callback.clone();
+    url.query_pairs_mut()
+        .append_pair("state", state)
+        .append_pair("error", "access_denied");
+    let client = offtray_desktop_core::http::loopback_client().ok()?;
+    let r = client
+        .get(url)
+        .header("accept", "text/html")
+        .header("sec-fetch-site", "cross-site")
+        .header("sec-fetch-mode", "navigate")
+        .header("sec-fetch-dest", "document")
+        .send()
+        .await
+        .ok()?;
+    let header = |name: &str| {
+        r.headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map_or_default(str::to_owned)
+    };
+    let html = header("content-type").starts_with("text/html");
+    let csp_default_none = header("content-security-policy").starts_with("default-src 'none'");
+    let status = r.status().as_u16();
+    let body = r.text().await.ok()?;
+    Some(BrowserAnswer {
+        status,
+        html,
+        csp_default_none,
+        body,
+    })
 }
 
 async fn broker_and_activity(

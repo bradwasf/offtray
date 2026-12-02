@@ -8,7 +8,8 @@ comes next and why.
 ## Done in the first slice
 
 The real-server end-to-end suite, the desktop app with the real server, the
-Gmail adapter inside the server, the `Makefile` front door with path-clean
+Gmail adapter inside the server (and in the desktop app up to Google's consent
+page), the `Makefile` front door with path-clean
 release builds, audits and `THIRD_PARTY_NOTICES.md`, and an independent
 security review with all nine findings addressed. Details in
 [`docs/implementation-status.md`](docs/implementation-status.md).
@@ -22,15 +23,15 @@ security review with all nine findings addressed. Details in
   independent look.
 - **First release build**: the release workflow in `.github/workflows/` has
   never run; CI and the security checks run on every change.
-- **Gmail from the desktop app**: opening Google's consent page from the
-  sandboxed server needs a shell-side flow the contract does not have yet.
 
 ## Next: earn the statuses
 
 - **Live provider verification** with dedicated test accounts (owner
   prerequisite): move presets from `implemented` and adapters from
   `fixture-tested` to `live-tested` one by one, recording results without
-  content.
+  content. For Gmail this includes a real consent and token exchange from
+  the sandboxed desktop app; its side up to Google is covered by the smoke
+  test.
 - **Linux**: build, test and measure the server on Linux; correct
   [`docs/self-hosting/linux.md`](docs/self-hosting/linux.md).
 - **Signed, notarized macOS builds** once an Apple Developer ID exists (owner

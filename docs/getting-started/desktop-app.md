@@ -144,9 +144,10 @@ verified by hand:
 - the save panel, and opening a link in the browser after a real click;
 - notifications and the Dock badge on screen, launch at login, the
   first-close notice;
-- adding a Gmail account from inside the app (`apps/desktop/README.md` notes
-  that opening a browser for Google's consent page from the sandboxed server
-  needs a shell-side flow that does not exist yet);
+- adding a Gmail account from inside the app against Google itself: the
+  smoke test covers the app's side up to Google (the consent link through the
+  bridge, the browser's redirect to the sandboxed server, a declined
+  consent), but not a real consent and token exchange;
 - a Developer ID signed, notarized build.
 
 ![The Servers screen listing this Mac and two remote servers, dark theme](../assets/screenshots/desktop-servers-dark.png)
