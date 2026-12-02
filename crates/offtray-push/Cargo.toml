@@ -1,0 +1,46 @@
+[package]
+name = "offtray-push"
+description = "Web Push for Offtray: RFC 8291 message encryption, RFC 8292 VAPID, push-service endpoint validation and an HTTPS transport with SSRF guards."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Test-only: a transport constructor that resolves allowlisted push hosts to
+# a local fake (loopback allowed) and trusts a test CA. Enabled for this
+# crate's own tests through the self dev-dependency below and by the
+# server's dev-dependencies; never in a build of the server.
+test-support = ["dep:rcgen", "dep:tokio-rustls"]
+
+[dependencies]
+offtray-tls = { path = "../offtray-tls" }
+async-trait = "0.1.92"
+# Every primitive (ECDH P-256, HKDF-SHA-256, AES-128-GCM, ECDSA P-256,
+# CSPRNG) comes from AWS-LC, already in the tree. No new primitives.
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "alloc"] }
+base64 = "0.23.1"
+bytes = "1.12.2"
+http-body-util = "0.1.5"
+# HTTP/1.1 client over our own TCP + offtray-tls streams (no TLS of its own).
+hyper = { version = "1.13.0", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio-util = { version = "0.7.20", default-features = false }
+zeroize = "1.9.2"
+# `test-support` only: certificates generated at test time and the TLS
+# acceptor of the local fake push service.
+rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "aws_lc_rs"], optional = true }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"], optional = true }
+
+[dev-dependencies]
+offtray-push = { path = ".", features = ["test-support"] }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "time", "io-util", "net"] }
