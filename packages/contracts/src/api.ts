@@ -29,6 +29,15 @@ import {
   OutboxId,
   SessionId,
 } from './ids';
+import {
+  PushDevice,
+  PushKey,
+  PushPreferences,
+  PushState,
+  PushSubscribeRequest,
+  PushSubscriptionId,
+  PushTestResult,
+} from './push';
 
 export const API_PREFIX = '/api/v1';
 
@@ -968,6 +977,40 @@ export const routes = {
     params: z.object({ outboxId: OutboxId }),
     body: ResolveOutboxRequest,
     response: OutboxItem,
+  }),
+
+  // push notifications (see push.ts)
+  /** Key, preferences and subscribed devices, for Settings. */
+  getPushState: route({ method: 'GET', path: '/push', auth: 'session', response: PushState }),
+  /** Creates the server's VAPID key on first use (idempotent); returns its public half. */
+  enablePush: route({ method: 'POST', path: '/push/key', auth: 'session', response: PushKey }),
+  /**
+   * Registers the browser's subscription for this device session (replacing
+   * the session's previous one; an endpoint already known moves to this
+   * session). `validation_failed` for an endpoint outside the allowlisted
+   * push services or malformed keys; `409 conflict` at `maxDevices`.
+   */
+  createPushSubscription: route({
+    method: 'POST',
+    path: '/push/subscriptions',
+    auth: 'session',
+    body: PushSubscribeRequest,
+    response: PushDevice,
+  }),
+  deletePushSubscription: route({
+    method: 'DELETE',
+    path: '/push/subscriptions/:subscriptionId',
+    auth: 'session',
+    params: z.object({ subscriptionId: PushSubscriptionId }),
+  }),
+  /** Sends `{"v":1,"kind":"test"}` to this session's subscriptions now. `409 conflict` if there are none. */
+  testPush: route({ method: 'POST', path: '/push/test', auth: 'session', response: PushTestResult }),
+  updatePushPreferences: route({
+    method: 'PATCH',
+    path: '/push/preferences',
+    auth: 'session',
+    body: PushPreferences.partial(),
+    response: PushPreferences,
   }),
 
   /** Server-sent events stream of `ServerEvent`. */

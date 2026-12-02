@@ -1634,6 +1634,140 @@
         }
       }
     ],
+    "PushDevice": [
+      {
+        "name": "new",
+        "value": {
+          "createdAt": "2026-01-31T09:30:00.000Z",
+          "current": true,
+          "deviceName": "Safari on iPhone",
+          "id": "01JK3V7Q9ZPUSH000000000001",
+          "lastFailureAt": null,
+          "lastSuccessAt": null,
+          "service": "apple",
+          "sessionId": "01JK3V7Q9ZSESN000000000001"
+        }
+      },
+      {
+        "name": "delivered and failed",
+        "value": {
+          "createdAt": "2026-01-31T09:30:00.000Z",
+          "current": false,
+          "deviceName": "Safari on iPhone",
+          "id": "01JK3V7Q9ZPUSH000000000001",
+          "lastFailureAt": "2026-02-01T08:00:00.000Z",
+          "lastSuccessAt": "2026-01-31T10:15:42.123Z",
+          "service": "apple",
+          "sessionId": "01JK3V7Q9ZSESN000000000001"
+        }
+      }
+    ],
+    "PushKey": [
+      {
+        "name": "key",
+        "value": {
+          "vapidPublicKey": "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8"
+        }
+      }
+    ],
+    "PushPreferences": [
+      {
+        "name": "defaults",
+        "value": {
+          "enabled": true,
+          "includeCount": false,
+          "mutedAccountIds": [],
+          "quietHours": null
+        }
+      },
+      {
+        "name": "custom",
+        "value": {
+          "enabled": true,
+          "includeCount": true,
+          "mutedAccountIds": ["01JK3V7Q9ZACCT000000000002"],
+          "quietHours": { "end": 7, "start": 22 }
+        }
+      }
+    ],
+    "PushQuietHours": [
+      { "name": "overnight", "value": { "end": 7, "start": 22 } },
+      { "name": "none", "value": { "end": 0, "start": 0 } }
+    ],
+    "PushServiceName": [
+      { "name": "apple", "value": "apple" },
+      { "name": "google", "value": "google" },
+      { "name": "mozilla", "value": "mozilla" },
+      { "name": "microsoft", "value": "microsoft" }
+    ],
+    "PushState": [
+      {
+        "name": "never enabled",
+        "value": {
+          "devices": [],
+          "maxDevices": 20,
+          "preferences": {
+            "enabled": true,
+            "includeCount": false,
+            "mutedAccountIds": [],
+            "quietHours": null
+          },
+          "vapidPublicKey": null
+        }
+      },
+      {
+        "name": "one device",
+        "value": {
+          "devices": [
+            {
+              "createdAt": "2026-01-31T09:30:00.000Z",
+              "current": true,
+              "deviceName": "Safari on iPhone",
+              "id": "01JK3V7Q9ZPUSH000000000001",
+              "lastFailureAt": null,
+              "lastSuccessAt": null,
+              "service": "apple",
+              "sessionId": "01JK3V7Q9ZSESN000000000001"
+            }
+          ],
+          "maxDevices": 20,
+          "preferences": {
+            "enabled": true,
+            "includeCount": true,
+            "mutedAccountIds": ["01JK3V7Q9ZACCT000000000002"],
+            "quietHours": { "end": 7, "start": 22 }
+          },
+          "vapidPublicKey": "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8"
+        }
+      }
+    ],
+    "PushSubscribeRequest": [
+      {
+        "name": "chrome",
+        "value": {
+          "endpoint": "https://fcm.googleapis.com/fcm/send/synthetic-endpoint-token",
+          "keys": {
+            "auth": "BTBZMqHH6r4Tts7J_aSIgg",
+            "p256dh": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"
+          }
+        }
+      }
+    ],
+    "PushSubscriptionId": [{ "name": "ulid", "value": "01JK3V7Q9ZPUSH000000000001" }],
+    "PushTestOutcome": [
+      { "name": "delivered", "value": "delivered" },
+      { "name": "removed", "value": "removed" },
+      { "name": "failed", "value": "failed" }
+    ],
+    "PushTestResult": [
+      { "name": "none", "value": { "results": [] } },
+      {
+        "name": "one",
+        "value": {
+          "results": [{ "outcome": "delivered", "subscriptionId": "01JK3V7Q9ZPUSH000000000001" }]
+        }
+      }
+    ],
     "RawHeaders": [
       {
         "name": "headers",
@@ -2076,6 +2210,19 @@
           "theme": "dark"
         }
       }
+    ],
+    "UpdatePushPreferencesBody": [
+      { "name": "empty", "value": {} },
+      {
+        "name": "everything",
+        "value": {
+          "enabled": true,
+          "includeCount": true,
+          "mutedAccountIds": ["01JK3V7Q9ZACCT000000000002"],
+          "quietHours": { "end": 7, "start": 22 }
+        }
+      },
+      { "name": "clear quiet hours", "value": { "quietHours": null } }
     ],
     "ViewCounts": [
       {

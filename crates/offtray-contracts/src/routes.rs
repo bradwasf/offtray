@@ -208,6 +208,13 @@ route_table! {
     ListOutbox => "listOutbox", Get, "/outbox", Session;
     CancelOutboxItem => "cancelOutboxItem", Post, "/outbox/{outboxId}/cancel", Session;
     ResolveOutboxItem => "resolveOutboxItem", Post, "/outbox/{outboxId}/resolve", Session;
+    // push notifications
+    GetPushState => "getPushState", Get, "/push", Session;
+    EnablePush => "enablePush", Post, "/push/key", Session;
+    CreatePushSubscription => "createPushSubscription", Post, "/push/subscriptions", Session;
+    DeletePushSubscription => "deletePushSubscription", Delete, "/push/subscriptions/{subscriptionId}", Session;
+    TestPush => "testPush", Post, "/push/test", Session;
+    UpdatePushPreferences => "updatePushPreferences", Patch, "/push/preferences", Session;
     // events
     Events => "events", Get, "/events", Session;
 }

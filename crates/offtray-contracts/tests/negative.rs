@@ -16,6 +16,7 @@ use offtray_contracts::domain::*;
 use offtray_contracts::events::ServerEvent;
 use offtray_contracts::ids::*;
 use offtray_contracts::provider::{ProviderMutation, SecretKey, SyncChange};
+use offtray_contracts::push::*;
 use offtray_contracts::validate::{Validate, parse_json, utf16_len};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -94,6 +95,10 @@ fn unknown_fields_are_rejected_everywhere() {
         "RecipientSuggestQuery" => RecipientSuggestQuery,
         "StartOAuthRequest" => StartOAuthRequest,
         "UpdatePreferencesBody" => PreferencesPatch,
+        "UpdatePushPreferencesBody" => PushPreferencesPatch,
+        "PushSubscribeRequest" => PushSubscribeRequest,
+        "PushPreferences" => PushPreferences,
+        "PushState" => PushState,
         "UpdateAccountBody" => UpdateAccountRequest,
         "ListMailboxesQuery" => AccountFilterQuery,
         "OauthCallbackQuery" => OAuthCallbackQuery,

@@ -22,6 +22,7 @@ use offtray_contracts::domain::*;
 use offtray_contracts::errors::*;
 use offtray_contracts::events::*;
 use offtray_contracts::ids::*;
+use offtray_contracts::push::*;
 use offtray_contracts::validate::Validate;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -170,6 +171,18 @@ components! {
     "ListPasskeysResponse" => PasskeyList,
     "ListDevicesResponse" => DeviceList,
     "UpdatePreferencesBody" => PreferencesPatch,
+    // push notifications
+    "PushSubscriptionId" => PushSubscriptionId,
+    "PushServiceName" => PushServiceName,
+    "PushQuietHours" => PushQuietHours,
+    "PushPreferences" => PushPreferences,
+    "PushSubscribeRequest" => PushSubscribeRequest,
+    "PushDevice" => PushDevice,
+    "PushState" => PushState,
+    "PushKey" => PushKey,
+    "PushTestOutcome" => PushTestOutcome,
+    "PushTestResult" => PushTestResult,
+    "UpdatePushPreferencesBody" => PushPreferencesPatch,
     "ListAccountsResponse" => AccountList,
     "UpdateAccountBody" => UpdateAccountRequest,
     "ListMailboxesQuery" => AccountFilterQuery,
