@@ -23,7 +23,7 @@ async-channel = "2.5.0"
 # stream back for our own TLS upgrade; typed commands and reply parsing.
 async-smtp = { version = "0.10.2", default-features = false, features = ["runtime-tokio"] }
 async-trait = "0.1.92"
-base64 = "0.22.1"
+base64 = "0.23.1"
 bytes = "1.12.2"
 # Decoding of RFC 2047 encoded words and RFC 5322 dates in ENVELOPE fields.
 mail-parser = { version = "1.0.3", features = ["full_encoding"] }

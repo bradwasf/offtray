@@ -60,6 +60,12 @@ once it makes releases. There are no releases yet.
 - Documentation: README, self-hosting, providers, security, architecture
   decision records, development guides, acceptance matrix.
 
+### Changed
+
+- Dependencies: `base64` 0.23, `miniz_oxide` 0.9, and in the desktop app
+  `getrandom` 0.4 and `libproc` 0.15. Dependabot no longer proposes major
+  `@types/node` updates ahead of the Node 24 pin.
+
 ### Fixed
 
 - "Mark unread" on the open conversation stays unread: reading on screen no
