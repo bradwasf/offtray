@@ -16,7 +16,7 @@ workspace = true
 offtray-tls = { path = "../offtray-tls" }
 # SHA-256 for PKCE verification (AWS-LC, already in the tree through Rustls).
 aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "alloc"] }
-base64 = "0.22.1"
+base64 = "0.23.1"
 bytes = "1.12.2"
 form_urlencoded = "1.2.3"
 http-body-util = "0.1.5"
