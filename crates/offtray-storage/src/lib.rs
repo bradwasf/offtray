@@ -32,6 +32,7 @@ compile_error!(
 );
 
 mod adapter_state;
+pub mod backup;
 mod blobs;
 mod db;
 mod error;
@@ -44,6 +45,7 @@ mod tx;
 mod util;
 
 pub use adapter_state::StoreAdapterState;
+pub use backup::{BackupError, BackupManifest, SnapshotInfo};
 pub use blobs::{BlobId, BlobInfo, BlobKind, SEGMENT_BYTES};
 pub use db::{EncryptionInfo, has_plaintext_sqlite_header};
 pub use error::{Result, StorageError};
