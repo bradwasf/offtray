@@ -8,7 +8,8 @@
 # tag or push trigger until it has produced a verified build.
 #
 # What it never does: publish a GitHub Release, push a tag, or upload anywhere
-# except this run's workflow artifacts.
+# except this run's workflow artifacts and, only when started on a release
+# tag, the container image to GHCR (jobs `container` and `container-publish`).
 #
 # Signing is OPTIONAL and happens only when the protected `release`
 # environment (Settings > Environments) defines these secrets:
@@ -195,3 +196,157 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: dist/SHA256SUMS
+
+  # ------------------------------------------------------------------------
+  # Container image: linux/amd64 and linux/arm64, pushed to GHCR. Runs only
+  # when this workflow is started on a release tag (v<version>, equal to
+  # project.config.json), never for a branch. Each architecture builds
+  # natively on its own runner (no emulation), passes the Compose smoke test
+  # (deploy/container/smoke-test.sh) and only then is pushed by digest; the
+  # publish job joins the digests under the version tag. BuildKit attaches an
+  # SBOM and max-mode provenance to each image. Only these jobs can write
+  # packages. See docs/self-hosting/container.md.
+  container:
+    name: container image (${{ matrix.platform }})
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Version and image name
+        id: meta
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          OWNER: ${{ github.repository_owner }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          version="$(jq -r .version project.config.json)"
+          slug="$(jq -r .slug project.config.json)"
+          if [ "$REF_NAME" != "v$version" ]; then
+            echo "::error::tag $REF_NAME does not match project.config.json version $version"
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "image=ghcr.io/${OWNER,,}/${slug}-server"
+            echo "arch=${PLATFORM#linux/}"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build (load locally for the smoke test)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ github.sha }}
+          tags: offtray-server:local
+          load: true
+          push: false
+          provenance: false
+          sbom: false
+
+      - name: Smoke test (Compose example, synthetic demo data)
+        run: deploy/container/smoke-test.sh offtray-server:local
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Same inputs as above: every layer comes from the builder's cache, so
+      # what is pushed is what was smoke-tested.
+      - name: Push by digest (with SBOM and provenance)
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ github.sha }}
+          outputs: type=image,name=${{ steps.meta.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          provenance: mode=max
+          sbom: true
+
+      - name: Record the digest
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: container-digest-${{ steps.meta.outputs.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  container-publish:
+    name: container image (multi-arch tag)
+    needs: container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: container-digest-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Create the multi-arch tag
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          version="$(jq -r .version project.config.json)"
+          image="ghcr.io/${OWNER,,}/$(jq -r .slug project.config.json)-server"
+          cd "$RUNNER_TEMP/digests"
+          [ "$(find . -type f | wc -l)" = 2 ] || { echo "::error::expected 2 digests"; exit 1; }
+          # One digest per file name; word splitting is intended.
+          # shellcheck disable=SC2046
+          docker buildx imagetools create --tag "$image:$version" \
+            $(printf "$image@sha256:%s " *)
+          docker buildx imagetools inspect "$image:$version"
+          digest="$(docker buildx imagetools inspect "$image:$version" --format '{{json .Manifest}}' | jq -r .digest)"
+          {
+            echo "## Container image"
+            echo
+            echo '```text'
+            echo "$image:$version"
+            echo "$image@$digest"
+            echo '```'
+            echo
+            echo "Pin the digest in compose.yaml. Smoke-tested on linux/amd64 and linux/arm64 before push."
+          } >> "$GITHUB_STEP_SUMMARY"
