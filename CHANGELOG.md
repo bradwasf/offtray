@@ -55,6 +55,11 @@ once it makes releases. There are no releases yet.
   desktop app in development (`tauri dev`, debug, not sandboxed) around a
   debug real server with the web UI, instead of the protocol stub; the stub
   loop is `dev:stub`.
+- Desktop smoke test: adding a Gmail account up to Google in the real UI
+  (the consent link through the bridge, the browser's redirect to the
+  sandboxed server's loopback callback, a declined consent). Opening the
+  consent page needs no new contract message, as the documentation had
+  assumed.
 - Mock provider and synthetic demo mode.
 - "Mark all done" in the inbox views: counts the whole list on the server,
   asks with that number, archives it in batches and offers one Undo for all
@@ -71,6 +76,11 @@ once it makes releases. There are no releases yet.
   `@types/node` updates ahead of the Node 24 pin.
 
 ### Fixed
+
+- The Gmail form no longer tells a desktop-app owner to register the loopback
+  redirect URI under "Authorized redirect URIs": a "Desktop app" OAuth client
+  has no such field and needs none. The form now suggests the client type
+  that fits where sign-in happens.
 
 - "Mark unread" on the open conversation stays unread: reading on screen no
   longer marks it read again after the dwell. Found by the first Linux CI

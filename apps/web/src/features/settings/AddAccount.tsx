@@ -723,8 +723,14 @@ function GmailOAuth({
           <ol className="guide-steps">
             <li>In Google Cloud, create a project and enable the Gmail API.</li>
             <li>Set up the OAuth consent screen and add your own address as a test user.</li>
-            <li>Create an OAuth client ID, then paste its ID (and secret, if it has one) here.</li>
-            <li>Next you’ll get the exact redirect URI to add to that client before signing in.</li>
+            <li>
+              Create an OAuth client ID
+              {remoteHere
+                ? ' (type “Web application”)'
+                : ' (type “Desktop app” to sign in on this computer)'}
+              , then paste its ID (and secret, if it has one) here.
+            </li>
+            <li>Next you’ll get the exact redirect URI this server uses before signing in.</li>
           </ol>
           <div className="form-grid">
             <TextField
@@ -765,14 +771,19 @@ function GmailOAuth({
         <div className="oauth__authorize">
           <ol className="guide-steps oauth__steps">
             <li>
-              <span className="oauth__step-title">Add this redirect URI to your OAuth client</span>
+              <span className="oauth__step-title">
+                {loopbackRedirect
+                  ? 'The redirect URI for your OAuth client'
+                  : 'Add this redirect URI to your OAuth client'}
+              </span>
               <div className="command-block">
                 <code aria-label="Redirect URI">{phase.auth.redirectUri}</code>
                 <CopyButton text={phase.auth.redirectUri} variant="ghost" />
               </div>
               <span className="check-row__hint">
-                Exactly as shown, under Authorized redirect URIs. Google may take a few minutes to
-                apply it.
+                {loopbackRedirect
+                  ? 'A “Desktop app” client needs nothing more: Google accepts this loopback address without registering it. A “Web application” client needs it, exactly as shown, under Authorized redirect URIs.'
+                  : 'Exactly as shown, under Authorized redirect URIs. Google may take a few minutes to apply it.'}
               </span>
             </li>
             <li>

@@ -10,8 +10,11 @@ the server offers the OAuth start, the redirect URI and the callback, creates
 the account, and revokes the token at Google (best effort) when you remove
 the account. That path is tested end to end at the Rust level, with the real
 engine against the fake Gmail API (`crates/offtray-server/tests/gmail.rs`). It
-is **not** covered by the browser test suites, and adding a Gmail account
-from inside the desktop app has not been verified.
+is **not** covered by the browser test suites. In the desktop app, the smoke
+test covers the flow up to Google: the real UI's add-account form, the
+consent link handed to the app through the bridge, and Google's redirect
+(a declined consent) from outside the app to the sandboxed server's loopback
+callback. A real consent and the token exchange have not been tested.
 
 The authoritative reference, with sources, is
 [`crates/offtray-provider-gmail/README.md`](../../crates/offtray-provider-gmail/README.md).
@@ -37,9 +40,12 @@ Auth platform"):
      expire 7 days after consent**: the refresh token stops working and you
      must sign in again.
 4. **Clients > Create Client**:
-   - **Desktop app** when you complete sign-in on the server's own machine. No
-     redirect URI is registered; Offtray uses the loopback form
-     `http://127.0.0.1:<port>/api/v1/oauth/callback` that the server reports.
+   - **Desktop app** when you complete sign-in on the server's own machine,
+     including the Offtray desktop app. No redirect URI is registered;
+     Offtray uses the loopback form
+     `http://127.0.0.1:<port>/api/v1/oauth/callback` that the server reports,
+     and Google accepts any port for it, so a port that changes between
+     launches does not matter.
    - **Web application** when you complete sign-in from another device through
      your registered HTTPS origin; add the exact URI the server reports, for
      example `https://<your-registered-origin>/api/v1/oauth/callback`, under

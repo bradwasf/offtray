@@ -61,6 +61,11 @@ Rules that hold in every mode:
 - The server in the App Sandbox can do nothing outside its container without
   a shell-side flow; opening a browser for an OAuth consent page needs a
   contract message that does not exist yet.
+  _Update (2026-12-01):_ none was needed. The server only builds the consent
+  link; the UI hands it to the existing `open_external` bridge message on the
+  owner's click, and the browser's redirect reaches the server's loopback
+  listener. The desktop smoke test covers this up to Google (`gmail.*`
+  checks, `apps/desktop/README.md`).
 
 ## Alternatives considered
 
