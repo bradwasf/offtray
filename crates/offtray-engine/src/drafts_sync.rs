@@ -19,7 +19,7 @@
 //! local edit that the provider does not hold. Logs carry categories and
 //! counts only.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -326,7 +326,15 @@ async fn fail_push(
             .transaction(move |tx| tx.drafts().stop_push(&d))
             .await;
     }
-    let at = retry_at(shared, attempts, e);
+    // A draft save is safe to repeat (a leftover copy is deleted by
+    // reconciliation), so an ambiguous outcome is retried like a transient one.
+    let at = if e.category == ErrorCategory::Ambiguous {
+        let mut t = e.clone();
+        t.category = ErrorCategory::Transient;
+        retry_at(shared, attempts, &t)
+    } else {
+        retry_at(shared, attempts, e)
+    };
     shared
         .store
         .transaction(move |tx| tx.drafts().fail_push(&d, at))
@@ -598,6 +606,9 @@ enum Plan {
         draft: DraftId,
         linked: String,
         key: Option<String>,
+        /// The stored revision is unknown (the save was never confirmed):
+        /// save the current content again.
+        resave: bool,
     },
     Adopt {
         draft: DraftId,
@@ -660,7 +671,7 @@ fn plan(
         let is_latest = |m: &ProviderDraftMessage| {
             m.rfc_message_id.is_some() && m.rfc_message_id == d.provider_message_id
         };
-        let superseded = |keep: Option<&str>, out: &mut Vec<Plan>| {
+        let superseded = |keep: Option<&str>, protect: Option<&str>, out: &mut Vec<Plan>| {
             // Older copies of ours (older sequence number): delete them.
             for &i in &cands {
                 let m = &messages[i];
@@ -671,7 +682,7 @@ fn plan(
                 if ours
                     && !is_latest(m)
                     && keep != Some(m.key.as_str())
-                    && d.provider_draft_key.as_deref() != Some(m.key.as_str())
+                    && protect != Some(m.key.as_str())
                     && !marks.keys.contains(&m.key)
                 {
                     out.push(Plan::Delete {
@@ -701,12 +712,25 @@ fn plan(
                     continue; // not seen yet: deleting older copies could race the save
                 };
                 let k = messages[keep].key.clone();
+                // A key naming an older copy of ours is stale (a save was
+                // stored but never recorded): the latest copy takes over.
+                let stale_key = d.provider_draft_key.as_deref().is_some_and(|key| {
+                    cands
+                        .iter()
+                        .any(|&i| messages[i].key == key && !is_latest(&messages[i]))
+                });
                 out.push(Plan::Link {
                     draft: d.id.clone(),
                     linked: k.clone(),
-                    key: d.provider_draft_key.is_none().then(|| k.clone()),
+                    key: (d.provider_draft_key.is_none() || stale_key).then(|| k.clone()),
+                    resave: has_unsaved_edits(d) && d.push_after.is_none(),
                 });
-                superseded(Some(&k), &mut out);
+                let protect = if stale_key {
+                    None
+                } else {
+                    d.provider_draft_key.as_deref()
+                };
+                superseded(Some(&k), protect, &mut out);
             }
             Some(linked) => {
                 let present = cands.iter().any(|&i| messages[i].key == linked);
@@ -760,7 +784,7 @@ fn plan(
                         });
                     }
                 } else {
-                    superseded(Some(linked), &mut out);
+                    superseded(Some(linked), d.provider_draft_key.as_deref(), &mut out);
                 }
             }
         }
@@ -800,7 +824,7 @@ async fn reconcile_account(
     adapter: &Arc<dyn ProviderAdapter>,
 ) -> Result<bool, StorageError> {
     let a = rt.id.clone();
-    let (drafts, messages, marks) = shared
+    let (drafts, mut messages, marks) = shared
         .store
         .read(move |rx| {
             Ok::<_, StorageError>((
@@ -811,7 +835,53 @@ async fn reconcile_account(
             ))
         })
         .await?;
-    let plans = plan(&drafts, &messages, &marks);
+    // Sync keeps a Message-ID that another stored message already uses out
+    // of the index (a re-saved draft keeps its Message-ID), so drafts not
+    // tied to a local draft by key and without one are read first: their
+    // Message-ID decides whether they are a copy of a local draft.
+    let mut parsed: HashMap<String, Imported> = HashMap::new();
+    let mut unresolved = false;
+    let held_keys: HashSet<&str> = drafts
+        .iter()
+        .flat_map(|d| {
+            [
+                d.provider_linked_key.as_deref(),
+                d.provider_draft_key.as_deref(),
+            ]
+        })
+        .flatten()
+        .collect();
+    let unknown: Vec<usize> = messages
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| {
+            m.rfc_message_id.is_none()
+                && !marks.keys.contains(&m.key)
+                && !held_keys.contains(m.key.as_str())
+        })
+        .map(|(i, _)| i)
+        .collect();
+    for (n, i) in unknown.into_iter().enumerate() {
+        if n >= IMPORTS_PER_ROUND {
+            unresolved = true;
+            rt.drafts_reconcile.store(true, Ordering::SeqCst);
+            break;
+        }
+        let copy = messages[i].clone();
+        match fetch_draft(shared, rt, adapter, &copy).await? {
+            Some(imported) => {
+                messages[i].rfc_message_id.clone_from(&imported.message_id);
+                parsed.insert(copy.key, imported);
+            }
+            None => unresolved = true,
+        }
+    }
+    let mut plans = plan(&drafts, &messages, &marks);
+    if unresolved {
+        // A copy we could not read may belong to a local draft: decide
+        // "deleted elsewhere" only once every copy is known.
+        plans.retain(|p| !matches!(p, Plan::DeletedElsewhere { .. } | Plan::Detach { .. }));
+    }
     if plans.is_empty() {
         return Ok(false);
     }
@@ -822,12 +892,27 @@ async fn reconcile_account(
             break;
         }
         match p {
-            Plan::Link { draft, linked, key } => {
+            Plan::Link {
+                draft,
+                linked,
+                key,
+                resave,
+            } => {
                 counts[0] += 1;
+                let now = shared.now();
                 shared
                     .store
-                    .transaction(move |tx| tx.drafts().link_copy(&draft, &linked, key.as_deref()))
+                    .transaction(move |tx| {
+                        tx.drafts().link_copy(&draft, &linked, key.as_deref())?;
+                        if resave {
+                            tx.drafts().schedule_push(&draft, now, now)?;
+                        } else {
+                            tx.drafts().confirm_synced(&draft)?;
+                        }
+                        Ok::<_, StorageError>(())
+                    })
                     .await?;
+                more |= resave;
             }
             Plan::Delete {
                 key,
@@ -869,14 +954,22 @@ async fn reconcile_account(
             }
             Plan::Adopt { draft, copy, key } => {
                 counts[4] += 1;
-                let Some(imported) = fetch_draft(shared, rt, adapter, &copy).await? else {
+                let imported = match parsed.remove(&copy.key) {
+                    Some(p) => Some(p),
+                    None => fetch_draft(shared, rt, adapter, &copy).await?,
+                };
+                let Some(imported) = imported else {
                     continue;
                 };
                 adopt(shared, &draft, &copy, key, imported).await?;
             }
             Plan::Conflict { draft, copy, key } => {
                 counts[5] += 1;
-                let Some(imported) = fetch_draft(shared, rt, adapter, &copy).await? else {
+                let imported = match parsed.remove(&copy.key) {
+                    Some(p) => Some(p),
+                    None => fetch_draft(shared, rt, adapter, &copy).await?,
+                };
+                let Some(imported) = imported else {
                     continue;
                 };
                 let Ok(token) = crate::outbox::random_hex(16) else {
@@ -895,7 +988,11 @@ async fn reconcile_account(
             }
             Plan::Import { copy } => {
                 counts[6] += 1;
-                if let Some(imported) = fetch_draft(shared, rt, adapter, &copy).await? {
+                let imported = match parsed.remove(&copy.key) {
+                    Some(p) => Some(p),
+                    None => fetch_draft(shared, rt, adapter, &copy).await?,
+                };
+                if let Some(imported) = imported {
                     import(shared, rt, &copy, None, false, imported).await?;
                 }
                 more = true;

@@ -869,6 +869,22 @@ impl DraftsMut<'_> {
         self.dirty_key(info.account_id.as_str(), linked_key)
     }
 
+    /// After a copy was linked: `synced` when nothing is waiting to be saved
+    /// (a save whose answer was lost turned out to be stored).
+    pub fn confirm_synced(&self, id: &DraftId) -> Result<()> {
+        let info = self.sync_required(id)?;
+        let n = self.tx.conn.execute(
+            "UPDATE drafts SET sync_state = 'synced'
+             WHERE id = ?1 AND revision = provider_revision AND push_after IS NULL
+               AND sync_state <> 'synced'",
+            [id.as_str()],
+        )?;
+        if n > 0 {
+            self.dirty(&info);
+        }
+        Ok(())
+    }
+
     /// Forgets the provider copy (deleted elsewhere, or kept as the other
     /// side of a conflict). The draft gets `token` for its next copies and
     /// is saved again as a new provider draft at `push_at`.
