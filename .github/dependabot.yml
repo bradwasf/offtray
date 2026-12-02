@@ -34,7 +34,7 @@ updates:
     ignore:
       # The types must match the pinned runtime (engines.node in package.json).
       # Move this together with the Node pin, not ahead of it.
-      - dependency-name: "@types/node"
+      - dependency-name: '@types/node'
         update-types: [version-update:semver-major]
     open-pull-requests-limit: 5
     labels: [dependencies]
