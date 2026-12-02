@@ -5,7 +5,8 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "dev": "scripts/prepare-sidecar.sh && tauri dev",
+    "dev": "scripts/dev.sh",
+    "dev:stub": "scripts/dev.sh --stub",
     "dev:ui": "vite --config ui/vite.config.ts",
     "build:ui": "vite build --config ui/vite.config.ts",
     "build": "scripts/build.sh",

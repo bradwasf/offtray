@@ -51,6 +51,10 @@ once it makes releases. There are no releases yet.
   (`tests/e2e`).
 - The desktop app bundles the real server by default; client mode signs in
   with a pairing code.
+- `make desktop-dev` (`corepack pnpm --filter @offtray/desktop dev`): the
+  desktop app in development (`tauri dev`, debug, not sandboxed) around a
+  debug real server with the web UI, instead of the protocol stub; the stub
+  loop is `dev:stub`.
 - Mock provider and synthetic demo mode.
 - "Mark all done" in the inbox views: counts the whole list on the server,
   asks with that number, archives it in batches and offers one Undo for all
