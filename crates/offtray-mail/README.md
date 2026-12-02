@@ -19,9 +19,9 @@ content, addresses, subjects or filenames. `Debug` of types that carry
 attachment bytes prints sizes only, but headers and bodies are not redacted:
 never log `Debug` output of mail-bearing values.
 
-The behaviour, limits and tests are ported from the retired TypeScript
-`legacy/ts-backend/mail-core` (see "Differences from the legacy
-implementation" below).
+The behaviour, limits and tests are ported from the retired TypeScript mail
+core, which was removed from the tree in `0e3a44c` and remains in git history
+(see "Differences from the legacy implementation" below).
 
 ## Public API
 

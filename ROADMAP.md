@@ -22,7 +22,9 @@ security review with all nine findings addressed. Details in
   changes for F-12 and I-11 landed after its last pass and still need an
   independent look.
 - **First release build**: the release workflow in `.github/workflows/` has
-  never run; CI and the security checks run on every change.
+  never run. The CI and security workflows are turned off on GitHub during
+  development; `make check`, `make check-desktop` and the browser suites run
+  locally before each merge.
 
 ## Next: earn the statuses
 
@@ -65,18 +67,10 @@ broker or telemetry.
 Small, real tasks found while writing the documentation. Each is
 self-contained; open an issue to claim one.
 
-1. `packages/contracts` has no README; write one (purpose, layout, the
-   `openapi` and `openapi:check` scripts, the mirror rule).
-2. `crates/offtray-mail/README.md` and `apps/desktop/README.md` still point at
-   `legacy/...` paths that were removed; reword them to refer to git history.
-3. The first-run claim screen says the setup code is "printed in the terminal";
-   without a terminal it is in `setup-code.txt` in the data directory. Mention
-   the file (`apps/web/src/features/setup/Setup.tsx`).
-4. `offtray-server run --help` and the "Next steps" text of `init` say the
-   setup code is printed; add the `setup-code.txt` case
-   (`crates/offtray-server/src/cli.rs`, `src/commands/init.rs`).
-5. The desktop welcome screen lists Outlook among the providers; Microsoft
-   accounts are planned, not built (`apps/desktop/ui/src/screens/Welcome.tsx`).
-6. Add an automated test for the manual restore procedure in
+1. Add an automated test for the manual restore procedure in
    [`docs/self-hosting/server.md`](docs/self-hosting/server.md), or a
    `restore` command.
+
+The earlier items (a README for `packages/contracts`, the stale `legacy/...`
+paths, the `setup-code.txt` case on the claim screen and in the CLI help, and
+Outlook on the desktop welcome screen) are done.
