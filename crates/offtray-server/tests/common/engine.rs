@@ -57,6 +57,8 @@ pub struct FakeEngine {
     pub calls: Mutex<Vec<&'static str>>,
     pub oauth_completed: Mutex<Vec<OAuthCallbackQuery>>,
     pub unread: Mutex<u64>,
+    /// `(text, html)` every message body returns instead of the example.
+    pub body_override: Mutex<Option<(Option<String>, Option<String>)>>,
 }
 
 impl FakeEngine {
@@ -68,6 +70,7 @@ impl FakeEngine {
             calls: Mutex::new(Vec::new()),
             oauth_completed: Mutex::new(Vec::new()),
             unread: Mutex::new(0),
+            body_override: Mutex::new(None),
         }
     }
 
@@ -130,6 +133,7 @@ impl MailEngine for FakeEngine {
         id: &AccountId,
         _: UpdateAccountRequest,
     ) -> Result<Account, EngineError> {
+        self.called("update_account");
         if !self.account_exists(id).await {
             return Err(not_found());
         }
@@ -143,6 +147,7 @@ impl MailEngine for FakeEngine {
         Ok(())
     }
     async fn request_sync(&self, id: &AccountId) -> Result<(), EngineError> {
+        self.called("request_sync");
         if self.account_exists(id).await {
             Ok(())
         } else {
@@ -176,8 +181,13 @@ impl MailEngine for FakeEngine {
         if !self.message_exists(id).await {
             return Err(not_found());
         }
+        self.called("message_body");
         let mut b: MessageBody = example("MessageBody", 0);
         b.message_id = id.clone();
+        if let Some((text, html)) = self.body_override.lock().unwrap().clone() {
+            b.text = text;
+            b.html = html;
+        }
         Ok(b)
     }
     async fn message_source(&self, id: &MessageId) -> Result<bytes::Bytes, EngineError> {
@@ -233,16 +243,19 @@ impl MailEngine for FakeEngine {
         })
     }
     async fn perform_action(&self, request: ActionRequest) -> Result<ActionResult, EngineError> {
+        self.called("perform_action");
         let mut r: ActionResult = example("ActionResult", 0);
         r.operation_id = request.operation_id;
         Ok(r)
     }
     async fn undo_action(&self, op: &OperationId) -> Result<ActionResult, EngineError> {
+        self.called("undo_action");
         let mut r: ActionResult = example("ActionResult", 0);
         r.operation_id = op.clone();
         Ok(r)
     }
     async fn create_draft(&self, _: CreateDraftRequest) -> Result<Draft, EngineError> {
+        self.called("create_draft");
         Ok(example("Draft", 1))
     }
     async fn update_draft(
@@ -250,6 +263,7 @@ impl MailEngine for FakeEngine {
         id: &DraftId,
         r: UpdateDraftRequest,
     ) -> Result<Draft, EngineError> {
+        self.called("update_draft");
         let mut current = self.draft(id).await?;
         if r.expected_revision == 999 {
             CONFLICT_CANARY.clone_into(&mut current.subject);
@@ -260,6 +274,7 @@ impl MailEngine for FakeEngine {
         Ok(current)
     }
     async fn delete_draft(&self, id: &DraftId) -> Result<(), EngineError> {
+        self.called("delete_draft");
         self.draft(id).await.map(|_| ())
     }
     async fn add_draft_attachment(
@@ -277,6 +292,7 @@ impl MailEngine for FakeEngine {
         id: &DraftId,
         _: &AttachmentId,
     ) -> Result<Draft, EngineError> {
+        self.called("remove_draft_attachment");
         self.draft(id).await
     }
     async fn send_draft(
@@ -284,6 +300,7 @@ impl MailEngine for FakeEngine {
         id: &DraftId,
         _: SendDraftRequest,
     ) -> Result<OutboxItem, EngineError> {
+        self.called("send_draft");
         self.draft(id).await?;
         Ok(example("OutboxItem", 0))
     }
@@ -291,6 +308,7 @@ impl MailEngine for FakeEngine {
         Ok(vec![example("OutboxItem", 0)])
     }
     async fn cancel_outbox_item(&self, _: &OutboxId) -> Result<OutboxItem, EngineError> {
+        self.called("cancel_outbox_item");
         Ok(example("OutboxItem", 1))
     }
     async fn resolve_outbox_item(
@@ -298,6 +316,7 @@ impl MailEngine for FakeEngine {
         _: &OutboxId,
         _: offtray_contracts::domain::OutboxAction,
     ) -> Result<OutboxItem, EngineError> {
+        self.called("resolve_outbox_item");
         Ok(example("OutboxItem", 0))
     }
 }

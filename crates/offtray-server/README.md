@@ -231,7 +231,8 @@ no route can skip a step:
    which need a session),
    `application/json` required for JSON bodies. `413`, `400`.
 7. **Handler** under a timeout (30 s; account test/create 90 s; bodies,
-   attachments and uploads 120 s; the event stream none). Inputs are validated
+   attachments and uploads 120 s; a local AI task 180 s; the event stream
+   none). Inputs are validated
    with the contract types and `validate()`; validation errors carry field
    paths, never values. Engine errors map to their code; unknown failures are
    `500 internal` with nothing leaked.
@@ -321,6 +322,10 @@ I-9): reading (`getSession`, `getStatus`, `listPasskeys`,
 `createDraft`, `updateDraft`, `deleteDraft`, `addDraftAttachment`,
 `removeDraftAttachment`, `sendDraft`, `cancelOutboxItem`,
 `resolveOutboxItem`, `updatePreferences`, `syncAccount`, `updateAccount`);
+the optional local AI (`getAiSettings`, `updateAiSettings`, `listAiModels`,
+`runAiTask`, `cancelAiTask`: the endpoint can only be a loopback address,
+the routes only read mail the session can already read, and nothing they
+return acts on its own);
 adding an account (`testAccount`, `createAccount`, `startOAuth`: it adds a
 mailbox, not a way into this server); and signing out or cancelling
 (`logout`, `revokeDevice`, `cancelPairingCodes`: a stale session can sign

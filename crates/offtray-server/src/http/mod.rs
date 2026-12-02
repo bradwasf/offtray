@@ -13,6 +13,7 @@
 //! There is no CORS: no route answers `OPTIONS`, and no response carries
 //! `Access-Control-Allow-*` headers.
 
+pub mod ai;
 pub mod attachments;
 pub mod dispatch;
 pub mod error;

@@ -20,6 +20,7 @@ use authenticator::{Alg, SoftAuthenticator};
 use common::http::Resp;
 use common::routes::{OP_ID, sample};
 use common::{BOOTSTRAP, Client, Options, REMOTE_ORIGIN, TestServer};
+use offtray_ai::fake::{FakeOllama, FakeResponse};
 use offtray_contracts::api::ServerMode;
 use offtray_contracts::routes::{ROUTES, RouteName};
 use serde_json::{Value, json};
@@ -234,6 +235,30 @@ async fn every_route_answers_per_the_contract() {
         .send(&app.req("DELETE", &format!("/api/v1/auth/devices/{recovered_id}")))
         .await;
     k.check(RouteName::RevokeDevice, &r);
+
+    // Local AI, against a fake Ollama bound to loopback in this test.
+    let ollama = FakeOllama::start().await;
+    ollama.set_models(json!([{ "name": "synthetic-model:8b", "size": 1_000_000 }]));
+    let r = app
+        .send(&app.req("PUT", "/api/v1/ai/settings").json(&json!({
+            "enabled": true,
+            "endpoint": ollama.endpoint(),
+            "model": "synthetic-model:8b",
+        })))
+        .await;
+    k.check(RouteName::UpdateAiSettings, &r);
+    k.check(
+        RouteName::GetAiSettings,
+        &app.get("/api/v1/ai/settings").await,
+    );
+    k.check(RouteName::ListAiModels, &app.get("/api/v1/ai/models").await);
+    ollama.push(FakeResponse::Chat(
+        json!({ "summary": "A synthetic summary." }).to_string(),
+    ));
+    let r = call(&app, &server, RouteName::RunAiTask).await;
+    k.check(RouteName::RunAiTask, &r);
+    let r = call(&app, &server, RouteName::CancelAiTask).await;
+    k.check(RouteName::CancelAiTask, &r);
 
     // Everything with a sample request, as the app.
     let simple = [
