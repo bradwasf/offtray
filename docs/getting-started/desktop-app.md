@@ -95,8 +95,13 @@ fails if the bundle contains the home directory, user name or repository path,
 signs ad hoc, runs the app's smoke test with the real server (46 checks in a
 sandboxed build) and writes `Offtray-<version>-arm64-dev/Offtray.app`,
 `Offtray-<version>-arm64-dev.dmg` and its `.sha256` to `apps/desktop/artifacts/`.
-`build.sh --stub` bundles the protocol stub instead, for development. More
-options, the development loop and the security model are in
+`build.sh --stub` bundles the protocol stub instead, for development.
+
+To work on the app, `make desktop-dev` runs it without bundling: a debug,
+unsandboxed build (`tauri dev`) around a debug real server with the web UI,
+keeping its data apart from a release install
+(`~/Library/Application Support/app.offtray.Offtray.dev`). More options, the
+development loop and the security model are in
 [`apps/desktop/README.md`](../../apps/desktop/README.md).
 
 Measured for the build of 2026-11-30 on the development Mac: `Offtray.app`

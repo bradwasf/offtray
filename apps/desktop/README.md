@@ -23,7 +23,7 @@ build time, `build.sh` passes it to `tauri build`, and a test fails if
 | `src-tauri/capabilities/setup.json` | The only static capability: the local setup window.                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `src-tauri/entitlements/`           | App (sandbox) and bundled-server (`inherit`) entitlements.                                                                                                                                                                                                                                                                                                                                                                                                |
 | `ui/`                               | The setup UI (Vite + React + TypeScript, `@offtray/ui` tokens and primitives, `lucide-react` icons; no remote requests).                                                                                                                                                                                                                                                                                                                                  |
-| `scripts/`                          | `build.sh`, `test-rust.sh`, `test-client-mode.sh`, `smoke-debug.sh`, `self-check.sh`, `footprint.sh`, `prepare-sidecar.sh`.                                                                                                                                                                                                                                                                                                                               |
+| `scripts/`                          | `dev.sh`, `build.sh`, `test-rust.sh`, `test-client-mode.sh`, `smoke-debug.sh`, `self-check.sh`, `footprint.sh`, `prepare-sidecar.sh`.                                                                                                                                                                                                                                                                                                                     |
 | `design/make-tray-icon.swift`       | Menu-bar template icon (from the app icon's artwork). App icons were generated from the legacy icon set (`tauri icon`).                                                                                                                                                                                                                                                                                                                                   |
 
 ## Build, run, test
@@ -33,8 +33,8 @@ with `corepack pnpm`.
 
 ```sh
 corepack pnpm install                                  # once (scripts/pnpm-locked.sh when sharing a checkout)
-apps/desktop/scripts/prepare-sidecar.sh                # stub server -> src-tauri/binaries/ (for `dev`)
-corepack pnpm --filter @offtray/desktop dev            # tauri dev (setup UI from Vite, port 5183)
+corepack pnpm --filter @offtray/desktop dev            # tauri dev around the real debug server and web UI (= make desktop-dev)
+corepack pnpm --filter @offtray/desktop dev:stub       # tauri dev around the protocol stub and its test page
 corepack pnpm --filter @offtray/desktop test           # setup UI unit tests (Vitest)
 corepack pnpm --filter @offtray/desktop typecheck
 corepack pnpm --filter @offtray/desktop screenshots    # every screen, dark + light -> apps/desktop/screenshots/ (git-ignored)
@@ -51,6 +51,19 @@ apps/desktop/scripts/self-check.sh                                     # normal-
 apps/desktop/scripts/footprint.sh --app "$APP" [--visible]             # idle footprint
 OFFTRAY_REAL_SERVER="$S" apps/desktop/scripts/test-rust.sh             # + meta check against the real HTTPS listener
 ```
+
+`dev` (`scripts/dev.sh`) builds the web UI and a debug `offtray-server`
+through `scripts/build-release.sh --debug --no-verify` (as `make demo` does),
+copies it to `src-tauri/binaries/` with `prepare-sidecar.sh --server` and runs
+`tauri dev` with `OFFTRAY_DEV_SERVER` pointing at it: the debug app, not
+sandboxed, supervising the real server and showing the real web UI, with the
+setup UI hot-reloaded by Vite. The server embeds the web UI when it is built,
+so after a change under `apps/web` stop the app and run `dev` again
+(`--skip-web` reuses `apps/web/dist`; `--server PATH` runs a prebuilt
+server). Turn on demo data in the app's Settings for synthetic mail without
+an account. `dev:stub` is the earlier loop: the protocol stub
+(`crates/offtray-ipc/examples/stub-server.rs`) and its test page, for work on
+the bridge, navigation and request policies.
 
 `VITE_DESKTOP_MOCK=1 corepack pnpm --filter @offtray/desktop dev:ui` runs the
 setup UI in a browser against an in-memory mock (`?scenario=welcome|starting|running|crashed|servers|remote-only&theme=dark|light`).

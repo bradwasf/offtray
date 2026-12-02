@@ -38,7 +38,7 @@ DEMO_DIR = $(TARGET_DIR)/demo
 DEMO_PORT ?= 8484
 
 .PHONY: help setup check check-rust check-ts check-desktop test test-rust test-ts \
-	fmt web server demo desktop audit secrets deny pnpm-audit notices notices-check \
+	fmt web server demo desktop desktop-dev audit secrets deny pnpm-audit notices notices-check \
 	links e2e e2e-server contracts clean-demo
 
 help: ## List the targets
@@ -110,6 +110,9 @@ clean-demo: ## Delete the demo directory
 
 desktop: server ## Build the macOS app and DMG around the freshly built server (Apple Silicon)
 	apps/desktop/scripts/build.sh --server $(SERVER_RELEASE)
+
+desktop-dev: $(PNPM_SHIM)/pnpm ## Run the desktop app in development (tauri dev) around a debug real server with the web UI
+	apps/desktop/scripts/dev.sh
 
 audit: $(PNPM_SHIM)/pnpm ## Secret and personal-data audit, cargo-deny, pnpm audit (runs all, fails if any fails)
 	@status=0; \

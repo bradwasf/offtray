@@ -37,6 +37,7 @@ Offtray make targets:
   demo             Run the server on synthetic demo data in a throwaway directory (Ctrl-C stops it)
   clean-demo       Delete the demo directory
   desktop          Build the macOS app and DMG around the freshly built server (Apple Silicon)
+  desktop-dev      Run the desktop app in development (tauri dev) around a debug real server with the web UI
   audit            Secret and personal-data audit, cargo-deny, pnpm audit (runs all, fails if any fails)
   secrets          Secret and personal-data audit only
   deny             cargo-deny: advisories, licenses, bans, sources
@@ -51,7 +52,10 @@ The usual sequence: `make setup` once, then `make check` before you push,
 `target/release-dist/release/offtray-server` through
 `scripts/build-release.sh`, which remaps build-machine paths (home directory,
 user name, repository path) and fails if any remain in the binary;
-`make desktop` does the same for the app bundle. `make e2e` runs the web UI's
+`make desktop` does the same for the app bundle. `make desktop-dev` runs the
+desktop app in development (`tauri dev`, debug, not sandboxed) around a debug
+real server with the web UI embedded; its data and Keychain items use the
+`app.offtray.Offtray.dev` namespace, never a release install's. `make e2e` runs the web UI's
 Playwright suite against the in-memory fake API; the suite against the real
 server binary is `corepack pnpm --filter @offtray/e2e test` (see
 [testing](testing.md)).
