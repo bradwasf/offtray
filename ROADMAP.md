@@ -34,8 +34,13 @@ security review with all nine findings addressed. Details in
   content. For Gmail this includes a real consent and token exchange from
   the sandboxed desktop app; its side up to Google is covered by the smoke
   test.
-- **Linux**: build, test and measure the server on Linux; correct
+- **Linux**: measure the server on Linux and run the systemd unit on a
+  real host, following
   [`docs/self-hosting/linux.md`](docs/self-hosting/linux.md).
+- **Container image**: implemented, never built. Build it and run
+  `deploy/container/smoke-test.sh` on a Linux host
+  ([`docs/self-hosting/container.md`](docs/self-hosting/container.md)), then
+  publish the first image from a release tag.
 - **Signed, notarized macOS builds** once an Apple Developer ID exists (owner
   prerequisite). Until then, local development builds only.
 - **Desktop checks that need a person**: client mode over HTTPS in the
@@ -49,7 +54,6 @@ security review with all nine findings addressed. Details in
 - Push notifications.
 - Backups to a public-key recipient (hybrid ML-KEM-768 + X25519) and
   dual-signed (Ed25519 + ML-DSA-65) release manifests.
-- A container image.
 - A public project website (documentation and releases only; it never hosts
   anyone's server).
 - Local AI features, designed against the prompt-injection fixtures: mail is
