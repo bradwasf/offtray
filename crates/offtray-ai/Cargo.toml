@@ -1,0 +1,40 @@
+[package]
+name = "offtray-ai"
+description = "Optional local AI features: a loopback-only Ollama client, prompt construction that keeps mail as data, strict output validation and a mock backend."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# A fake Ollama HTTP server on loopback for tests (this crate's and
+# offtray-server's). Never enabled in a server build.
+test-server = ["hyper/server"]
+
+[dependencies]
+offtray-contracts = { path = "../offtray-contracts" }
+# HTML to plain text and the shared text helpers (invisible and bidi controls).
+offtray-mail = { path = "../offtray-mail" }
+async-trait = "0.1.92"
+bytes = "1.12.2"
+http-body-util = "0.1.5"
+# HTTP/1.1 client over a TCP stream we open ourselves to a checked loopback
+# address. No TLS (loopback only, see the README), no redirects, no proxy.
+hyper = { version = "1.13.0", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", default-features = false, features = ["net", "rt", "sync", "time", "macros"] }
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+base64 = "0.23.1"
+offtray-ai = { path = ".", features = ["test-server"] }
+offtray-testkit = { path = "../offtray-testkit" }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "time", "net", "io-util", "test-util"] }
+
+[lints]
+workspace = true
