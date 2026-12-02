@@ -1,0 +1,184 @@
+// Builds the whole site (as the Pages workflow does, under a project-site
+// base path) and checks the output, then proves the checker catches what it
+// is meant to catch.
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { type BuildResult, buildSite } from '../src/build';
+import { checkOutput, markdownAnchors } from '../src/check/output';
+import { readRepoFile } from '../src/data/repo';
+import { THEME_SCRIPT, sha256Source } from '../src/render/csp';
+import { MAKE_TARGETS } from '../src/render/pages/download';
+import { NAV } from '../src/render/layout';
+
+const BASE = '/project-site/';
+let tmp: string;
+let result: BuildResult;
+
+function files(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true, recursive: true })
+    .filter((e) => e.isFile())
+    .map((e) => relative(dir, join(e.parentPath, e.name)));
+}
+
+beforeAll(async () => {
+  tmp = mkdtempSync(join(tmpdir(), 'offtray-website-'));
+  result = await buildSite({ outDir: join(tmp, 'out'), stageDir: join(tmp, 'stage'), base: BASE });
+});
+
+afterAll(() => {
+  if (tmp) rmSync(tmp, { recursive: true, force: true });
+});
+
+describe('built site', () => {
+  it('has every page and no problems', () => {
+    expect(result.problems).toEqual([]);
+    expect(result.pages).toEqual(
+      ['404.html', 'index.html', ...NAV.map((n) => `${n.path}index.html`)].sort(),
+    );
+  });
+
+  it('ships no JavaScript files and no source maps', () => {
+    const out = files(result.outDir);
+    expect(out.filter((f) => /\.(m?js|map)$/.test(f))).toEqual([]);
+    expect(out.filter((f) => f.endsWith('.css'))).toHaveLength(1);
+  });
+
+  it('references other origins only from anchors (independent of the checker)', () => {
+    for (const file of files(result.outDir).filter((f) => f.endsWith('.html'))) {
+      const html = readFileSync(join(result.outDir, file), 'utf8');
+      for (const tag of html.matchAll(/<([a-zA-Z][\w-]*)\b([^>]*)>/g)) {
+        if (tag[1]?.toLowerCase() === 'a') continue;
+        // An SVG namespace is an identifier, never fetched.
+        const attrs = (tag[2] ?? '').replace(/\sxmlns="http:\/\/www\.w3\.org\/2000\/svg"/, '');
+        expect(`${file}: <${tag[1]}${attrs}>`).not.toMatch(
+          /(?:https?:)?\/\/[a-z0-9.-]+\.[a-z]{2,}/i,
+        );
+      }
+      expect(html).not.toMatch(/<form|<iframe|\sstyle="|\son[a-z]+="/i);
+    }
+    const css = files(result.outDir).find((f) => f.endsWith('.css')) ?? '';
+    expect(readFileSync(join(result.outDir, css), 'utf8')).not.toMatch(/https?:|\/\/[a-z]/i);
+  });
+
+  it('allows exactly the theme script by hash in every page', () => {
+    const hash = sha256Source(THEME_SCRIPT);
+    for (const page of result.pages) {
+      const html = readFileSync(join(result.outDir, page), 'utf8');
+      expect(html).toContain(`script-src ${hash.replace(/'/g, '&#x27;')}`);
+      expect(html).toContain(`<script>${THEME_SCRIPT}</script>`);
+      expect(html).not.toMatch(/unsafe-inline|unsafe-eval/);
+    }
+  });
+
+  it('prefixes every internal URL with the base path', () => {
+    const html = readFileSync(join(result.outDir, 'features/index.html'), 'utf8');
+    for (const m of html.matchAll(/(?:href|src)="(\/[^"]*)"/g))
+      expect(m[1]).toMatch(new RegExp(`^${BASE}`));
+  });
+
+  it('states the release status from the changelog and never invents a download', () => {
+    const html = readFileSync(join(result.outDir, 'download/index.html'), 'utf8');
+    const { latestRelease } = result.site.changelog;
+    if (latestRelease) {
+      expect(html).toContain(`${result.site.identity.repositoryUrl}/releases/latest`);
+      expect(html).toContain(`Version ${latestRelease.version ?? ''}`);
+    } else {
+      expect(html).toContain('There is no release yet');
+      expect(html).not.toContain('/releases/latest');
+      expect(html).not.toMatch(/\.(dmg|zip|tar\.gz|pkg)"/);
+    }
+    expect(readFileSync(join(result.outDir, 'index.html'), 'utf8')).toContain(
+      result.site.identity.version,
+    );
+  });
+
+  it('only tells people to run make targets that exist', () => {
+    const makefile = readRepoFile('Makefile');
+    for (const target of [...MAKE_TARGETS, 'website']) {
+      expect(makefile, target).toMatch(new RegExp(`^${target}:`, 'm'));
+    }
+  });
+});
+
+describe('output checker', () => {
+  it('reports external loads, broken links, missing repository paths and unhashed scripts', () => {
+    const copy = join(tmp, 'mutated');
+    cpSync(result.outDir, copy, { recursive: true });
+    const page = join(copy, 'faq/index.html');
+    const repo = result.site.identity.repositoryUrl;
+    const html = readFileSync(page, 'utf8').replace(
+      '</main>',
+      [
+        '<script src="https://cdn.example.com/x.js"></script>',
+        '<script>alert(1)</script>',
+        '<img src="https://example.com/pixel.png" alt="">',
+        '<img src="/project-site/assets/missing.png" alt="">',
+        '<a href="/project-site/nowhere/">x</a>',
+        '<a href="/project-site/security/#no-such-id">x</a>',
+        `<a href="${repo}/blob/main/docs/no-such-file.md">x</a>`,
+        `<a href="${repo}/blob/main/SECURITY.md#no-such-heading">x</a>`,
+        `<a href="${repo}/tree/main/SECURITY.md">x</a>`,
+        `<a href="${repo}/wiki">x</a>`,
+        '<a href="http://example.com/">x</a>',
+        '<p style="color:red" onclick="x()">x</p>',
+        '<iframe src="/project-site/"></iframe>',
+        '</main>',
+      ].join(''),
+    );
+    writeFileSync(page, html);
+    const messages = checkOutput({ outDir: copy, base: BASE, identity: result.site.identity }).map(
+      (p) => p.message,
+    );
+    for (const expected of [
+      /<script src> loads from another origin/,
+      /external script/,
+      /inline script 'sha256-.*' is not allowed/,
+      /<img src> loads from another origin/,
+      /<img src> does not resolve/,
+      /broken internal link \/project-site\/nowhere\//,
+      /no element #no-such-id in security\/index.html/,
+      /repository path does not exist: docs\/no-such-file.md/,
+      /no heading #no-such-heading in SECURITY.md/,
+      /tree link to a file: SECURITY.md/,
+      /unknown repository route/,
+      /outbound link is not https/,
+      /inline style attribute/,
+      /inline event handler onclick/,
+      /<iframe> is not allowed/,
+    ]) {
+      expect(
+        messages.some((m) => expected.test(m)),
+        String(expected),
+      ).toBe(true);
+    }
+  });
+
+  it('requires the CSP and its directives', () => {
+    const copy = join(tmp, 'no-csp');
+    cpSync(result.outDir, copy, { recursive: true });
+    const page = join(copy, 'index.html');
+    writeFileSync(
+      page,
+      readFileSync(page, 'utf8').replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, ''),
+    );
+    const problems = checkOutput({ outDir: copy, base: BASE, identity: result.site.identity });
+    expect(problems).toContainEqual({
+      file: 'index.html',
+      message: 'expected one CSP meta element, found 0',
+    });
+  });
+
+  it('computes GitHub heading anchors', () => {
+    const anchors = markdownAnchors(
+      '# Security policy\n## What to expect\n## What to expect\n### `code` and [link](x)\n```\n# not\n```\n',
+    );
+    expect([...anchors]).toEqual([
+      'security-policy',
+      'what-to-expect',
+      'what-to-expect-1',
+      'code-and-link',
+    ]);
+  });
+});

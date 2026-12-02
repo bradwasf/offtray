@@ -1,0 +1,28 @@
+{
+  "name": "@offtray/website",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "The public, static product website: prerendered HTML, no client framework, no third-party requests.",
+  "scripts": {
+    "build": "tsx scripts/build.ts",
+    "preview": "vite preview --outDir dist --port 4319 --strictPort --host 127.0.0.1",
+    "check:output": "tsx scripts/check-output.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "tsx scripts/build.ts --out build/e2e --base /site-e2e/ && playwright test --project=chromium --project=webkit"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@offtray/ui": "workspace:*",
+    "@playwright/test": "^1.65.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "lucide-react": "^1.84.0",
+    "parse5": "^8.1.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.0"
+  }
+}
