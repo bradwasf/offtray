@@ -128,6 +128,8 @@ missing one. Timestamps come from the injected `Clock` (`rx.now()`).
 | `passkeys`        | `get(id)`, `by_credential_id`, `list`, `count`                                                                                                                                             | `insert(&NewPasskey)` (the caller's id), `replace_credential_if(id, expected, new)` (compare-and-set on the stored credential, for the signature counter), `record_use(credential_id, credential)`, `rename`, `delete`, `delete_all`                                                                                                                                                                                                                                                                                  |
 | `recovery_codes`  | `status` -> `RecoveryStatus`                                                                                                                                                               | `replace(&[hash])` -> generation, `consume(hash)` (true exactly once)                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `one_time_codes`  | `active_count(purpose)`                                                                                                                                                                    | `insert(&NewOneTimeCode)` (the caller's id; duplicate id or hash refused), `take(hash, purposes)` -> `Option<OneTimeCodeRecord>` (atomically consumes an unused code, expired ones included: the caller reports them), `delete_purpose(purpose)` (cancel / replace), `delete_inactive`. Wrong guesses change nothing: redemption logic and policies are `offtray-security`'s `CodeManager`                                                                                                                            |
+| `push_subscriptions` | `list`, `get`, `for_session`, `count` | `register(&NewPushSubscription, max_total)` -> `Registered::{Stored { record, replaced }, Full}` (the session must be active; one subscription per session, a known endpoint moves to the registering session), `delete`, `delete_all`, `move_session(old, new)` (session rotation), `record_delivery(id, ok)` |
+| `push_settings`   | `preferences` (defaults merged), `vapid_public_key` | `patch_preferences(PushPreferencesPatch)` (validated as a whole), `set_vapid_public_key` (the public key only; the private key lives in the secret store) |
 | `owner`           | `enrolled()`, `enrolled_at()` (set once any session or passkey is created; never reset)                                                                                                    |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 **Authentication tables.** Session tokens, recovery codes and one-time codes
@@ -281,6 +283,10 @@ migration: append one.
 - 5: `render_blocks`: messages whose body exceeded the engine's work budget,
   per sanitizer version (`messages().render_block(id)`,
   `set_render_block(id, version, stage)`; removed with the message).
+- 6: Web Push: `push_subscriptions` (endpoint, receiver keys, delivery
+  bookkeeping; tied to a device session: `ON DELETE CASCADE`, and a trigger
+  deletes them when the session is revoked) and `push_settings` (one row:
+  push preferences and the VAPID public key).
 
 ## Model, placement, views
 
@@ -363,6 +369,10 @@ against real encrypted files in temp directories (no SQLite mocks):
   `auth`, `correspondents`, `accounts` (purge), `fixtures` (fixture packs),
   `concurrency` (long write vs. readers and the runtime, dropped futures,
   panics, closed store).
+- `push`: one subscription per session, the total limit, endpoint moves,
+  removal on revocation, revoke-all, pruning and rotation, refused inactive
+  sessions and malformed keys, delivery bookkeeping, `Debug` redaction,
+  push preferences and the VAPID public key.
 
 The multi-process tests re-execute the test binary; the role is named by an
 environment variable and the keys travel on stdin, never in argv or the

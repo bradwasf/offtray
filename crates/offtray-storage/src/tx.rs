@@ -19,7 +19,7 @@ use crate::blobs::BlobId;
 use crate::error::{Result, StorageError};
 use crate::repos::{
     accounts, auth, blobs as blob_repo, conversations, correspondents, drafts, mailboxes, messages,
-    queues, search, settings, snoozes, sync,
+    push, queues, search, settings, snoozes, sync,
 };
 use crate::util;
 
@@ -109,6 +109,12 @@ impl<'c> Rx<'c> {
     }
     pub fn one_time_codes(&self) -> auth::OneTimeCodes<'_> {
         auth::OneTimeCodes { rx: self }
+    }
+    pub fn push_subscriptions(&self) -> push::PushSubscriptions<'_> {
+        push::PushSubscriptions { rx: self }
+    }
+    pub fn push_settings(&self) -> push::PushSettings<'_> {
+        push::PushSettings { rx: self }
     }
     pub fn owner(&self) -> auth::Owner<'_> {
         auth::Owner { rx: self }
@@ -270,5 +276,11 @@ impl<'c> Tx<'c> {
     }
     pub fn one_time_codes(&self) -> auth::OneTimeCodesMut<'_> {
         auth::OneTimeCodesMut::new(self)
+    }
+    pub fn push_subscriptions(&self) -> push::PushSubscriptionsMut<'_> {
+        push::PushSubscriptionsMut::new(self)
+    }
+    pub fn push_settings(&self) -> push::PushSettingsMut<'_> {
+        push::PushSettingsMut::new(self)
     }
 }

@@ -20,6 +20,7 @@ pub mod correspondents;
 pub mod drafts;
 pub mod mailboxes;
 pub mod messages;
+pub mod push;
 pub mod queues;
 pub mod search;
 pub mod settings;
