@@ -97,6 +97,7 @@ fn cases() -> Vec<(String, ConversationInput)> {
                     subject: parsed.headers.subject.clone(),
                     body,
                 }],
+                earlier_omitted: 0,
             },
         ));
     }
@@ -113,6 +114,7 @@ fn cases() -> Vec<(String, ConversationInput)> {
                     subject: m.subject,
                     body,
                 }],
+                earlier_omitted: 0,
             },
         ));
     }

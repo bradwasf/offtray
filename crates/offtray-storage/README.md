@@ -253,7 +253,7 @@ Notes and findings:
 
 ## Migrations
 
-`MIGRATIONS` is a numbered, forward-only list; `SCHEMA_VERSION` = 5. Each
+`MIGRATIONS` is a numbered, forward-only list; `SCHEMA_VERSION` = 6. Each
 migration runs in one `BEGIN IMMEDIATE` transaction with its `schema_version`
 row (mirrored to `PRAGMA user_version`); a failure rolls back completely
 (`StorageError::Migration`, tested by sabotaging migration 2); preflight
@@ -281,6 +281,10 @@ migration: append one.
 - 5: `render_blocks`: messages whose body exceeded the engine's work budget,
   per sanitizer version (`messages().render_block(id)`,
   `set_render_block(id, version, stage)`; removed with the message).
+- 6: `ai_settings`: one row holding the local AI settings as validated JSON
+  (`ai_settings().get()` returns the off-by-default settings when the row is
+  missing or unreadable; `ai_settings().set(&AiSettings)`). Nothing the
+  model produces is stored.
 
 ## Model, placement, views
 

@@ -42,6 +42,8 @@ pub struct MailMessage {
 pub struct ConversationInput {
     pub subject: String,
     pub messages: Vec<MailMessage>,
+    /// Older messages the caller already left out.
+    pub earlier_omitted: usize,
 }
 
 /// An existing user label or folder the model may choose.
@@ -229,7 +231,8 @@ pub fn offered_labels(labels: &[LabelChoice], limits: &PromptLimits) -> Vec<Labe
 
 /// Formats the conversation data (newest messages win when space runs out).
 fn mail_data(conversation: &ConversationInput, limits: &PromptLimits) -> (String, bool) {
-    let mut truncated = conversation.messages.len() > limits.max_messages;
+    let mut truncated =
+        conversation.messages.len() > limits.max_messages || conversation.earlier_omitted > 0;
     let start = conversation
         .messages
         .len()
@@ -271,8 +274,9 @@ fn mail_data(conversation: &ConversationInput, limits: &PromptLimits) -> (String
         "Conversation subject: {}\n",
         truncate(&clean_line(&conversation.subject), 300)
     );
-    if start > 0 {
-        let _ = writeln!(data, "({start} earlier messages are not included.)");
+    let omitted = start + conversation.earlier_omitted;
+    if omitted > 0 {
+        let _ = writeln!(data, "({omitted} earlier messages are not included.)");
     }
     data.push_str(&blocks.join("\n"));
     (data, truncated)
@@ -344,6 +348,7 @@ mod tests {
                     body: (*b).to_owned(),
                 })
                 .collect(),
+            earlier_omitted: 0,
         }
     }
 

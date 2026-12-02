@@ -47,6 +47,7 @@ fn input(task: AiTask) -> TaskInput {
                 subject: "Venue".into(),
                 body: "Can you send the floor plan by Friday?".into(),
             }],
+            earlier_omitted: 0,
         },
         labels: vec![],
         applied: vec![],

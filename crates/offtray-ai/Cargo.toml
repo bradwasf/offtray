@@ -31,7 +31,6 @@ tokio = { version = "1.54.1", default-features = false, features = ["net", "rt",
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-base64 = "0.23.1"
 offtray-ai = { path = ".", features = ["test-server"] }
 offtray-testkit = { path = "../offtray-testkit" }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "time", "net", "io-util", "test-util"] }
