@@ -50,8 +50,10 @@ security review with all nine findings addressed. Details in
 - Backups to a public-key recipient (hybrid ML-KEM-768 + X25519) and
   dual-signed (Ed25519 + ML-DSA-65) release manifests.
 - A container image.
-- A public project website (documentation and releases only; it never hosts
-  anyone's server).
+- Deploying the public project website (built and tested in `apps/website`;
+  documentation and releases only, it never hosts anyone's server): the
+  owner enables GitHub Pages, see
+  [`docs/development/website.md`](docs/development/website.md).
 - Local AI features, designed against the prompt-injection fixtures: mail is
   untrusted data and never an instruction.
 
