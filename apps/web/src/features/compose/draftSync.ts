@@ -1,4 +1,4 @@
-import type { Draft, DraftContent } from '@offtray/contracts';
+import type { Draft, DraftContent, ProviderKind } from '@offtray/contracts';
 import { call, isApiError } from '../../api/client';
 
 export type SaveState =
@@ -29,6 +29,59 @@ export function contentOf(d: Draft): DraftContent {
     bodyHtml: d.bodyHtml,
   };
 }
+
+/** How the composer names the provider in "Saved to …". */
+export function providerName(kind: ProviderKind | undefined): string {
+  switch (kind) {
+    case 'gmail':
+      return 'Gmail';
+    case 'microsoft-graph':
+      return 'Microsoft';
+    case 'mock':
+      return 'the demo provider';
+    default:
+      return 'the mail server';
+  }
+}
+
+export type SaveStatus = {
+  text: string;
+  tone: 'quiet' | 'busy' | 'warning';
+};
+
+/**
+ * One line for the composer header (ADR 0019). Saving to this server comes
+ * first; once that is done, the provider copy's state is shown.
+ */
+export function saveStatus(
+  state: SaveState,
+  dirty: boolean,
+  draft: Pick<Draft, 'syncState' | 'syncConflict'> | null,
+  provider: ProviderKind | undefined,
+): SaveStatus {
+  if (state.kind === 'saving') return { text: 'Saving…', tone: 'busy' };
+  if (state.kind === 'error') return { text: 'Not saved yet · retrying', tone: 'warning' };
+  if (state.kind === 'conflict') return { text: 'Edited elsewhere', tone: 'warning' };
+  if (dirty) return { text: 'Editing', tone: 'quiet' };
+  if (!draft) return { text: '', tone: 'quiet' };
+  if (draft.syncConflict) return { text: 'Conflict: kept both versions', tone: 'warning' };
+  switch (draft.syncState) {
+    case 'syncing':
+      return { text: 'Saving…', tone: 'busy' };
+    case 'error':
+      return { text: 'Couldn’t save to provider (retrying)', tone: 'warning' };
+    case 'synced':
+      return { text: `Saved to ${providerName(provider)}`, tone: 'quiet' };
+    default:
+      return { text: 'Draft saved on this server', tone: 'quiet' };
+  }
+}
+
+/** Query key for the open draft's provider sync state (refreshed by drafts events). */
+export const draftSyncKey = (draftId: string) => ['drafts', 'sync', draftId] as const;
+
+/** While a provider save is pending or failing, re-check this often as a fallback to events. */
+export const SYNC_RECHECK_MS = 15_000;
 
 export const SAVE_DEBOUNCE_MS = 900;
 

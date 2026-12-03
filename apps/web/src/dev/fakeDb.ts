@@ -679,7 +679,10 @@ export class FakeDb {
       syncState: 'local',
       syncConflict: false,
     };
+    // Like the server: a draft created with text is pushed to the provider.
+    if (req.content && account.capabilities.serverDrafts) draft.syncState = 'syncing';
     this.drafts.set(draft.id, draft);
+    if (draft.syncState === 'syncing') this.settleProviderSave(draft.id, draft.revision);
     return draft;
   }
 
@@ -694,15 +697,82 @@ export class FakeDb {
     if (d.revision !== expectedRevision) {
       throw new HttpError(409, 'conflict', 'This draft was changed elsewhere.');
     }
+    const serverDrafts = this.account(d.accountId).capabilities.serverDrafts;
     const next: Draft = {
       ...d,
       ...content,
       revision: d.revision + 1,
       updatedAt: iso(this.now()),
-      syncState: 'synced',
+      syncState: serverDrafts ? 'syncing' : 'local',
+      syncConflict: false,
     };
     this.drafts.set(id, next);
+    if (serverDrafts) this.settleProviderSave(id, next.revision);
     return next;
+  }
+
+  /** How the simulated provider answers draft saves (ADR 0019). */
+  providerDrafts: 'ok' | 'failing' = 'ok';
+  /** Delay of the simulated provider save. */
+  providerSaveMs = 250;
+
+  /** Like the server's debounced push: settles the save, then emits a drafts event. */
+  private settleProviderSave(id: string, revision: number): void {
+    setTimeout(() => {
+      const d = this.drafts.get(id);
+      if (!d || d.revision !== revision) return;
+      this.drafts.set(id, {
+        ...d,
+        syncState: this.providerDrafts === 'ok' ? 'synced' : 'error',
+      });
+      this.emitDrafts(d.accountId);
+    }, this.providerSaveMs);
+  }
+
+  private emitDrafts(accountId: string): void {
+    this.emit({
+      type: 'changed',
+      scope: 'drafts',
+      accountId: accountId as Draft['accountId'],
+      conversationIds: null,
+    });
+  }
+
+  /** Simulates the provider recovering: a failing draft is saved on the next retry. */
+  recoverProviderDrafts(): void {
+    this.providerDrafts = 'ok';
+    for (const d of this.drafts.values())
+      if (d.syncState === 'error') this.settleProviderSave(d.id, d.revision);
+  }
+
+  /**
+   * Simulates an edit in another mail app that met unsaved local edits: the
+   * server keeps both versions and flags the local one (ADR 0019).
+   */
+  providerConflict(id: string): Draft {
+    const d = this.draft(id);
+    const copy: Draft = {
+      ...d,
+      id: this.nextId('drf') as Draft['id'],
+      subject: `${d.subject} (from the provider)`,
+      revision: 1,
+      attachments: [],
+      updatedAt: iso(this.now()),
+      syncState: 'synced',
+      syncConflict: true,
+    };
+    this.drafts.set(copy.id, copy);
+    const next: Draft = { ...d, syncState: 'local', syncConflict: true };
+    this.drafts.set(id, next);
+    this.emitDrafts(d.accountId);
+    return next;
+  }
+
+  /** Simulates the draft being deleted in another mail app. */
+  deleteDraftElsewhere(id: string): void {
+    const d = this.draft(id);
+    this.drafts.delete(id);
+    this.emitDrafts(d.accountId);
   }
 
   /** Simulates an edit on another device. */

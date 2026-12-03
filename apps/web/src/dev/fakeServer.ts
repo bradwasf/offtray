@@ -67,6 +67,11 @@ export interface FakeControls {
   setEventsDown: (down: boolean) => void;
   deliverNewMail: () => void;
   touchDraft: (draftId: string) => void;
+  /** Simulated provider draft saves (ADR 0019): fail, recover, conflict, delete elsewhere. */
+  providerDrafts: (
+    action: 'fail' | 'recover' | 'conflict' | 'delete-elsewhere',
+    draftId?: string,
+  ) => void;
   latestDraftId: () => string | null;
   setLatency: (min: number, max: number) => void;
   /** Route names called so far (no payloads). */
@@ -889,6 +894,12 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
     },
     touchDraft: (id) => {
       db.touchDraft(id);
+    },
+    providerDrafts: (action, id) => {
+      if (action === 'fail') db.providerDrafts = 'failing';
+      else if (action === 'recover') db.recoverProviderDrafts();
+      else if (id && action === 'conflict') db.providerConflict(id);
+      else if (id) db.deleteDraftElsewhere(id);
     },
     latestDraftId: () => [...db.drafts.keys()].at(-1) ?? null,
     setLatency: (min, max) => {

@@ -63,8 +63,7 @@
   width: 12px;
   height: 12px;
 }
-.save-state--error,
-.save-state--conflict {
+.save-state--warning {
   color: var(--warning);
 }
 

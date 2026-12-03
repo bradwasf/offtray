@@ -3,7 +3,8 @@ import { isValidAddress, parseRecipients, shortName } from '../src/lib/address';
 import { backoffDelay } from '../src/api/events';
 import { dateGroup, formatListTime } from '../src/lib/time';
 import { safeExternalUrl } from '../src/lib/shell';
-import { mentionsAttachment, sameContent } from '../src/features/compose/draftSync';
+import type { Draft } from '@offtray/contracts';
+import { mentionsAttachment, sameContent, saveStatus } from '../src/features/compose/draftSync';
 import { senderLine } from '../src/features/list/ConversationRow';
 import { fuzzyScore } from '../src/features/overlays/CommandPalette';
 
@@ -117,5 +118,33 @@ describe('palette matching', () => {
     );
     expect(fuzzyScore('gti', 'Go to Inbox')).toBeGreaterThan(0);
     expect(fuzzyScore('zzz', 'Go to Inbox')).toBe(-1);
+  });
+});
+
+describe('composer save status (ADR 0019)', () => {
+  const draft = (syncState: Draft['syncState'], syncConflict = false) => ({
+    syncState,
+    syncConflict,
+  });
+  const text = (...args: Parameters<typeof saveStatus>) => saveStatus(...args).text;
+  it('reports saving to this server before the provider state', () => {
+    expect(text({ kind: 'saving' }, false, draft('synced'), 'gmail')).toBe('Saving…');
+    expect(text({ kind: 'error', retryAt: 0 }, false, draft('synced'), 'gmail')).toBe(
+      'Not saved yet · retrying',
+    );
+    expect(text({ kind: 'saved', at: 0 }, true, draft('synced'), 'gmail')).toBe('Editing');
+  });
+  it('names each provider state', () => {
+    const saved = { kind: 'saved', at: 0 } as const;
+    expect(text(saved, false, draft('local'), 'imap-smtp')).toBe('Draft saved on this server');
+    expect(text(saved, false, draft('syncing'), 'gmail')).toBe('Saving…');
+    expect(text(saved, false, draft('synced'), 'gmail')).toBe('Saved to Gmail');
+    expect(text(saved, false, draft('synced'), 'imap-smtp')).toBe('Saved to the mail server');
+    expect(text(saved, false, draft('error'), 'gmail')).toBe(
+      'Couldn’t save to provider (retrying)',
+    );
+    expect(text(saved, false, draft('synced', true), 'gmail')).toBe('Conflict: kept both versions');
+    expect(saveStatus(saved, false, draft('error'), 'gmail').tone).toBe('warning');
+    expect(saveStatus(saved, false, draft('syncing'), 'gmail').tone).toBe('busy');
   });
 });

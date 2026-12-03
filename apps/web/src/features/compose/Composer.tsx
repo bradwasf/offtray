@@ -1,8 +1,14 @@
 import './compose.css';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import type { Account, Draft, DraftContent, Identity } from '@offtray/contracts';
+import type {
+  Account,
+  CreateDraftRequest,
+  Draft,
+  DraftContent,
+  Identity,
+} from '@offtray/contracts';
 import { AccountDot, Banner, Button, IconButton, Kbd, Spinner } from '@offtray/ui';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarClock,
   ChevronDown,
@@ -41,12 +47,16 @@ import { showToast } from '../../state/toasts';
 import { confirmAction } from '../overlays/Confirm';
 import {
   contentOf,
+  draftSyncKey,
   mentionsAttachment,
   retryDelay,
   SAVE_DEBOUNCE_MS,
   type SaveState,
+  type SaveStatus,
   saveDraft,
+  saveStatus,
   sameContent,
+  SYNC_RECHECK_MS,
 } from './draftSync';
 import { liveDraftStore } from '../../state/unsent';
 import { RecipientField } from './RecipientField';
@@ -68,21 +78,33 @@ function defaultAccount(intent: ComposeIntent, accounts: Account[]): Account | u
   return fromLoc ?? accounts[0];
 }
 
-function SaveIndicator({ state, dirty }: { state: SaveState; dirty: boolean }) {
-  let text = '';
-  if (state.kind === 'saving') text = 'Saving…';
-  else if (state.kind === 'error') text = 'Not saved yet · retrying';
-  else if (state.kind === 'conflict') text = 'Edited elsewhere';
-  else if (dirty) text = 'Editing';
-  else if (state.kind === 'saved') text = 'Saved';
+function SaveIndicator({ state, status }: { state: SaveState; status: SaveStatus }) {
   return (
-    <span className={`save-state save-state--${state.kind}`} role="status" aria-live="polite">
-      {state.kind === 'saving' ? <Spinner size={10} /> : null}
-      {state.kind === 'error' || state.kind === 'conflict' ? (
-        <TriangleExclamationPoint aria-hidden="true" />
-      ) : null}
-      {text}
+    <span
+      className={`save-state save-state--${state.kind} save-state--${status.tone}`}
+      role="status"
+      aria-live="polite"
+      data-testid="save-state"
+    >
+      {status.tone === 'busy' ? <Spinner size={10} /> : null}
+      {status.tone === 'warning' ? <TriangleExclamationPoint aria-hidden="true" /> : null}
+      {status.text}
     </span>
+  );
+}
+
+/** A new draft with the same text, for one that was removed elsewhere. */
+async function recreate(d: Draft, content: DraftContent): Promise<Draft | null> {
+  const attempt = (body: CreateDraftRequest) => call('createDraft', { body }).catch(() => null);
+  return (
+    (await attempt({
+      accountId: d.accountId,
+      kind: d.kind,
+      inReplyToMessageId: d.inReplyToMessageId ?? undefined,
+      content,
+    })) ??
+    // The source message may be gone too.
+    (await attempt({ accountId: d.accountId, kind: 'new', content }))
   );
 }
 
@@ -220,6 +242,20 @@ export default function Composer({ intent }: { intent: ComposeIntent & { key: nu
       return false;
     }
     if (isApiError(outcome.error, 'not_found')) {
+      // Removed elsewhere (e.g. deleted in another mail app) while open here:
+      // keep the text as a new draft rather than losing it.
+      const again = await recreate(d, c);
+      if (again) {
+        apply(again);
+        setContent(c);
+        saved.current = c;
+        setSaveState({ kind: 'saved', at: Date.now() });
+        showToast({
+          message: 'This draft was removed elsewhere. Your text was kept as a new draft.',
+        });
+        void qc.invalidateQueries({ queryKey: qk.drafts });
+        return true;
+      }
       setSaveState({ kind: 'error', retryAt: Date.now() });
       setError('This draft no longer exists on the server. Copy your text before closing.');
       return false;
@@ -230,7 +266,7 @@ export default function Composer({ intent }: { intent: ComposeIntent & { key: nu
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void enqueue(flushOnce), delay);
     return false;
-  }, [enqueue]);
+  }, [enqueue, apply, qc]);
 
   useEffect(() => {
     if (!content || !draft || saveState.kind === 'conflict') return;
@@ -243,6 +279,40 @@ export default function Composer({ intent }: { intent: ComposeIntent & { key: nu
   }, [content, draft, saveState.kind, enqueue, flushOnce]);
 
   const dirty = !!content && !!saved.current && !sameContent(content, saved.current);
+
+  /* ------------------------------------------------- provider sync state */
+
+  // Drafts events invalidate ['drafts', …], so this follows the provider
+  // save; the slow re-check covers a missed event while a save is pending.
+  const pending = draft?.syncState === 'syncing' || draft?.syncState === 'error';
+  const { data: remote } = useQuery({
+    queryKey: draftSyncKey(draft?.id ?? ''),
+    queryFn: () => call('getDraft', { params: { draftId: (draft?.id ?? '') as Draft['id'] } }),
+    enabled: !!draft,
+    refetchInterval: pending ? SYNC_RECHECK_MS : false,
+    retry: false,
+  });
+  useEffect(() => {
+    if (!remote || remote.id !== draftRef.current?.id) return;
+    if (remote.revision === rev.current) {
+      setDraft((prev) =>
+        prev && prev.id === remote.id
+          ? { ...prev, syncState: remote.syncState, syncConflict: remote.syncConflict }
+          : prev,
+      );
+      return;
+    }
+    // Changed at the provider and adopted by the server while nothing was
+    // being edited here: show it. Unsaved text is never replaced; the next
+    // save then reports the conflict instead.
+    const idle = saveStateRef.current.kind === 'saved' || saveStateRef.current.kind === 'idle';
+    const unchanged =
+      !!latest.current && !!saved.current && sameContent(latest.current, saved.current);
+    if (remote.revision > rev.current && idle && unchanged) apply(remote);
+  }, [remote, apply]);
+
+  const account = accounts.find((a) => a.id === draft?.accountId);
+  const status = saveStatus(saveState, dirty, draft, account?.provider);
 
   // Mirror the open message into memory so a session that ends mid-compose can't lose it.
   useEffect(() => {
@@ -562,7 +632,7 @@ export default function Composer({ intent }: { intent: ComposeIntent & { key: nu
         <h2 id={titleId} className="composer__title">
           {draft ? KIND_TITLE[draft.kind] : KIND_TITLE[intent.kind]}
         </h2>
-        <SaveIndicator state={saveState} dirty={dirty} />
+        <SaveIndicator state={saveState} status={status} />
         <div className="composer__head-actions">
           <IconButton
             label={full ? 'Shrink' : 'Full window'}
