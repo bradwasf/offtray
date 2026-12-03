@@ -57,6 +57,9 @@ use crate::error::StorageError;
 use crate::keys::Key256;
 
 /// The manifest file of a backup directory.
+/// The schema version of a database: the migrations' own record, which
+/// `Store::open` checks (`user_version` only mirrors it).
+pub(crate) const SCHEMA_SQL: &str = "SELECT coalesce(max(version), 0) FROM schema_version";
 pub const MANIFEST_FILE: &str = "manifest.json";
 /// Its MAC.
 pub const MANIFEST_MAC_FILE: &str = "manifest.hmac";
@@ -526,8 +529,7 @@ pub fn snapshot_info(db_path: &Path, db_key: &Key256) -> Result<SnapshotInfo, Ba
         Ok(conn.query_row(sql, [], |r| r.get::<_, i64>(0))?)
     };
     let info = SnapshotInfo {
-        // The migrations' own record, which `Store::open` checks.
-        schema_version: one("SELECT coalesce(max(version), 0) FROM schema_version")?,
+        schema_version: one(SCHEMA_SQL)?,
         accounts: one("SELECT count(*) FROM accounts")?,
         messages: one("SELECT count(*) FROM messages")?,
         drafts: one("SELECT count(*) FROM drafts")?,

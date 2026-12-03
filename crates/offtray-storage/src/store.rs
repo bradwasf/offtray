@@ -896,12 +896,7 @@ fn backup_blocking(inner: &Inner, dir: &Path) -> Result<BackupReport> {
             inner.busy_timeout,
             256,
         )?;
-        // The migrations' own record, which `Store::open` checks.
-        let version = check.query_row(
-            "SELECT coalesce(max(version), 0) FROM schema_version",
-            [],
-            |r| r.get::<_, i64>(0),
-        )?;
+        let version = check.query_row(crate::backup::SCHEMA_SQL, [], |r| r.get::<_, i64>(0))?;
         let mut stmt = check.prepare("SELECT id FROM blobs")?;
         let it = stmt.query_map([], |r| r.get::<_, String>(0))?;
         (it.collect::<rusqlite::Result<_>>()?, version)
