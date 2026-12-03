@@ -551,11 +551,12 @@ over 60 s); engine/provider log lines in the window: 0`.
 
 ## Features
 
-| Feature  | Default | Meaning                                                                                                                                                                                                                                                                                                                 |
-| -------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `engine` | on      | Compose the real engine (`offtray_engine::build_engine`). Off: a stand-in answers `unavailable` for provider work (reads from storage still work)                                                                                                                                                                       |
-| `imap`   | on      | The generic IMAP + SMTP provider (`offtray-provider-imap`, `offtray-tls`)                                                                                                                                                                                                                                               |
-| `gmail`  | on      | The Gmail API provider with bring-your-own OAuth client (`offtray-provider-gmail`), always Google's endpoints. Its `test-endpoints` feature is enabled only in this crate's dev-dependencies (`tests/gmail.rs` proves a build cannot point it elsewhere). Removing an account revokes its token at Google (best effort) |
+| Feature  | Default | Meaning                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `engine` | on      | Compose the real engine (`offtray_engine::build_engine`). Off: a stand-in answers `unavailable` for provider work (reads from storage still work)                                                                                                                                                                                                                                                     |
+| `imap`   | on      | The generic IMAP + SMTP provider (`offtray-provider-imap`, `offtray-tls`)                                                                                                                                                                                                                                                                                                                             |
+| `gmail`  | on      | The Gmail API provider with bring-your-own OAuth client (`offtray-provider-gmail`), always Google's endpoints. Its `test-endpoints` feature is enabled only in this crate's dev-dependencies (`tests/gmail.rs` proves a build cannot point it elsewhere). Removing an account revokes its token at Google (best effort)                                                                               |
+| `graph`  | on      | The Microsoft Graph provider for Outlook.com and Microsoft 365 with a bring-your-own Entra public client (`offtray-provider-graph`), always Microsoft's endpoints. Its `test-endpoints` feature is enabled only in this crate's dev-dependencies (`tests/graph.rs` proves a build cannot point it elsewhere). Removal sends nothing to Microsoft: there is no revocation endpoint for a public client |
 
 The mock provider is always composed (demo mode).
 
@@ -619,6 +620,10 @@ cargo test -p offtray-server
 - `tests/gmail.rs`: Gmail end to end with the real engine against the fake
   Gmail API (redirect URI, OAuth start/consent/callback/status, account
   creation, revocation on removal) and that a build always uses Google.
+- `tests/graph.rs`: Microsoft accounts end to end with the real engine
+  against the fake Graph API (redirect URI, OAuth with a tenant, consent
+  denied, account creation, sync, body, trash as a move, send, removal) and
+  that a build always uses Microsoft.
 - `tests/logs.rs`: canaries (bootstrap secret, cookies, CSRF tokens, codes,
   recovery codes, passwords, OAuth material, queries, filenames, hosts) never
   reach the logs at debug level.

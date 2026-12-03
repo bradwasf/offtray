@@ -18,13 +18,16 @@ name = "offtray_server"
 path = "src/lib.rs"
 
 [features]
-default = ["imap", "gmail", "engine"]
+default = ["imap", "gmail", "graph", "engine"]
 # The generic IMAP + SMTP provider (offtray-provider-imap + offtray-tls).
 imap = ["dep:offtray-provider-imap"]
 # The Gmail API provider (bring-your-own OAuth client). Always Google's own
 # endpoints: the provider's `test-endpoints` feature is enabled only for
 # this crate's tests (dev-dependencies), never in a build of the server.
 gmail = ["dep:offtray-provider-gmail"]
+# The Microsoft Graph provider (Outlook.com, Microsoft 365; bring-your-own
+# Entra public client). Always Microsoft's own endpoints, as for Gmail.
+graph = ["dep:offtray-provider-graph"]
 # Compose the real sync engine (`offtray_engine::build_engine`). Without it
 # the server runs with a stand-in that answers `unavailable` for everything
 # that needs providers (useful while the engine is being changed).
@@ -36,6 +39,7 @@ offtray-engine = { path = "../offtray-engine" }
 offtray-ipc = { path = "../offtray-ipc", features = ["tokio"] }
 offtray-mail = { path = "../offtray-mail" }
 offtray-provider-gmail = { path = "../offtray-provider-gmail", optional = true }
+offtray-provider-graph = { path = "../offtray-provider-graph", optional = true }
 offtray-provider-imap = { path = "../offtray-provider-imap", optional = true }
 offtray-provider-mock = { path = "../offtray-provider-mock" }
 offtray-security = { path = "../offtray-security" }
@@ -76,6 +80,9 @@ ciborium = "0.2.2"
 # Tests only: point the Gmail provider at the in-process fake.
 offtray-provider-gmail = { path = "../offtray-provider-gmail", features = ["test-endpoints"] }
 offtray-testkit-gmail = { path = "../offtray-testkit-gmail" }
+# Tests only: point the Microsoft Graph provider at the in-process fake.
+offtray-provider-graph = { path = "../offtray-provider-graph", features = ["test-endpoints"] }
+offtray-testkit-graph = { path = "../offtray-testkit-graph" }
 jsonschema = { version = "0.63.2", default-features = false }
 # Certificates generated at test time for the built-in HTTPS listener test.
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }

@@ -30,7 +30,8 @@ use offtray_storage::Store;
 use tokio::sync::broadcast;
 
 /// The provider factories this build composes: the mock provider (demo
-/// mode) and, with the `imap` feature, generic IMAP + SMTP.
+/// mode) and, with their features, generic IMAP + SMTP, Gmail and
+/// Microsoft Graph.
 pub fn provider_factories() -> Vec<Arc<dyn ProviderFactory>> {
     provider_factories_with(None)
 }
@@ -59,7 +60,17 @@ pub fn provider_factories_with(
         Some(Arc::new(offtray_provider_gmail::GmailProviderFactory::new()));
     #[cfg(not(feature = "gmail"))]
     let gmail: Option<Arc<dyn ProviderFactory>> = None;
-    std::iter::once(mock).chain(imap).chain(gmail).collect()
+    // Microsoft's own endpoints, always (`GraphProviderFactory::new`).
+    #[cfg(feature = "graph")]
+    let graph: Option<Arc<dyn ProviderFactory>> =
+        Some(Arc::new(offtray_provider_graph::GraphProviderFactory::new()));
+    #[cfg(not(feature = "graph"))]
+    let graph: Option<Arc<dyn ProviderFactory>> = None;
+    std::iter::once(mock)
+        .chain(imap)
+        .chain(gmail)
+        .chain(graph)
+        .collect()
 }
 
 /// Builds the engine for this process.
