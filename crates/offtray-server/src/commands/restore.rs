@@ -598,8 +598,8 @@ pub async fn restore(args: RestoreArgs) -> Result<(), Failure> {
         "\nRestored into {} (0700, files 0600).{}{}\n\n\
          Next:\n  \
          1. {credentials}\n     \
-            Re-authorise every account in the web interface (Accounts): re-enter app\n     \
-            passwords and sign in to Gmail again. Mail then syncs again from the providers.\n  \
+            Re-authorise every account (Settings > Mail accounts): re-enter the app\n     \
+            password, or sign in to Gmail again. Mail then syncs again from the providers.\n  \
          2. Sessions, passkeys, recovery codes and app-local data (drafts, pins, snoozes)\n     \
             are as they were when the backup was taken.\n  \
          3. Check and start it:  {bin} doctor{locate_flag}  then  {bin} run{locate_flag}",

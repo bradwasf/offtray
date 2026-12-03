@@ -464,18 +464,25 @@ pub fn copy_verified(
     Ok(report)
 }
 
-/// Checks a backup laid out in `dir` (an unpacked archive) against its
-/// manifest in place: every listed file present with the listed size and
-/// SHA-512, nothing unlisted, database encrypted. Then removes the two
-/// manifest files so `dir` is a data directory.
-pub fn verify_in_place(dir: &Path, manifest: &BackupManifest) -> Result<CopyReport, BackupError> {
+/// Checks the files of the backup in `dir` against `manifest` without
+/// changing anything: every listed file present with the listed size and
+/// SHA-512, and the database encrypted. Unlisted files are an error when
+/// `strict`, otherwise counted in [`CopyReport::ignored`].
+pub fn check_in_place(
+    dir: &Path,
+    manifest: &BackupManifest,
+    strict: bool,
+) -> Result<CopyReport, BackupError> {
     let listed: BTreeSet<&str> = manifest.files.iter().map(|f| f.path.as_str()).collect();
+    let mut report = CopyReport::default();
     for rel in list_files(dir)? {
         if !listed.contains(rel.as_str()) && rel != MANIFEST_FILE && rel != MANIFEST_MAC_FILE {
-            return Err(BackupError::Unlisted(rel));
+            if strict {
+                return Err(BackupError::Unlisted(rel));
+            }
+            report.ignored += 1;
         }
     }
-    let mut report = CopyReport::default();
     for entry in &manifest.files {
         let path = rel_to_path(dir, &entry.path);
         let (n, digest) = match hash_file(&path) {
@@ -492,6 +499,14 @@ pub fn verify_in_place(dir: &Path, manifest: &BackupManifest) -> Result<CopyRepo
     if db::has_plaintext_sqlite_header(&dir.join(MAIN_DB_FILE))? {
         return Err(BackupError::PlaintextDatabase);
     }
+    Ok(report)
+}
+
+/// Checks a backup laid out in `dir` (an unpacked archive) like
+/// [`check_in_place`] with nothing unlisted allowed, then removes the two
+/// manifest files so `dir` is a data directory.
+pub fn verify_in_place(dir: &Path, manifest: &BackupManifest) -> Result<CopyReport, BackupError> {
+    let report = check_in_place(dir, manifest, true)?;
     fs::remove_file(dir.join(MANIFEST_FILE))?;
     fs::remove_file(dir.join(MANIFEST_MAC_FILE))?;
     Ok(report)
