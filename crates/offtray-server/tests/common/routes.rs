@@ -140,6 +140,17 @@ pub fn sample(route: &Route, seed: &Seed) -> Sample {
             p(&[("outboxId", "outbox01".into())]),
             Some(json!({ "action": "mark_sent" })),
         ),
+        R::UpdateAiSettings => (
+            p(&[]),
+            Some(json!({ "enabled": false, "endpoint": "http://127.0.0.1:11434", "model": null })),
+        ),
+        R::RunAiTask => (
+            p(&[]),
+            Some(
+                json!({ "taskId": OP_ID, "task": "summarize", "conversationId": seed.conv_a.to_string() }),
+            ),
+        ),
+        R::CancelAiTask => (p(&[("taskId", OP_ID.into())]), None),
         _ => (p(&[]), None),
     };
     let raw = (route.name == R::AddDraftAttachment).then(|| b"synthetic file".to_vec());

@@ -32,6 +32,7 @@
 //! - [`ids`]: identifier newtypes, [`Cursor`], [`Instant`].
 //! - [`errors`]: [`ApiError`], [`ApiErrorCode`] (with its HTTP status), [`ErrorCategory`].
 //! - [`capabilities`], [`domain`], [`api`], [`events`], [`search`]: wire types.
+//! - [`ai`]: the optional local AI features.
 //! - [`routes`]: the route table and header/cookie constants.
 //! - [`provider`]: the provider adapter and factory traits.
 //! - [`validate`]: the [`Validate`] trait and [`parse_json`].
@@ -48,6 +49,7 @@ macro_rules! no_bounds {
 }
 pub(crate) use no_bounds;
 
+pub mod ai;
 pub mod api;
 pub mod capabilities;
 pub mod domain;

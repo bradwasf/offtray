@@ -13,6 +13,7 @@ use rusqlite::{Connection, Row};
 use crate::error::{Result, StorageError};
 
 pub mod accounts;
+pub mod ai_settings;
 pub mod auth;
 pub mod blobs;
 pub mod conversations;

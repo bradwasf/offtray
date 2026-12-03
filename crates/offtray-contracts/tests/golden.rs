@@ -16,6 +16,7 @@ mod common;
 use std::collections::BTreeSet;
 use std::fmt::Debug;
 
+use offtray_contracts::ai::*;
 use offtray_contracts::api::*;
 use offtray_contracts::capabilities::*;
 use offtray_contracts::domain::*;
@@ -166,6 +167,15 @@ components! {
     "OAuthAuthorization" => OAuthAuthorization,
     // events
     "ServerEvent" => ServerEvent,
+    // ai
+    "AiSettings" => AiSettings,
+    "AiModel" => AiModel,
+    "AiModelList" => AiModelList,
+    "AiTask" => AiTask,
+    "AiTaskRequest" => AiTaskRequest,
+    "AiActionItem" => AiActionItem,
+    "AiLabelSuggestion" => AiLabelSuggestion,
+    "AiTaskResult" => AiTaskResult,
     // inline route schemas (synthesized names)
     "ListPasskeysResponse" => PasskeyList,
     "ListDevicesResponse" => DeviceList,
@@ -208,6 +218,19 @@ fn default_preferences_equal_the_typescript_defaults() {
         defaults
     );
     assert_eq!(Preferences::default(), default_preferences());
+}
+
+#[test]
+fn default_ai_settings_equal_the_typescript_defaults() {
+    let defaults = examples_of("AiSettings")
+        .into_iter()
+        .find(|(name, ..)| name == "default off")
+        .map(|(_, value, _)| value)
+        .expect("the default example is DEFAULT_AI_SETTINGS");
+    assert_eq!(
+        serde_json::to_value(AiSettings::default()).unwrap(),
+        defaults
+    );
 }
 
 #[test]

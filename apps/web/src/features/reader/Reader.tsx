@@ -24,6 +24,7 @@ import { cx } from '../../lib/cx';
 import { keyLabel } from '../../lib/keyboard';
 import { formatUpcoming } from '../../lib/time';
 import { openCompose, openConversation, setUi, useNav, useSelection } from '../../state/app';
+import { AiPanel } from '../ai/AiPanel';
 import { canAll, step, triage } from '../commands/commands';
 import { useCommands } from '../commands/CommandsProvider';
 import type { LayoutMode } from '../layout/MailApp';
@@ -183,6 +184,7 @@ function ConversationView({ id, mode }: { id: ConversationId; mode: LayoutMode }
             ) : null}
           </div>
         </header>
+        <AiPanel detail={detail} />
         <ol className="messages" aria-label="Messages">
           {detail.messages.map((m, i) => (
             <MessageView

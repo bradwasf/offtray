@@ -387,6 +387,9 @@ pub struct AppState {
     /// Budget of anonymous in-flight requests ([`MAX_ANONYMOUS_IN_FLIGHT`],
     /// [`MAX_ANONYMOUS_PER_CLIENT`] per client key).
     pub anonymous: Arc<AnonymousBudget>,
+    /// Optional local AI (off until the owner enables it; never contacts
+    /// anything but a loopback endpoint).
+    pub ai: Arc<offtray_ai::AiService>,
     data_dir: Option<PathBuf>,
 }
 
@@ -431,6 +434,13 @@ impl AppState {
                 MAX_ANONYMOUS_PER_CLIENT,
                 ANONYMOUS_RESERVED,
             ),
+            ai: Arc::new(offtray_ai::AiService::new(
+                Arc::new(offtray_ai::OllamaClient::default()),
+                Arc::new(|| {
+                    offtray_security::tokens::random_id().unwrap_or_else(|_| "0".to_owned())
+                }),
+                offtray_ai::DEFAULT_QUEUE,
+            )),
             data_dir: parts.data_dir,
         }))
     }

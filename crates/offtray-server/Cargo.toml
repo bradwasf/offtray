@@ -31,6 +31,7 @@ gmail = ["dep:offtray-provider-gmail"]
 engine = []
 
 [dependencies]
+offtray-ai = { path = "../offtray-ai" }
 offtray-contracts = { path = "../offtray-contracts" }
 offtray-engine = { path = "../offtray-engine" }
 offtray-ipc = { path = "../offtray-ipc", features = ["tokio"] }
@@ -71,6 +72,8 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 zeroize = "1.9.2"
 
 [dev-dependencies]
+# Tests only: a fake Ollama server on loopback.
+offtray-ai = { path = "../offtray-ai", features = ["test-server"] }
 aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "alloc"] }
 ciborium = "0.2.2"
 # Tests only: point the Gmail provider at the in-process fake.

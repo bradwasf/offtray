@@ -49,6 +49,7 @@ import {
   sameContent,
 } from './draftSync';
 import { liveDraftStore } from '../../state/unsent';
+import { AiReplySuggest } from '../ai/AiReplySuggest';
 import { RecipientField } from './RecipientField';
 
 const KIND_TITLE: Record<Draft['kind'], string> = {
@@ -324,6 +325,22 @@ export default function Composer({ intent }: { intent: ComposeIntent & { key: nu
         }
       });
     }
+  };
+
+  /** Puts an AI reply suggestion (accepted with a click) above the quoted text, selected. */
+  const insertSuggestion = (text: string) => {
+    setContent((c) => {
+      if (!c) return c;
+      const sep = c.bodyText === '' ? '' : c.bodyText.startsWith('\n') ? '\n' : '\n\n';
+      return { ...c, bodyText: text + sep + c.bodyText };
+    });
+    requestAnimationFrame(() => {
+      const ta = bodyRef.current;
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(0, text.length);
+      ta.scrollTop = 0;
+    });
   };
 
   const removeAttachment = (attachmentId: string) =>
@@ -779,6 +796,8 @@ export default function Composer({ intent }: { intent: ComposeIntent & { key: nu
               ) : null}
             </ul>
           ) : null}
+
+          <AiReplySuggest draft={draft} onInsert={insertSuggestion} />
 
           {error ? (
             <p className="composer__error" role="alert">

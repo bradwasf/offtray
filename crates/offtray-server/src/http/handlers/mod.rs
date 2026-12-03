@@ -95,6 +95,12 @@ pub async fn handle(ctx: Ctx) -> HandlerResult {
         R::ListOutbox => mail::list_outbox(&ctx).await,
         R::CancelOutboxItem => mail::cancel_outbox_item(&ctx).await,
         R::ResolveOutboxItem => mail::resolve_outbox_item(&ctx).await,
+        // local AI
+        R::GetAiSettings => super::ai::get_ai_settings(&ctx).await,
+        R::UpdateAiSettings => super::ai::update_ai_settings(&ctx).await,
+        R::ListAiModels => super::ai::list_ai_models(&ctx).await,
+        R::RunAiTask => super::ai::run_ai_task(&ctx).await,
+        R::CancelAiTask => super::ai::cancel_ai_task(&ctx),
         // events
         R::Events => super::events::events(&ctx),
     }

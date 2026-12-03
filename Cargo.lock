@@ -2145,6 +2145,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "offtray-ai"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "offtray-ai",
+ "offtray-contracts",
+ "offtray-mail",
+ "offtray-testkit",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "offtray-contracts"
 version = "0.1.0"
 dependencies = [
@@ -2326,6 +2346,7 @@ dependencies = [
  "hyper-util",
  "jsonschema",
  "lexopt",
+ "offtray-ai",
  "offtray-contracts",
  "offtray-engine",
  "offtray-ipc",

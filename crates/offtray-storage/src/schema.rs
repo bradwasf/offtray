@@ -543,3 +543,14 @@ CREATE TABLE render_blocks (
   recorded_at INTEGER NOT NULL
 ) STRICT;
 ";
+
+/// Migration 6: the owner's local AI settings (single row, JSON validated by
+/// the contracts rules on every read and write). Off by default: no row
+/// means the defaults. Derived AI results are never stored.
+pub(crate) const MIGRATION_AI: &str = r"
+CREATE TABLE ai_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  json TEXT NOT NULL CHECK (json_valid(json)),
+  updated_at INTEGER NOT NULL
+) STRICT;
+";

@@ -34,6 +34,10 @@ security review with all nine findings addressed. Details in
   content. For Gmail this includes a real consent and token exchange from
   the sandboxed desktop app; its side up to Google is covered by the smoke
   test.
+- **Local AI against a real Ollama**: the optional local AI is built and
+  tested against a fake model server and the prompt-injection fixtures; run
+  the owner steps in
+  [`docs/features/local-ai.md`](docs/features/local-ai.md#verifying-with-a-real-model).
 - **Linux**: measure the server on Linux and run the systemd unit on a
   real host, following
   [`docs/self-hosting/linux.md`](docs/self-hosting/linux.md).
@@ -58,8 +62,6 @@ security review with all nine findings addressed. Details in
   documentation and releases only, it never hosts anyone's server): the
   owner enables GitHub Pages, see
   [`docs/development/website.md`](docs/development/website.md).
-- Local AI features, designed against the prompt-injection fixtures: mail is
-  untrusted data and never an instruction.
 
 ## Not planned
 

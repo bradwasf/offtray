@@ -208,6 +208,12 @@ route_table! {
     ListOutbox => "listOutbox", Get, "/outbox", Session;
     CancelOutboxItem => "cancelOutboxItem", Post, "/outbox/{outboxId}/cancel", Session;
     ResolveOutboxItem => "resolveOutboxItem", Post, "/outbox/{outboxId}/resolve", Session;
+    // local AI
+    GetAiSettings => "getAiSettings", Get, "/ai/settings", Session;
+    UpdateAiSettings => "updateAiSettings", Put, "/ai/settings", Session;
+    ListAiModels => "listAiModels", Get, "/ai/models", Session;
+    RunAiTask => "runAiTask", Post, "/ai/tasks", Session;
+    CancelAiTask => "cancelAiTask", Post, "/ai/tasks/{taskId}/cancel", Session;
     // events
     Events => "events", Get, "/events", Session;
 }
