@@ -31,8 +31,10 @@ no OAuth broker and no telemetry. You bring your own hosting.
 > - Continuous integration runs on every change (macOS and Linux). The release
 >   workflow has never run. What has and has not been tested is in the
 >   [acceptance matrix](docs/acceptance-matrix.md).
-> - The mobile web app (PWA), the public website, a container image, Microsoft
->   accounts, local AI features and push notifications are planned, not built.
+> - The installable web app (PWA) is built and browser-tested, not yet
+>   checked on a real iPhone or iPad. The public website, a container image,
+>   Microsoft accounts, local AI features and push notifications are planned,
+>   not built.
 >   See [`docs/implementation-status.md`](docs/implementation-status.md).
 
 ![The Offtray inbox with a conversation open, synthetic demo data, dark theme](docs/assets/screenshots/inbox-dark.png)
@@ -290,6 +292,7 @@ Gatekeeper to run it elsewhere. Details:
 
 - Getting started: [quickstart](docs/getting-started/quickstart.md),
   [desktop app](docs/getting-started/desktop-app.md),
+  [installable web app](docs/getting-started/pwa.md),
   [demo mode](docs/getting-started/demo-mode.md)
 - Self-hosting: [overview](docs/self-hosting/README.md),
   [server](docs/self-hosting/server.md),

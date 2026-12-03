@@ -66,6 +66,8 @@ export interface FakeControls {
   /** Make the next call(s) of a route fail: `http` answers 503, `result` returns status "failed" (performAction only). */
   failNext: (route: RouteName, mode?: 'http' | 'result', times?: number) => void;
   setEventsDown: (down: boolean) => void;
+  /** The version the fake server reports from now on (meta, status, the stream's `hello`). */
+  setServerVersion: (version: string) => void;
   deliverNewMail: () => void;
   touchDraft: (draftId: string) => void;
   latestDraftId: () => string | null;
@@ -193,7 +195,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       kind: cur?.kind ?? 'desktop',
       csrfToken: CSRF,
       expiresAt: cur?.expiresAt ?? new Date(Date.now() + 30 * 86_400_000).toISOString(),
-      serverVersion: '0.1.0-fake',
+      serverVersion: auth.serverVersion,
       apiVersion: 'v1',
       mode: auth.mode,
       demo: false,
@@ -337,7 +339,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       }
       case 'getStatus':
         return json(200, {
-          serverVersion: '0.1.0-fake',
+          serverVersion: auth.serverVersion,
           apiVersion: 'v1',
           mode: auth.mode,
           demo: false,
@@ -850,7 +852,11 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       s.onopen?.(new Event('open'));
       s.onmessage?.(
         new MessageEvent('message', {
-          data: JSON.stringify({ type: 'hello', serverVersion: '0.1.0-fake', apiVersion: 'v1' }),
+          data: JSON.stringify({
+            type: 'hello',
+            serverVersion: auth.serverVersion,
+            apiVersion: 'v1',
+          }),
         }),
       );
     }, 40);
@@ -901,6 +907,9 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
           s.onerror?.(new Event('error'));
         }
       }
+    },
+    setServerVersion: (version) => {
+      auth.serverVersion = version;
     },
     deliverNewMail: () => {
       const c = db.convs.find((x) => x.location === 'archive');

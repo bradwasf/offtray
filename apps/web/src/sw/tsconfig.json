@@ -1,0 +1,9 @@
+{
+  "$comment": "The service worker runs in a worker global scope: WebWorker types, no DOM. The app's tsconfig excludes this directory; push.ts and shell.ts are lib-agnostic and also compiled with the app's tests.",
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "WebWorker"],
+    "types": []
+  },
+  "include": ["./*.ts"]
+}

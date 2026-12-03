@@ -50,10 +50,11 @@ security review with all nine findings addressed. Details in
 - **Desktop checks that need a person**: client mode over HTTPS in the
   webview, real window drags, native menus, notifications, launch at login.
 - **Provider drafts**: drafts are local today.
+- **The installable web app on real devices**: built and browser-tested;
+  the iPhone and iPad checks in `docs/getting-started/pwa.md` need a person.
 
 ## Later: planned, not started
 
-- Mobile web app (PWA) on the owner's devices.
 - Microsoft accounts through a Microsoft Graph adapter.
 - Push notifications.
 - Deploying the public project website (built and tested in `apps/website`;

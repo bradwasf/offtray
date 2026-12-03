@@ -22,6 +22,10 @@ export default defineConfig({
     reducedMotion: 'reduce',
     // Loopback HTTP: the server's own origin, never a proxy.
     bypassCSP: false,
+    // Requests from a page a service worker controls can bypass request
+    // routing (WebKit), and the network guard routes every request. Only
+    // specs/pwa.spec.ts, which tests the worker, allows it.
+    serviceWorkers: 'block',
   },
   projects: [
     {

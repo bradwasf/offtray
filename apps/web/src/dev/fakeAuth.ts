@@ -77,6 +77,8 @@ interface Challenge {
 const MAX_ATTEMPTS = 5;
 
 export class FakeAuth {
+  /** The fake runs inside the same build as the UI: the same release unless a test changes it. */
+  serverVersion: string = __APP_VERSION__;
   mode: ServerMeta['mode'];
   setup: ServerMeta['setup'];
   passkeys: Passkey[] = [];
@@ -137,7 +139,7 @@ export class FakeAuth {
     return {
       product: 'offtray',
       apiVersion: 'v1',
-      serverVersion: '0.1.0-fake',
+      serverVersion: this.serverVersion,
       mode: this.mode,
       setup: this.setup,
       auth: {

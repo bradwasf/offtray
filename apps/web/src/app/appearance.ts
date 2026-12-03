@@ -28,6 +28,18 @@ function cachedAppearance(): Appearance | null {
   return null;
 }
 
+/**
+ * The browser's own chrome (status bar, title bar of the installed app)
+ * follows the app's theme, not only the system's: both `theme-color` metas
+ * get the resolved background.
+ */
+function syncThemeColor(): void {
+  const bg = readToken('--bg');
+  if (!bg) return;
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'))
+    meta.content = bg;
+}
+
 /** Runs before the first render: shell inset and the last known theme, so nothing flashes. */
 export function applyInitialAppearance(): void {
   if (isMacShell()) root().dataset.shell = 'macos';
@@ -37,6 +49,7 @@ export function applyInitialAppearance(): void {
     root().dataset.accent = cached.accent;
     root().dataset.density = cached.density;
   }
+  if (cached && cached.theme !== 'system') syncThemeColor();
 }
 
 /** Applies theme, accent and density from preferences, following OS changes for `system`. */
@@ -48,6 +61,7 @@ export function applyPreferences(
     root().dataset.accent = prefs.accent;
     root().dataset.density = prefs.density;
     root().dataset.themePref = prefs.theme;
+    syncThemeColor();
     try {
       localStorage.setItem(
         CACHE_KEY,

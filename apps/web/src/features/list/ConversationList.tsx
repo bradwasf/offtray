@@ -2,7 +2,14 @@ import * as ContextMenu from '@radix-ui/react-context-menu';
 import type { ConversationId, ConversationSummary } from '@offtray/contracts';
 import { Button } from '@offtray/ui';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { CircleCheck, CloudOff, Inbox, Search, TriangleExclamationPoint } from 'lucide-react';
+import {
+  CircleCheck,
+  CloudOff,
+  Inbox,
+  Search,
+  SquarePen,
+  TriangleExclamationPoint,
+} from 'lucide-react';
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -31,6 +38,7 @@ import {
   listOrderStore,
   NO_FILTERS,
   navStore,
+  openCompose,
   openConversation,
   selectAll,
   selectionStore,
@@ -38,6 +46,7 @@ import {
   setActive,
   setUi,
   toggleSelected,
+  useLayout,
   useNav,
   useSelection,
 } from '../../state/app';
@@ -46,7 +55,7 @@ import { useCommands } from '../commands/CommandsProvider';
 import type { LayoutMode } from '../layout/MailApp';
 import { listSpecFor } from '../triage/doneAll';
 import { ContextMenuItems, conversationMenu } from '../triage/menuModel';
-import { ConversationRow } from './ConversationRow';
+import { ConversationRow, type QuickAction } from './ConversationRow';
 import { ListHeader, locationTitle } from './ListHeader';
 import { DraftsPanel, OutboxPanel } from './OutboxPanel';
 
@@ -78,6 +87,11 @@ export function ConversationList({ mode }: { mode: LayoutMode }) {
   const now = useMinuteClock();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [menuIds, setMenuIds] = useState<ConversationId[]>([]);
+  const sidebarCollapsed = useLayout((s) => s.sidebarCollapsed);
+  // Navigation is a drawer (or hidden): compose needs its own button.
+  const fab = mode !== 'wide' || sidebarCollapsed;
+  // One pane at a time: the list is hidden while a conversation is open.
+  const hidden = mode === 'narrow' && openId !== null;
 
   const spec: ListSpec = useMemo(() => listSpecFor(location, filters) ?? {}, [location, filters]);
 
@@ -142,6 +156,11 @@ export function ConversationList({ mode }: { mode: LayoutMode }) {
       void q.fetchNextPage();
   }, [lastIndex, items.length, q]);
 
+  // Reset scroll when the list changes.
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [location, filters]);
+
   // Keep the keyboard cursor visible.
   useEffect(() => {
     const id = activeId ?? openId;
@@ -150,10 +169,14 @@ export function ConversationList({ mode }: { mode: LayoutMode }) {
     if (i >= 0) virtualizer.scrollToIndex(i, { align: 'auto' });
   }, [activeId, openId, items, virtualizer]);
 
-  // Reset scroll when the list changes.
+  // Phones: the list stays laid out (invisible) under an open conversation,
+  // so its scroll position survives; the focus comes back to it with the list.
+  const wasHidden = useRef(hidden);
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: 0 });
-  }, [location, filters]);
+    const returning = wasHidden.current && !hidden;
+    wasHidden.current = hidden;
+    if (returning) scrollRef.current?.focus({ preventScroll: true });
+  }, [hidden]);
 
   const onRowClick = useCallback(
     (e: MouseEvent, id: ConversationId) => {
@@ -173,12 +196,16 @@ export function ConversationList({ mode }: { mode: LayoutMode }) {
   );
 
   const onQuickAction = useCallback(
-    (id: ConversationId, action: 'done' | 'snooze' | 'star' | 'trash') => {
+    (id: ConversationId, action: QuickAction) => {
       if (action === 'snooze') return setUi({ picker: { type: 'snooze', ids: [id] } });
-      if (action === 'star') {
-        const c = listOrderStore.get().includes(id) ? convs.find((x) => x.id === id) : undefined;
+      const c = listOrderStore.get().includes(id) ? convs.find((x) => x.id === id) : undefined;
+      if (action === 'star')
         return void triage(ctx, { type: c?.starred ? 'unstar' : 'star', ids: [id] });
-      }
+      if (action === 'toggle_read')
+        return void triage(ctx, {
+          type: (c?.unreadCount ?? 0) > 0 ? 'mark_read' : 'mark_unread',
+          ids: [id],
+        });
       void triage(ctx, { type: action, ids: [id] });
     },
     [ctx, convs],
@@ -332,7 +359,7 @@ export function ConversationList({ mode }: { mode: LayoutMode }) {
   }
 
   return (
-    <section className="list-pane" aria-label="Conversation list">
+    <section className="list-pane" aria-label="Conversation list" data-fab={fab || undefined}>
       <ListHeader
         mode={mode}
         title={title}
@@ -452,6 +479,17 @@ export function ConversationList({ mode }: { mode: LayoutMode }) {
       <span className="ui-visually-hidden" aria-live="polite">
         {checked.size > 0 ? `${checked.size} selected` : ''}
       </span>
+      {fab ? (
+        <button
+          type="button"
+          className="compose-fab"
+          aria-label="New message"
+          title="New message (C)"
+          onClick={() => openCompose({ kind: 'new' })}
+        >
+          <SquarePen aria-hidden="true" />
+        </button>
+      ) : null}
     </section>
   );
 }

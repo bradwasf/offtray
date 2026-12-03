@@ -1,4 +1,5 @@
 .reader-pane {
+  container: reader / inline-size;
   background: var(--bg);
 }
 
@@ -169,6 +170,7 @@
   row-gap: 0;
 }
 .message__from .addr__email {
+  flex: 0 1 auto;
   min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -502,7 +504,8 @@
   justify-content: flex-end;
 }
 
-@container app (max-width: 699px) {
+/* A narrow conversation pane: a phone, or beside the list on a foldable. */
+@container reader (max-width: 560px) {
   .reader-head,
   .messages,
   .reply-bar {

@@ -1,4 +1,5 @@
 import { call, isApiError, setCsrfToken } from '../../api/client';
+import { clearSessionCaches } from '../../pwa/caches';
 import { confirmAction } from './Confirm';
 
 /**
@@ -18,6 +19,7 @@ export function offerReauth(e: unknown): boolean {
     if (!ok) return;
     await call('logout').catch(() => undefined);
     setCsrfToken(null);
+    await clearSessionCaches();
     window.location.reload();
   });
   return true;

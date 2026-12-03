@@ -34,6 +34,7 @@ import { RecoveryCodesReveal } from '../setup/Recovery';
 import '../setup/setup.css';
 import { AiSettingsSection } from '../ai/AiSettings';
 import { AddAccount, TlsLine } from './AddAccount';
+import { InstallSection } from './InstallSection';
 
 const SECTIONS: { id: Exclude<SettingsSection, 'add-account'>; label: string }[] = [
   { id: 'appearance', label: 'Appearance' },
@@ -42,6 +43,8 @@ const SECTIONS: { id: Exclude<SettingsSection, 'add-account'>; label: string }[]
   { id: 'security', label: 'Devices & security' },
   { id: 'hosting', label: 'Hosting' },
   { id: 'ai', label: 'Local AI' },
+  // The desktop app is already an app; the section is for browsers.
+  ...(isMacShell() ? [] : [{ id: 'install' as const, label: 'Install on your devices' }]),
   { id: 'about', label: 'About and privacy' },
 ];
 
@@ -99,6 +102,7 @@ export default function Settings({ section }: { section: SettingsSection }) {
               {current === 'security' ? <Security /> : null}
               {current === 'hosting' ? <Hosting /> : null}
               {current === 'ai' ? <AiSettingsSection /> : null}
+              {current === 'install' ? <InstallSection /> : null}
               {current === 'about' ? <About /> : null}
             </div>
           </div>

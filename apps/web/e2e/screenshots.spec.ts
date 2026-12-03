@@ -235,5 +235,72 @@ for (const theme of ['dark', 'light'] as const) {
       await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
       await shot(page, `${theme}-27-session-ended`);
     });
+
+    // Phone, unfolded foldable, tablet in both orientations, desktop: by width only.
+    for (const [label, width, height] of [
+      ['w360-phone', 360, 780],
+      ['w673-foldable', 673, 841],
+      ['w820-tablet-portrait', 820, 1180],
+      ['w1180-tablet-landscape', 1180, 820],
+      ['w1440-desktop', 1440, 900],
+    ] as const) {
+      test(`responsive: ${label}`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await openApp(page, { theme });
+        await page.waitForTimeout(300);
+        await shot(page, `${theme}-28-${label}-list`);
+        await rowByText(page, /Lisbon trip/).click();
+        await expect(page.locator('.message').last()).toBeVisible();
+        await page.waitForTimeout(700);
+        await shot(page, `${theme}-28-${label}-reader`);
+        if (width < 980) {
+          if (width < 600) await page.getByRole('button', { name: 'Back to list' }).click();
+          await page.getByRole('button', { name: 'Show sidebar' }).click();
+          await page.waitForTimeout(300);
+          await shot(page, `${theme}-28-${label}-drawer`);
+          await page.keyboard.press('Escape');
+        }
+        await page.keyboard.press('c');
+        await page
+          .getByTestId('composer')
+          .getByRole('textbox', { name: 'Message' })
+          .pressSequentially('Sketching the plan. ');
+        await page.waitForTimeout(500);
+        await shot(page, `${theme}-28-${label}-compose`);
+      });
+    }
+
+    test('phone: swipe tray, offline shell, install guide', async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 780 });
+      await openApp(page, { theme });
+      const row = page
+        .getByRole('listbox', { name: /conversations/i })
+        .getByRole('option')
+        .nth(1);
+      const box = await row.boundingBox();
+      if (box) {
+        const base = { pointerId: 9, pointerType: 'touch', isPrimary: true, bubbles: true };
+        const y = box.y + box.height / 2;
+        await row.dispatchEvent('pointerdown', { ...base, clientX: 300, clientY: y });
+        for (const x of [290, 260, 220, 190])
+          await row.dispatchEvent('pointermove', { ...base, clientX: x, clientY: y });
+        await row.dispatchEvent('pointerup', { ...base, clientX: 190, clientY: y });
+      }
+      await page.waitForTimeout(400);
+      await shot(page, `${theme}-29-w360-swipe-tray`);
+      await page.evaluate(() => window.__FAKE_API__?.setEventsDown(true));
+      await page.waitForTimeout(1500);
+      await shot(page, `${theme}-29-w360-reconnecting`);
+      await page.evaluate(() => window.__FAKE_API__?.setEventsDown(false));
+      const settings = await openSettings(page, 'Install on your devices');
+      await expect(
+        settings.getByRole('heading', { name: 'Install on your devices' }),
+      ).toBeVisible();
+      await page.waitForTimeout(300);
+      await shot(page, `${theme}-29-w360-install`);
+      await page.goto(fakeUrl({ theme, fake: { meta: 'down' } }));
+      await page.waitForTimeout(800);
+      await shot(page, `${theme}-29-w360-server-unreachable`);
+    });
   });
 }

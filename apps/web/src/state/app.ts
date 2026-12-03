@@ -144,7 +144,15 @@ export interface ComposeIntent {
 }
 
 export type SettingsSection =
-  'appearance' | 'behaviour' | 'accounts' | 'add-account' | 'security' | 'hosting' | 'ai' | 'about';
+  | 'appearance'
+  | 'behaviour'
+  | 'accounts'
+  | 'add-account'
+  | 'security'
+  | 'hosting'
+  | 'install'
+  | 'ai'
+  | 'about';
 
 export interface UiState {
   palette: boolean;
