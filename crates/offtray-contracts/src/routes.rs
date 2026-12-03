@@ -214,6 +214,13 @@ route_table! {
     ListAiModels => "listAiModels", Get, "/ai/models", Session;
     RunAiTask => "runAiTask", Post, "/ai/tasks", Session;
     CancelAiTask => "cancelAiTask", Post, "/ai/tasks/{taskId}/cancel", Session;
+    // push notifications
+    GetPushState => "getPushState", Get, "/push", Session;
+    EnablePush => "enablePush", Post, "/push/key", Session;
+    CreatePushSubscription => "createPushSubscription", Post, "/push/subscriptions", Session;
+    DeletePushSubscription => "deletePushSubscription", Delete, "/push/subscriptions/{subscriptionId}", Session;
+    TestPush => "testPush", Post, "/push/test", Session;
+    UpdatePushPreferences => "updatePushPreferences", Patch, "/push/preferences", Session;
     // events
     Events => "events", Get, "/events", Session;
 }

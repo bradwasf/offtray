@@ -56,7 +56,10 @@ security review with all nine findings addressed. Details in
 ## Later: planned, not started
 
 - Microsoft accounts through a Microsoft Graph adapter.
-- Push notifications.
+- Push notifications on real devices: the server side and Settings ›
+  Notifications are built and tested against fakes
+  ([`docs/features/notifications.md`](docs/features/notifications.md)); they
+  need the PWA's service worker and the owner's device checklist.
 - Deploying the public project website (built and tested in `apps/website`;
   documentation and releases only, it never hosts anyone's server): the
   owner enables GitHub Pages, see

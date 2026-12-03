@@ -4,6 +4,7 @@ export * from './capabilities';
 export * from './domain';
 export * from './api';
 export * from './events';
+export * from './push';
 export * from './desktop-ipc';
 export * from './provider';
 export * from './search';

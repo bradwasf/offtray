@@ -390,6 +390,8 @@ pub struct AppState {
     /// Optional local AI (off until the owner enables it; never contacts
     /// anything but a loopback endpoint).
     pub ai: Arc<offtray_ai::AiService>,
+    /// Web Push (installed after start; see [`crate::push::install`]).
+    pub push: crate::push::PushHandle,
     data_dir: Option<PathBuf>,
 }
 
@@ -441,6 +443,7 @@ impl AppState {
                 }),
                 offtray_ai::DEFAULT_QUEUE,
             )),
+            push: crate::push::PushHandle::default(),
             data_dir: parts.data_dir,
         }))
     }

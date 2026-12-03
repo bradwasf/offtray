@@ -146,6 +146,7 @@ export interface ComposeIntent {
 export type SettingsSection =
   | 'appearance'
   | 'behaviour'
+  | 'notifications'
   | 'accounts'
   | 'add-account'
   | 'security'

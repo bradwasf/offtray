@@ -24,6 +24,7 @@ import { FakeAi, FieldError } from './fakeAi';
 import { FAKE_RECOVERY_CODES, FAKE_SETUP_CODE, FakeAuth } from './fakeAuth';
 import { seedAccounts } from './dataset';
 import { FakeDb, HttpError, type Scenario } from './fakeDb';
+import { FakePush } from './fakePush';
 
 const CSRF = 'fake-csrf-token-0123456789';
 
@@ -49,6 +50,8 @@ export type FakeMetaMode = 'ok' | 'down' | 'html' | 'foreign' | 'old' | 'v2' | '
 export interface FakeControls {
   db: FakeDb;
   auth: FakeAuth;
+  /** Web Push state (key, devices, preferences, test pushes sent). */
+  push: FakePush;
   /** The one-time owner setup code "printed on the server console". */
   setupCode: string;
   /** Recovery codes valid at start in the signed-out scenarios. */
@@ -169,6 +172,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
   setCsrfToken(authState === 'signed-in' ? CSRF : null);
   if (authState === 'needs-owner') db.sessions = db.sessions.filter((x) => x.current);
   const current = () => db.sessions.find((x) => x.current);
+  const push = new FakePush(() => Date.now());
   const signIn = (deviceName: string) => {
     db.signedOut = false;
     const now = Date.now();
@@ -331,6 +335,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       case 'revokeDevice': {
         const target = db.sessions.find((s) => s.id === p.sessionId);
         db.sessions = db.sessions.filter((s) => s.id !== p.sessionId);
+        push.forgetSession(p.sessionId ?? '');
         if (target?.current) {
           db.signedOut = true;
           emit({ type: 'session_ended' });
@@ -722,6 +727,24 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       case 'cancelAiTask':
         ai.cancel(p.taskId ?? '');
         return json(204, undefined);
+      case 'getPushState':
+        return json(200, push.state(db.sessions, current()?.id ?? null));
+      case 'enablePush':
+        return json(200, push.enable());
+      case 'createPushSubscription': {
+        const me = current();
+        if (!me) return apiError(401, 'unauthenticated', 'Sign in again.');
+        return json(200, push.subscribe(body as never, me));
+      }
+      case 'deletePushSubscription':
+        return push.remove(p.subscriptionId ?? '')
+          ? json(204, undefined)
+          : apiError(404, 'not_found', 'Not found.');
+      case 'testPush':
+        return json(200, push.test(current()?.id ?? null));
+      case 'updatePushPreferences':
+        push.preferences = { ...push.preferences, ...(body as object) };
+        return json(200, push.preferences);
       case 'desktopExchange':
       case 'events':
         return apiError(404, 'not_found', 'Not available in the fake API.');
@@ -868,6 +891,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
   const controls: FakeControls = {
     db,
     auth,
+    push,
     setupCode: FAKE_SETUP_CODE,
     recoveryCodes: FAKE_RECOVERY_CODES,
     setMeta: (mode) => {

@@ -26,6 +26,7 @@ pub mod http;
 pub mod logging;
 pub mod meta;
 pub mod notifier;
+pub mod push;
 #[allow(unsafe_code)]
 pub mod qos;
 pub mod runtime;

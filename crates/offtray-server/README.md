@@ -503,6 +503,23 @@ falls behind the broadcast buffer gets one `changed` event per scope
 ("refetch everything") instead of the missed events. At most 4 streams per
 session and 64 in total.
 
+### Web Push (`/api/v1/push...`)
+
+`src/push/` (delivery) and `src/http/handlers/push.rs` (routes), on top of
+[`offtray-push`](../offtray-push/README.md). Installed after start by `run`
+and `desktop-host` (`push::install_default`: Rustls with AWS-LC, system
+roots); the routes answer `503 unavailable` until then. The VAPID private
+key is in the secret store under `push/vapid`, created on the first
+`POST /push/key`; only its public half is in the database. Subscriptions
+belong to a device session (one each, 20 in total): revoking or signing out
+removes them, rotation moves them, and delivery drops any whose session is no
+longer live. New unread inbox mail from incremental sync (`new_mail`) is
+pushed at most once per 3 minutes per subscription with the count added up;
+muted accounts, the master switch and quiet hours (owner's timezone) are
+checked on arrival and when due. 404/410 delete the subscription; 429 and
+5xx/transport failures retry with backoff, four attempts at most. Payloads,
+wire format and privacy: `docs/features/notifications.md`.
+
 ## Desktop host mode
 
 The app (see `apps/desktop/README.md`) spawns `offtray-server desktop-host`
@@ -697,6 +714,14 @@ cargo test -p offtray-server
   `X25519MLKEM768`; `__Host-` cookies and HSTS there.
 - `tests/broker.rs`, `tests/notifier.rs`: the secret broker; badge, activity
   and notifications.
+- `tests/push.rs`, `tests/push_logs.rs`: Web Push with the real transport
+  against the local fake push service: auth and session token header on
+  every push route, endpoint and key validation (allowlist, IP literals,
+  ports, user info, lengths), the device limit, cleanup on revocation and
+  sign-out, rotation, delivery decrypted to the exact payload with headers
+  and VAPID claims, coalescing, quiet hours in the owner's timezone, mute and
+  the master switch, retry and give-up, 410 cleanup, the test push and its
+  rate limit; no endpoint, key or payload in the logs at debug level.
 - `tests/process.rs`: the real binary (the setup code is read from
   `setup-code.txt`, never from stderr, which is a pipe there: F-07): `desktop-host` (`init`/`ready`, secret
   round trips, `fatal` on malformed init and on a wrong key, exit on

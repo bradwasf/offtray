@@ -48,10 +48,15 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "local AI settings",
         up: |c| c.execute_batch(schema::MIGRATION_AI).map_err(Into::into),
     },
+    Migration {
+        version: 7,
+        name: "web push subscriptions and preferences",
+        up: |c| c.execute_batch(schema::MIGRATION_PUSH).map_err(Into::into),
+    },
 ];
 
 /// Schema version this build creates and understands.
-pub const SCHEMA_VERSION: i64 = 6;
+pub const SCHEMA_VERSION: i64 = 7;
 
 fn migration_2(c: &Connection) -> Result<()> {
     c.execute_batch(schema::MIGRATION_2)?;

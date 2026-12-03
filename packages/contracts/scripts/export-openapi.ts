@@ -40,6 +40,7 @@ import * as domainModule from '../src/domain';
 import * as errorsModule from '../src/errors';
 import * as eventsModule from '../src/events';
 import * as idsModule from '../src/ids';
+import * as pushModule from '../src/push';
 import { examples, type ExampleEntry } from './examples';
 
 export const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -58,6 +59,7 @@ const SOURCE_MODULES: Record<string, Record<string, unknown>> = {
   api: apiModule,
   events: eventsModule,
   ai: aiModule,
+  push: pushModule,
 };
 
 /** Routes whose response is not JSON. Everything else without a response schema is 204. */

@@ -441,6 +441,29 @@ const passkey: In<typeof c.Passkey> = {
   lastUsedAt: T1,
 };
 
+const PUSH_SUB = '01JK3V7Q9ZPUSH000000000001';
+/** The public key of the RFC 8291 example (synthetic). */
+const VAPID_PUBLIC =
+  'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8';
+
+const pushPreferencesCustom: In<typeof c.PushPreferences> = {
+  enabled: true,
+  includeCount: true,
+  quietHours: { start: 22, end: 7 },
+  mutedAccountIds: [ACCOUNT_2],
+};
+
+const pushDevice: In<typeof c.PushDevice> = {
+  id: PUSH_SUB,
+  service: 'apple',
+  sessionId: SESSION,
+  deviceName: 'Safari on iPhone',
+  current: true,
+  createdAt: T0,
+  lastSuccessAt: null,
+  lastFailureAt: null,
+};
+
 const deviceSession: In<typeof c.DeviceSession> = {
   id: SESSION,
   deviceName: 'Phone browser',
@@ -1309,6 +1332,77 @@ export const examples: Record<string, ExampleGroup> = {
       },
     },
   ),
+  // push notifications
+  PushSubscriptionId: group(c.PushSubscriptionId, { name: 'ulid', value: PUSH_SUB }),
+  PushServiceName: group(
+    c.PushServiceName,
+    { name: 'apple', value: 'apple' },
+    { name: 'google', value: 'google' },
+    { name: 'mozilla', value: 'mozilla' },
+    { name: 'microsoft', value: 'microsoft' },
+  ),
+  PushQuietHours: group(
+    c.PushQuietHours,
+    { name: 'overnight', value: { start: 22, end: 7 } },
+    { name: 'none', value: { start: 0, end: 0 } },
+  ),
+  PushPreferences: group(
+    c.PushPreferences,
+    { name: 'defaults', value: c.DEFAULT_PUSH_PREFERENCES },
+    { name: 'custom', value: pushPreferencesCustom },
+  ),
+  PushSubscribeRequest: group(c.PushSubscribeRequest, {
+    name: 'chrome',
+    value: {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/synthetic-endpoint-token',
+      keys: {
+        p256dh:
+          'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',
+        auth: 'BTBZMqHH6r4Tts7J_aSIgg',
+      },
+    },
+  }),
+  PushDevice: group(
+    c.PushDevice,
+    { name: 'new', value: pushDevice },
+    {
+      name: 'delivered and failed',
+      value: { ...pushDevice, current: false, lastSuccessAt: T1, lastFailureAt: T2 },
+    },
+  ),
+  PushState: group(
+    c.PushState,
+    {
+      name: 'never enabled',
+      value: {
+        vapidPublicKey: null,
+        preferences: c.DEFAULT_PUSH_PREFERENCES,
+        devices: [],
+        maxDevices: 20,
+      },
+    },
+    {
+      name: 'one device',
+      value: {
+        vapidPublicKey: VAPID_PUBLIC,
+        preferences: pushPreferencesCustom,
+        devices: [pushDevice],
+        maxDevices: 20,
+      },
+    },
+  ),
+  PushKey: group(c.PushKey, { name: 'key', value: { vapidPublicKey: VAPID_PUBLIC } }),
+  PushTestOutcome: group(
+    c.PushTestOutcome,
+    { name: 'delivered', value: 'delivered' },
+    { name: 'removed', value: 'removed' },
+    { name: 'failed', value: 'failed' },
+  ),
+  PushTestResult: group(
+    c.PushTestResult,
+    { name: 'none', value: { results: [] } },
+    { name: 'one', value: { results: [{ subscriptionId: PUSH_SUB, outcome: 'delivered' }] } },
+  ),
 
   // inline route schemas (synthesized names)
   ListPasskeysResponse: group(defined(c.routes.listPasskeys.response), {
@@ -1359,6 +1453,12 @@ export const examples: Record<string, ExampleGroup> = {
     defined(c.routes.getAttachment.query),
     { name: 'download', value: {} },
     { name: 'inline', value: { inline: 'false' } },
+  ),
+  UpdatePushPreferencesBody: group(
+    defined(c.routes.updatePushPreferences.body),
+    { name: 'empty', value: {} },
+    { name: 'everything', value: pushPreferencesCustom },
+    { name: 'clear quiet hours', value: { quietHours: null } },
   ),
   ListDraftsQuery: group(
     defined(c.routes.listDrafts.query),

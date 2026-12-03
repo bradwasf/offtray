@@ -40,3 +40,4 @@ review as well.
 | [0019](0019-local-ai-loopback-only.md)               | Optional local AI: loopback only, no capabilities                                       | accepted                             |
 | [0020](0020-backups-to-an-offline-recipient-key.md)  | Backups to an offline recipient key (X-Wing), authenticated manifests, verified restore | accepted                             |
 | [0021](0021-signed-release-manifests.md)             | Release manifests signed with Ed25519 and ML-DSA-65                                     | accepted, implementation in progress |
+| [0022](0022-web-push.md)                             | Web Push notifications with standard encryption and minimal content                     | accepted                             |

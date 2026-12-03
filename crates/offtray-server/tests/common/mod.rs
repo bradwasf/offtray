@@ -12,6 +12,7 @@
 
 pub mod engine;
 pub mod http;
+pub mod push;
 pub mod routes;
 
 use std::net::SocketAddr;

@@ -137,6 +137,19 @@ missing one. Timestamps come from the injected `Clock` (`rx.now()`).
 | `one_time_codes`  | `active_count(purpose)`                                                                                                                                                                    | `insert(&NewOneTimeCode)` (the caller's id; duplicate id or hash refused), `take(hash, purposes)` -> `Option<OneTimeCodeRecord>` (atomically consumes an unused code, expired ones included: the caller reports them), `delete_purpose(purpose)` (cancel / replace), `delete_inactive`. Wrong guesses change nothing: redemption logic and policies are `offtray-security`'s `CodeManager`                                                                                                                            |
 | `owner`           | `enrolled()`, `enrolled_at()` (set once any session or passkey is created; never reset)                                                                                                    |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
+Web Push tables (migration 7):
+
+- `push_subscriptions`: read `list`, `get`, `for_session`, `count`; write
+  `register(&NewPushSubscription, max_total)` ->
+  `Registered::{Stored { record, replaced }, Full}` (the session must be
+  active; one subscription per session; a known endpoint moves to the
+  registering session), `delete`, `delete_all`, `move_session(old, new)`
+  (session rotation), `record_delivery(id, ok)`.
+- `push_settings`: read `preferences` (defaults merged), `vapid_public_key`;
+  write `patch_preferences(PushPreferencesPatch)` (validated as a whole),
+  `set_vapid_public_key` (the public key only; the private key lives in the
+  secret store).
+
 **Authentication tables.** Session tokens, recovery codes and one-time codes
 arrive as hashes computed by the security layer (32-64 bytes; anything else is
 refused, so a raw token cannot be stored by mistake). CSRF secrets and passkey
@@ -309,6 +322,10 @@ migration: append one.
   (`ai_settings().get()` returns the off-by-default settings when the row is
   missing or unreadable; `ai_settings().set(&AiSettings)`). Nothing the
   model produces is stored.
+- 7: Web Push: `push_subscriptions` (endpoint, receiver keys, delivery
+  bookkeeping; tied to a device session: `ON DELETE CASCADE`, and a trigger
+  deletes them when the session is revoked) and `push_settings` (one row:
+  push preferences and the VAPID public key).
 
 ## Model, placement, views
 
@@ -391,6 +408,10 @@ against real encrypted files in temp directories (no SQLite mocks):
   `auth`, `correspondents`, `accounts` (purge), `fixtures` (fixture packs),
   `concurrency` (long write vs. readers and the runtime, dropped futures,
   panics, closed store).
+- `push`: one subscription per session, the total limit, endpoint moves,
+  removal on revocation, revoke-all, pruning and rotation, refused inactive
+  sessions and malformed keys, delivery bookkeeping, `Debug` redaction,
+  push preferences and the VAPID public key.
 
 The multi-process tests re-execute the test binary; the role is named by an
 environment variable and the keys travel on stdin, never in argv or the

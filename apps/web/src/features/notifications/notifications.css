@@ -1,0 +1,61 @@
+/* Settings › Notifications (Web Push). */
+.push-this-device {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+}
+.push-this-device__icon svg {
+  width: 18px;
+  height: 18px;
+  color: var(--text-muted);
+}
+.push-this-device__text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.push-this-device__title {
+  font-weight: var(--weight-medium);
+}
+.push-this-device__state,
+.push-hint {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.push-privacy {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-base);
+}
+.push-quiet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 4px 0 12px;
+}
+.push-quiet label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+.push-accounts {
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+}
+.push-accounts legend {
+  margin-bottom: 4px;
+}
+.push-quiet__hour.select {
+  min-width: 96px;
+}

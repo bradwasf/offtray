@@ -2331,6 +2331,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "offtray-push"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "aws-lc-rs",
+ "base64 0.23.1",
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "offtray-push",
+ "offtray-tls",
+ "rcgen",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "zeroize",
+]
+
+[[package]]
 name = "offtray-release-sign"
 version = "0.1.0"
 dependencies = [
@@ -2391,6 +2414,7 @@ dependencies = [
  "offtray-provider-gmail",
  "offtray-provider-imap",
  "offtray-provider-mock",
+ "offtray-push",
  "offtray-security",
  "offtray-storage",
  "offtray-testkit-gmail",

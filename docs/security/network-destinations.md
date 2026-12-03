@@ -13,6 +13,7 @@ connection that is not on this list, that is a bug: please report it
 | `oauth2.googleapis.com` (HTTPS)               | Gmail accounts only: token exchange, refresh, revocation          | OAuth with your own Google client                            |
 | `gmail.googleapis.com` (HTTPS)                | Gmail accounts only: sync, actions, sending                       | The Gmail API                                                |
 | Your local model server (loopback HTTP only)  | Local AI only, off by default: on "Test connection" and AI clicks | [Local AI](../features/local-ai.md): the address in Settings |
+| Push services (HTTPS), see the note below     | Only after you turn notifications on for a device; on new mail    | "New email" Web Push to that device (opt-in)                 |
 
 Notes:
 
@@ -31,6 +32,14 @@ Notes:
   loopback address (`127.x.y.z`, `[::1]`, or `localhost` without a DNS
   lookup); the connected peer is checked to be loopback, redirects are not
   followed and there is no fallback. Nothing is sent without a click.
+- **Push services** (opt-in, Settings › Notifications): `*.push.apple.com`,
+  `fcm.googleapis.com`, `updates.push.services.mozilla.com` and
+  `*.notify.windows.com`, and only the one a subscribed browser chose. The
+  allowlist is `ALLOWED_PUSH_HOSTS` in `crates/offtray-push/src/endpoint.rs`;
+  any other address, an IP literal or a name resolving to a non-public
+  address is refused. They see when a notification is sent, its (fixed)
+  size, the subscription address and the server's IP address, never mail
+  content. See [`docs/features/notifications.md`](../features/notifications.md).
 - **Update checks are off** (`updateChecks: false` by default) and there is no
   update-check code. No telemetry, analytics, crash reports or phone-home.
 - Inbound: the server only listens (loopback by default, or the address you

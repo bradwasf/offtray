@@ -43,7 +43,8 @@ history.
 | systemd unit (`deploy/systemd/offtray.service`)                                     | Implemented: dedicated user, `ProtectSystem=strict` and further sandboxing, keys from a root-only directory via `LoadCredential=`, restart backoff, low CPU and I/O priority. **Not yet run on a host**                                                     | static: `tests/deploy_hardening.rs`                        |
 | Local AI (`offtray-ai`): optional, off by default, through a loopback Ollama server | Implemented: settings, reader and composer tools; tested against a fake Ollama and the prompt-injection fixtures; not checked against a real Ollama                                                                                                         | [`features/local-ai.md`](features/local-ai.md)             |
 | Installable web app (PWA), plus the phone, foldable and tablet layouts (`apps/web`) | Implemented: manifest, service worker (app shell only, never `/api`), offline shell, update prompt, push notices without content, 1/2/3-pane layouts by width, swipe, safe areas; not run on a real iPhone or iPad                                          | `docs/getting-started/pwa.md`; both browser suites         |
-| Microsoft Graph, push notifications                                                 | Planned, not built                                                                                                                                                                                                                                          |                                                            |
+| Web Push notifications (`crates/offtray-push`, server, Settings › Notifications UI) | Implemented; tested against a local fake push service and a fake browser push API; delivery to real devices `NOT RUN` (needs the PWA service worker)                                                                                                        | `docs/features/notifications.md`                           |
+| Microsoft Graph                                                                     | Planned, not built                                                                                                                                                                                                                                          |                                                            |
 
 Latest recorded runs (2026-12-01, on top of `e8306aa`, by the lead, locally
 since CI is off): `make check` (`cargo test --workspace` 1069 passed, 0
@@ -82,8 +83,8 @@ footprint), `crates/offtray-storage/README.md` (benchmark),
 | 7   | Public release of the source                                        | Public since 2026-12-01, after the secret and personal-data audit, the license review and the documentation pass; CI has run since then |
 
 Still open: live-provider tests, running on Linux outside CI, signed
-binaries, the PWA on real iPhones and iPads, deploying the public website,
-Microsoft accounts, push notifications and a check of local AI against a real
+binaries, the PWA and push notifications on real iPhones and iPads, deploying
+the public website, Microsoft accounts and a check of local AI against a real
 Ollama.
 
 ## Decisions made by the owner

@@ -177,6 +177,7 @@ pub async fn run(args: RunArgs, shutdown: CancellationToken) -> Result<(), Failu
         }
         None => None,
     };
+    let push_secrets = Arc::clone(&secrets);
     let engine = crate::engine::compose_with(store.clone(), secrets, Arc::clone(&clock), fixture);
     let trusted_proxies = offtray_security::guards::TrustedProxies::new(
         config.access.trusted_proxies.iter().copied(),
@@ -202,6 +203,7 @@ pub async fn run(args: RunArgs, shutdown: CancellationToken) -> Result<(), Failu
     .await
     .map_err(|e| Failure::new(format!("The server could not start: {e}.")))?;
     drop(keys);
+    crate::push::install_default(&running.state, push_secrets);
 
     let scheme = if tls.is_some() { "https" } else { "http" };
     tracing::info!(target: "offtray_server", port = running.port, "listening");

@@ -1299,6 +1299,121 @@
         ],
         "type": "object"
       },
+      "PushDevice": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": { "$ref": "#/components/schemas/Instant" },
+          "current": { "type": "boolean" },
+          "deviceName": { "type": "string" },
+          "id": { "$ref": "#/components/schemas/PushSubscriptionId" },
+          "lastFailureAt": {
+            "anyOf": [{ "$ref": "#/components/schemas/Instant" }, { "type": "null" }]
+          },
+          "lastSuccessAt": {
+            "anyOf": [{ "$ref": "#/components/schemas/Instant" }, { "type": "null" }]
+          },
+          "service": { "$ref": "#/components/schemas/PushServiceName" },
+          "sessionId": { "$ref": "#/components/schemas/SessionId" }
+        },
+        "required": [
+          "id",
+          "service",
+          "sessionId",
+          "deviceName",
+          "current",
+          "createdAt",
+          "lastSuccessAt",
+          "lastFailureAt"
+        ],
+        "type": "object"
+      },
+      "PushKey": {
+        "additionalProperties": false,
+        "properties": { "vapidPublicKey": { "maxLength": 128, "minLength": 1, "type": "string" } },
+        "required": ["vapidPublicKey"],
+        "type": "object"
+      },
+      "PushPreferences": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "includeCount": { "type": "boolean" },
+          "mutedAccountIds": {
+            "items": { "$ref": "#/components/schemas/AccountId" },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "quietHours": {
+            "anyOf": [{ "$ref": "#/components/schemas/PushQuietHours" }, { "type": "null" }]
+          }
+        },
+        "required": ["enabled", "includeCount", "quietHours", "mutedAccountIds"],
+        "type": "object"
+      },
+      "PushQuietHours": {
+        "additionalProperties": false,
+        "properties": {
+          "end": { "maximum": 23, "minimum": 0, "type": "integer" },
+          "start": { "maximum": 23, "minimum": 0, "type": "integer" }
+        },
+        "required": ["start", "end"],
+        "type": "object"
+      },
+      "PushServiceName": { "enum": ["apple", "google", "mozilla", "microsoft"], "type": "string" },
+      "PushState": {
+        "additionalProperties": false,
+        "properties": {
+          "devices": { "items": { "$ref": "#/components/schemas/PushDevice" }, "type": "array" },
+          "maxDevices": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+          "preferences": { "$ref": "#/components/schemas/PushPreferences" },
+          "vapidPublicKey": { "type": ["string", "null"] }
+        },
+        "required": ["vapidPublicKey", "preferences", "devices", "maxDevices"],
+        "type": "object"
+      },
+      "PushSubscribeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": { "maxLength": 2048, "minLength": 1, "type": "string" },
+          "keys": {
+            "additionalProperties": false,
+            "properties": {
+              "auth": { "maxLength": 24, "minLength": 1, "type": "string" },
+              "p256dh": { "maxLength": 88, "minLength": 1, "type": "string" }
+            },
+            "required": ["p256dh", "auth"],
+            "type": "object"
+          }
+        },
+        "required": ["endpoint", "keys"],
+        "type": "object"
+      },
+      "PushSubscriptionId": {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "type": "string"
+      },
+      "PushTestOutcome": { "enum": ["delivered", "removed", "failed"], "type": "string" },
+      "PushTestResult": {
+        "additionalProperties": false,
+        "properties": {
+          "results": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "outcome": { "$ref": "#/components/schemas/PushTestOutcome" },
+                "subscriptionId": { "$ref": "#/components/schemas/PushSubscriptionId" }
+              },
+              "required": ["subscriptionId", "outcome"],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["results"],
+        "type": "object"
+      },
       "RawHeaders": {
         "additionalProperties": false,
         "properties": {
@@ -1809,6 +1924,22 @@
           "timezone": { "maxLength": 64, "type": "string" },
           "undoSendSeconds": { "maximum": 60, "minimum": 0, "type": "integer" },
           "updateChecks": { "type": "boolean" }
+        },
+        "type": "object"
+      },
+      "UpdatePushPreferencesBody": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "includeCount": { "type": "boolean" },
+          "mutedAccountIds": {
+            "items": { "$ref": "#/components/schemas/AccountId" },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "quietHours": {
+            "anyOf": [{ "$ref": "#/components/schemas/PushQuietHours" }, { "type": "null" }]
+          }
         },
         "type": "object"
       },
@@ -3529,6 +3660,151 @@
         "x-auth": "session"
       }
     },
+    "/push": {
+      "get": {
+        "operationId": "getPushState",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PushState" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/push/key": {
+      "post": {
+        "operationId": "enablePush",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PushKey" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/push/preferences": {
+      "patch": {
+        "operationId": "updatePushPreferences",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdatePushPreferencesBody" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PushPreferences" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/push/subscriptions": {
+      "post": {
+        "operationId": "createPushSubscription",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PushSubscribeRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PushDevice" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/push/subscriptions/{subscriptionId}": {
+      "delete": {
+        "operationId": "deletePushSubscription",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscriptionId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/PushSubscriptionId" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "No content" },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/push/test": {
+      "post": {
+        "operationId": "testPush",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PushTestResult" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
     "/recipients": {
       "get": {
         "operationId": "suggestRecipients",
@@ -3654,6 +3930,7 @@
     "ListPasskeysResponse",
     "OauthCallbackQuery",
     "UpdateAccountBody",
-    "UpdatePreferencesBody"
+    "UpdatePreferencesBody",
+    "UpdatePushPreferencesBody"
   ]
 }

@@ -554,3 +554,43 @@ CREATE TABLE ai_settings (
   updated_at INTEGER NOT NULL
 ) STRICT;
 ";
+
+/// Migration 7: Web Push (self-contained; see `repos::push`).
+///
+/// - `push_subscriptions`: one browser push subscription per device session.
+///   The endpoint is a capability URL and the keys are the browser's; all of
+///   it stays in this encrypted database. Removed with its session: deleted
+///   sessions cascade, and the trigger removes them the moment a session is
+///   revoked (logout, device removal, revoke-all). Session rotation moves
+///   them to the new session before revoking the old one.
+/// - `push_settings`: single row with the owner's push preferences and the
+///   VAPID public key. The private key is in the secret store, never here.
+pub(crate) const MIGRATION_PUSH: &str = r"
+CREATE TABLE push_subscriptions (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+  endpoint TEXT NOT NULL UNIQUE,
+  service TEXT NOT NULL CHECK (service IN ('apple','google','mozilla','microsoft')),
+  p256dh BLOB NOT NULL CHECK (length(p256dh) = 65),
+  auth BLOB NOT NULL CHECK (length(auth) = 16),
+  created_at INTEGER NOT NULL,
+  last_success_at INTEGER,
+  last_failure_at INTEGER,
+  failures INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE INDEX push_subscriptions_session ON push_subscriptions (session_id);
+
+CREATE TRIGGER push_subscriptions_session_revoked
+AFTER UPDATE OF revoked_at ON sessions
+WHEN NEW.revoked_at IS NOT NULL
+BEGIN
+  DELETE FROM push_subscriptions WHERE session_id = NEW.id;
+END;
+
+CREATE TABLE push_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  preferences_json TEXT NOT NULL CHECK (json_valid(preferences_json)),
+  vapid_public_key TEXT,
+  updated_at INTEGER NOT NULL
+) STRICT;
+";

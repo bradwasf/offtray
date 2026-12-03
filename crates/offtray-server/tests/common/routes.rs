@@ -151,6 +151,9 @@ pub fn sample(route: &Route, seed: &Seed) -> Sample {
             ),
         ),
         R::CancelAiTask => (p(&[("taskId", OP_ID.into())]), None),
+        R::CreatePushSubscription => (p(&[]), Some(super::push::sample_subscription())),
+        R::DeletePushSubscription => (p(&[("subscriptionId", "pushsub01".into())]), None),
+        R::UpdatePushPreferences => (p(&[]), Some(json!({ "includeCount": true }))),
         _ => (p(&[]), None),
     };
     let raw = (route.name == R::AddDraftAttachment).then(|| b"synthetic file".to_vec());

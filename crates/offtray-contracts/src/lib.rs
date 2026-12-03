@@ -31,7 +31,7 @@
 //!
 //! - [`ids`]: identifier newtypes, [`Cursor`], [`Instant`].
 //! - [`errors`]: [`ApiError`], [`ApiErrorCode`] (with its HTTP status), [`ErrorCategory`].
-//! - [`capabilities`], [`domain`], [`api`], [`events`], [`search`]: wire types.
+//! - [`capabilities`], [`domain`], [`api`], [`events`], [`search`], [`push`]: wire types.
 //! - [`ai`]: the optional local AI features.
 //! - [`routes`]: the route table and header/cookie constants.
 //! - [`provider`]: the provider adapter and factory traits.
@@ -57,6 +57,7 @@ pub mod errors;
 pub mod events;
 pub mod ids;
 pub mod provider;
+pub mod push;
 pub mod routes;
 pub mod search;
 pub mod validate;
