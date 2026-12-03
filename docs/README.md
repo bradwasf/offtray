@@ -3,7 +3,8 @@
 Everything here describes what the code does today. Anything not built yet is
 labelled planned; anything not verified is labelled unverified or untested.
 Current state: [`implementation-status.md`](implementation-status.md) and
-[`acceptance-matrix.md`](acceptance-matrix.md).
+[`acceptance-matrix.md`](acceptance-matrix.md). What is left for the owner
+to check by hand: [`live-testing.md`](live-testing.md).
 
 | Section                                          | For                                                                                                                                                                               |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
