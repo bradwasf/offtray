@@ -32,6 +32,7 @@ import { PasskeyCreate, PasskeyRow } from '../setup/Passkeys';
 import { useDevices, useHostConfig, usePasskeys, useRecoveryStatus } from '../setup/queries';
 import { RecoveryCodesReveal } from '../setup/Recovery';
 import '../setup/setup.css';
+import { AiSettingsSection } from '../ai/AiSettings';
 import { AddAccount, TlsLine } from './AddAccount';
 
 const SECTIONS: { id: Exclude<SettingsSection, 'add-account'>; label: string }[] = [
@@ -40,6 +41,7 @@ const SECTIONS: { id: Exclude<SettingsSection, 'add-account'>; label: string }[]
   { id: 'accounts', label: 'Accounts' },
   { id: 'security', label: 'Devices & security' },
   { id: 'hosting', label: 'Hosting' },
+  { id: 'ai', label: 'Local AI' },
   { id: 'about', label: 'About and privacy' },
 ];
 
@@ -96,6 +98,7 @@ export default function Settings({ section }: { section: SettingsSection }) {
               {current === 'accounts' ? <Accounts adding={section === 'add-account'} /> : null}
               {current === 'security' ? <Security /> : null}
               {current === 'hosting' ? <Hosting /> : null}
+              {current === 'ai' ? <AiSettingsSection /> : null}
               {current === 'about' ? <About /> : null}
             </div>
           </div>

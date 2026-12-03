@@ -276,6 +276,7 @@ export function applyServerEvent(qc: QueryClient, ev: ServerEvent): void {
           return;
         case 'preferences':
           void qc.invalidateQueries({ queryKey: qk.preferences });
+          void qc.invalidateQueries({ queryKey: ['ai', 'settings'] });
           return;
       }
   }

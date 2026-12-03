@@ -20,6 +20,7 @@ import {
 } from '@offtray/contracts';
 import { setCsrfToken } from '../api/client';
 import type { EventStreamLike, Transport } from '../api/transport';
+import { FakeAi, FieldError } from './fakeAi';
 import { FAKE_RECOVERY_CODES, FAKE_SETUP_CODE, FakeAuth } from './fakeAuth';
 import { seedAccounts } from './dataset';
 import { FakeDb, HttpError, type Scenario } from './fakeDb';
@@ -71,6 +72,8 @@ export interface FakeControls {
   setLatency: (min: number, max: number) => void;
   /** Route names called so far (no payloads). */
   calls: { route: RouteName; method: string; body?: unknown }[];
+  /** The local AI routes (`?fake.ai=on` starts enabled with a model). */
+  ai: FakeAi;
 }
 
 declare global {
@@ -154,6 +157,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
   });
   let metaMode = (params.get('fake.meta') ?? 'ok') as FakeMetaMode;
   if (authState !== 'signed-in') db.signedOut = true;
+  const ai = new FakeAi(params.get('fake.ai') === 'on');
   // `fake.outbox=unknown|held`: the next send waits for an owner decision.
   const hold = params.get('fake.outbox');
   if (hold === 'unknown' || hold === 'held') db.holdNext = hold;
@@ -700,6 +704,22 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
         changed('drafts');
         return json(200, item);
       }
+      case 'getAiSettings':
+        return json(200, ai.settings);
+      case 'updateAiSettings': {
+        const settings = ai.update(body as never);
+        changed('preferences');
+        return json(200, settings);
+      }
+      case 'listAiModels':
+        return json(200, ai.listModels());
+      case 'runAiTask': {
+        const b = body as { taskId: string; task: never; conversationId: string };
+        return json(200, await ai.run(db, b.taskId, b.task, b.conversationId));
+      }
+      case 'cancelAiTask':
+        ai.cancel(p.taskId ?? '');
+        return json(204, undefined);
       case 'desktopExchange':
       case 'events':
         return apiError(404, 'not_found', 'Not available in the fake API.');
@@ -810,6 +830,10 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
     } catch (e) {
       if (e instanceof HttpError)
         return apiError(e.status, e.code, e.message, undefined, e.retryAfterSeconds);
+      if (e instanceof FieldError)
+        return apiError(400, 'validation_failed', 'The request is invalid.', [
+          { path: e.path, message: e.message },
+        ]);
       return apiError(500, 'internal', 'Fake server error.');
     }
   };
@@ -867,6 +891,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
     },
     emit,
     calls,
+    ai,
     failNext: (route, mode = 'http', times = 1) => failures.set(route, { mode, times }),
     setEventsDown: (down) => {
       eventsDown = down;
