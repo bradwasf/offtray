@@ -77,7 +77,10 @@ pub const fn body_kind(name: RouteName) -> BodyKind {
         | R::SendDraft
         | R::ResolveOutboxItem => BodyKind::Json(4 * KIB),
         R::PasskeyRegisterVerify | R::PasskeyLoginVerify => BodyKind::Json(64 * KIB),
-        R::UpdateHostConfig | R::UpdatePreferences => BodyKind::Json(16 * KIB),
+        R::UpdateHostConfig
+        | R::UpdatePreferences
+        | R::CreatePushSubscription
+        | R::UpdatePushPreferences => BodyKind::Json(16 * KIB),
         R::TestAccount | R::CreateAccount => BodyKind::Json(160 * KIB),
         R::PerformAction => BodyKind::Json(128 * KIB),
         // Body text up to 2 000 000 and HTML up to 4 000 000 UTF-16 units,

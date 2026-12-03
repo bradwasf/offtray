@@ -140,6 +140,9 @@ pub fn sample(route: &Route, seed: &Seed) -> Sample {
             p(&[("outboxId", "outbox01".into())]),
             Some(json!({ "action": "mark_sent" })),
         ),
+        R::CreatePushSubscription => (p(&[]), Some(super::push::sample_subscription())),
+        R::DeletePushSubscription => (p(&[("subscriptionId", "pushsub01".into())]), None),
+        R::UpdatePushPreferences => (p(&[]), Some(json!({ "includeCount": true }))),
         _ => (p(&[]), None),
     };
     let raw = (route.name == R::AddDraftAttachment).then(|| b"synthetic file".to_vec());

@@ -2356,6 +2356,7 @@ dependencies = [
  "offtray-provider-gmail",
  "offtray-provider-imap",
  "offtray-provider-mock",
+ "offtray-push",
  "offtray-security",
  "offtray-storage",
  "offtray-testkit-gmail",

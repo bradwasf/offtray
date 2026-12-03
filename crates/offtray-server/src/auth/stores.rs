@@ -132,11 +132,18 @@ impl SessionStore for StorageSessionStore {
         let new = new_session(&new);
         self.store
             .transaction(move |tx| {
-                if !tx.sessions().revoke(&old)? {
+                // Web Push subscriptions follow the session to its
+                // successor; revoking the old one would delete them.
+                if tx
+                    .sessions()
+                    .get(&old)?
+                    .is_none_or(|s| s.revoked_at.is_some())
+                {
                     return Ok(false);
                 }
                 tx.sessions().insert(&new)?;
-                Ok::<_, StorageError>(true)
+                tx.push_subscriptions().move_session(&old, &new.id)?;
+                tx.sessions().revoke(&old)
             })
             .await
             .map_err(|e| backend(&e))

@@ -387,6 +387,8 @@ pub struct AppState {
     /// Budget of anonymous in-flight requests ([`MAX_ANONYMOUS_IN_FLIGHT`],
     /// [`MAX_ANONYMOUS_PER_CLIENT`] per client key).
     pub anonymous: Arc<AnonymousBudget>,
+    /// Web Push (installed after start; see [`crate::push::install`]).
+    pub push: crate::push::PushHandle,
     data_dir: Option<PathBuf>,
 }
 
@@ -431,6 +433,7 @@ impl AppState {
                 MAX_ANONYMOUS_PER_CLIENT,
                 ANONYMOUS_RESERVED,
             ),
+            push: crate::push::PushHandle::default(),
             data_dir: parts.data_dir,
         }))
     }

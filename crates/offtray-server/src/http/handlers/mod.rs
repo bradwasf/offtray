@@ -3,6 +3,7 @@
 
 mod auth;
 mod mail;
+mod push;
 
 use axum::response::Response;
 use http::{HeaderValue, StatusCode, header};
@@ -95,6 +96,13 @@ pub async fn handle(ctx: Ctx) -> HandlerResult {
         R::ListOutbox => mail::list_outbox(&ctx).await,
         R::CancelOutboxItem => mail::cancel_outbox_item(&ctx).await,
         R::ResolveOutboxItem => mail::resolve_outbox_item(&ctx).await,
+        // web push
+        R::GetPushState => push::get_push_state(&ctx).await,
+        R::EnablePush => push::enable_push(&ctx).await,
+        R::CreatePushSubscription => push::create_push_subscription(&ctx).await,
+        R::DeletePushSubscription => push::delete_push_subscription(&ctx).await,
+        R::TestPush => push::test_push(&ctx).await,
+        R::UpdatePushPreferences => push::update_push_preferences(&ctx).await,
         // events
         R::Events => super::events::events(&ctx),
     }

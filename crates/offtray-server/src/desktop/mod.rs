@@ -325,6 +325,7 @@ async fn serve(
     let material = KeyMaterial::from_parts(v.database_key, v.blob_key, server_secret)
         .map_err(|_| FatalError::new(FatalCode::BadInit, "The keys must be independent values."))?;
     let secrets: Arc<dyn SecretStore> = Arc::clone(broker) as Arc<dyn SecretStore>;
+    let push_secrets = Arc::clone(&secrets);
     let engine = crate::engine::compose(store.clone(), secrets, Arc::clone(&clock));
 
     let listener = match bind_loopback(v.preferred_port).await {
@@ -361,6 +362,7 @@ async fn serve(
         FatalError::new(FatalCode::Internal, "The server could not start.")
     })?;
     drop(material);
+    crate::push::install_default(&running.state, push_secrets);
 
     let origin = format!("http://127.0.0.1:{}", running.port);
     let ready = ServerToShell::Ready(Ready {

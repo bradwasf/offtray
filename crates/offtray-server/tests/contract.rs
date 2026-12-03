@@ -298,6 +298,34 @@ async fn every_route_answers_per_the_contract() {
     validate("#/components/schemas/ServerEvent", &ev, "new_mail");
     k.covered.insert(RouteName::Events);
 
+    // Web Push, against the local fake push service.
+    let _fake = common::push::install_fake(&server, common::push::fast_config()).await;
+    let r = app.send(&app.req("POST", "/api/v1/push/key")).await;
+    k.check(RouteName::EnablePush, &r);
+    let sub = offtray_push::testing::Subscriber::generate();
+    let r = app
+        .post(
+            "/api/v1/push/subscriptions",
+            &common::push::subscription(&sub, "contract"),
+        )
+        .await;
+    k.check(RouteName::CreatePushSubscription, &r);
+    let sub_id = r.json()["id"].as_str().unwrap().to_owned();
+    k.check(RouteName::GetPushState, &app.get("/api/v1/push").await);
+    let r = app.send(&app.req("POST", "/api/v1/push/test")).await;
+    k.check(RouteName::TestPush, &r);
+    let r = app
+        .send(
+            &app.req("PATCH", "/api/v1/push/preferences")
+                .json(&json!({ "includeCount": true, "quietHours": { "start": 22, "end": 7 } })),
+        )
+        .await;
+    k.check(RouteName::UpdatePushPreferences, &r);
+    let r = app
+        .send(&app.req("DELETE", &format!("/api/v1/push/subscriptions/{sub_id}")))
+        .await;
+    k.check(RouteName::DeletePushSubscription, &r);
+
     // Deletions and sign-out last.
     let r = app
         .send(&app.req("DELETE", "/api/v1/auth/pairing-codes"))

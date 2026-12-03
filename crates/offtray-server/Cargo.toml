@@ -38,6 +38,7 @@ offtray-mail = { path = "../offtray-mail" }
 offtray-provider-gmail = { path = "../offtray-provider-gmail", optional = true }
 offtray-provider-imap = { path = "../offtray-provider-imap", optional = true }
 offtray-provider-mock = { path = "../offtray-provider-mock" }
+offtray-push = { path = "../offtray-push" }
 offtray-security = { path = "../offtray-security" }
 offtray-storage = { path = "../offtray-storage" }
 offtray-tls = { path = "../offtray-tls" }
@@ -76,6 +77,8 @@ ciborium = "0.2.2"
 # Tests only: point the Gmail provider at the in-process fake.
 offtray-provider-gmail = { path = "../offtray-provider-gmail", features = ["test-endpoints"] }
 offtray-testkit-gmail = { path = "../offtray-testkit-gmail" }
+# Tests only: the local fake push service and a test subscriber.
+offtray-push = { path = "../offtray-push", features = ["test-support"] }
 jsonschema = { version = "0.63.2", default-features = false }
 # Certificates generated at test time for the built-in HTTPS listener test.
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
