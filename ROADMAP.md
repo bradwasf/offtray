@@ -9,7 +9,7 @@ comes next and why.
 
 The real-server end-to-end suite, the desktop app with the real server, the
 Gmail adapter inside the server (and in the desktop app up to Google's consent
-page), the `Makefile` front door with path-clean
+page), the Microsoft Graph adapter inside the server (against a fake), the `Makefile` front door with path-clean
 release builds, audits and `THIRD_PARTY_NOTICES.md`, and an independent
 security review with all nine findings addressed. Details in
 [`docs/implementation-status.md`](docs/implementation-status.md).
@@ -33,7 +33,8 @@ security review with all nine findings addressed. Details in
   `fixture-tested` to `live-tested` one by one, recording results without
   content. For Gmail this includes a real consent and token exchange from
   the sandboxed desktop app; its side up to Google is covered by the smoke
-  test.
+  test. For Microsoft, the owner steps are in
+  [`docs/providers/microsoft.md`](docs/providers/microsoft.md).
 - **Linux**: build, test and measure the server on Linux; correct
   [`docs/self-hosting/linux.md`](docs/self-hosting/linux.md).
 - **Signed, notarized macOS builds** once an Apple Developer ID exists (owner
@@ -45,7 +46,6 @@ security review with all nine findings addressed. Details in
 ## Later: planned, not started
 
 - Mobile web app (PWA) on the owner's devices.
-- Microsoft accounts through a Microsoft Graph adapter.
 - Push notifications.
 - Backups to a public-key recipient (hybrid ML-KEM-768 + X25519) and
   dual-signed (Ed25519 + ML-DSA-65) release manifests.
