@@ -77,6 +77,25 @@ async fn check_backup(
             return;
         }
     }
+    match offtray_storage::Key256::from_bytes(keys.database_key.expose()) {
+        Ok(key) => {
+            let d = dir.to_path_buf();
+            let checked = super::blocking(move || {
+                offtray_storage::backup::read_manifest(&d, &key)
+                    .and_then(|m| offtray_storage::backup::check_in_place(&d, &m, false))
+            })
+            .await;
+            match checked {
+                Ok(Ok(c)) => r.ok(format!(
+                    "the backup manifest verifies with this installation's keys; {} file(s), {} bytes match it",
+                    c.files, c.bytes
+                )),
+                Ok(Err(e)) => r.fail(format!("backup: {e}")),
+                Err(e) => r.fail(format!("backup: {}", e.0)),
+            }
+        }
+        Err(_) => r.fail("backup: the database key is unusable"),
+    }
     let scratch = match tempfile_dir() {
         Ok(d) => d,
         Err(e) => {

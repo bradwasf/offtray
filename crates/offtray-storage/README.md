@@ -91,7 +91,14 @@ store.sweep_orphan_blobs(older_than: Duration) -> SweepReport
 // maintenance
 store.checkpoint(CheckpointMode) / vacuum() / integrity_check() -> Vec<String>
 store.rebuild_search_index(batch) -> u64
-store.backup(dir) -> BackupReport          // consistent encrypted snapshot + referenced blob files
+store.backup(dir) -> BackupReport          // consistent encrypted snapshot + referenced blob files + manifest
+// backup module (restore side; blocking, call off the runtime)
+backup::read_manifest(dir, &db_key) -> BackupManifest         // HMAC-SHA-512 checked
+backup::copy_verified(from, to, &manifest) -> CopyReport       // copies listed files, hashing as it goes
+backup::check_in_place(dir, &manifest, strict) / verify_in_place(dir, &manifest)
+backup::pack(dir, &manifest, &mut W) / unpack(&mut R, dir)    // the OTBA archive inside encrypted backups
+backup::snapshot_info(db_path, &db_key) -> SnapshotInfo        // counts for a restore preview
+backup::tighten_tree(dir)                                      // 0700 directories, 0600 files
 store.release_memory()                     // return page caches (call when idle)
 store.disk_usage() -> DiskUsage
 store.close()
@@ -212,6 +219,23 @@ the duration so they all still exist. The directory opens as a store with the
 same keys (tested; the canary scan covers it). The online backup API also
 works with SQLCipher when the destination is keyed with the same key (tested),
 but it copies free pages as they are, so the store uses `VACUUM INTO`.
+
+Every backup also gets `manifest.json` (each file's path, size and SHA-512,
+the schema version, the time, the producer) and `manifest.hmac`, an
+HMAC-SHA-512 under `HKDF-SHA-512(salt "offtray-backup-manifest-v1", IKM
+database key, info "manifest hmac-sha512", L 64)`. `read_manifest` refuses a
+manifest that does not verify (another installation's keys, any modified
+byte) or that lists anything outside `mail.db` and `blobs/`;
+`copy_verified` and `check_in_place` refuse a missing, truncated or modified
+file and a plaintext database. Encrypted backups carry the same files in a
+flat archive (`"OTBA" || 0x01 || 000 || (0x01 || BE16 len || path || BE64
+size || data)* || 0x00 || BE64 count`); `unpack` refuses unknown paths,
+duplicates, size mismatches and trailing data. `tests/backup_restore.rs`
+restores into a fresh directory (data equal, canary scan of every restored
+file, modes) and covers other keys, a modified manifest, modified, truncated
+and missing files, archive round trips and malformed archives, and that a
+backup records a newer schema (read from the migrations' `schema_version`
+table) that this build then refuses to open.
 
 ## SQLCipher build matrix
 

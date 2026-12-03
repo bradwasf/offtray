@@ -8,13 +8,23 @@
 //! - [`hybrid_kem`]: ML-KEM-768 + X25519 combined with HKDF-SHA-512, and
 //!   sealed envelopes to a hybrid recipient;
 //! - [`hybrid_sig`]: Ed25519 AND ML-DSA-65 signatures;
-//! - [`kdf`]: Argon2id passphrase-derived keys.
+//! - [`kdf`]: Argon2id passphrase-derived keys;
+//! - [`xwing`]: the X-Wing hybrid KEM (draft-connolly-cfrg-xwing-kem-10);
+//! - [`recipient_stream`]: a chunked AEAD stream encrypted to an X-Wing
+//!   recipient (encrypted backups);
+//! - [`key_file`]: private keys sealed with a passphrase (Argon2id +
+//!   AES-256-GCM);
+//! - [`armor`]: the text armour of key and signature files.
 
 pub mod aead;
+pub mod armor;
 pub mod hkdf;
 pub mod hybrid_kem;
 pub mod hybrid_sig;
 pub mod kdf;
+pub mod key_file;
+pub mod recipient_stream;
+pub mod xwing;
 
 pub use aead::{AEAD_VERSION, aead_open, aead_seal};
 pub use hkdf::hkdf_sha512;

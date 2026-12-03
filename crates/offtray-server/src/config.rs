@@ -23,6 +23,12 @@
 //! demo = false
 //! log = "normal"              # quiet | normal | debug
 //! # web_root = "/path/to/apps/web/dist"
+//!
+//! [backup]                    # optional: scheduled local backups
+//! # directory = "/backups/offtray"   # outside data_dir; enables the schedule
+//! # interval_hours = 24
+//! # keep = 7
+//! # recipient = "/backups/offtray-recipient.pub"   # encrypt to an offline key
 //! ```
 
 use std::fmt::Write as _;
@@ -99,6 +105,47 @@ pub struct ServerConfig {
     pub web_root: Option<PathBuf>,
 }
 
+/// Scheduled local backups (`[backup]`). Off unless `directory` is set.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BackupConfig {
+    /// Where `run` writes scheduled backups (absolute, outside `data_dir`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directory: Option<PathBuf>,
+    /// Hours between backups (1..=720).
+    #[serde(default = "BackupConfig::default_interval")]
+    pub interval_hours: u32,
+    /// Scheduled backups kept; older ones are removed (1..=365).
+    #[serde(default = "BackupConfig::default_keep")]
+    pub keep: u32,
+    /// Encrypt scheduled backups to this recipient public key file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipient: Option<PathBuf>,
+}
+
+impl BackupConfig {
+    const fn default_interval() -> u32 {
+        24
+    }
+    const fn default_keep() -> u32 {
+        7
+    }
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Default for BackupConfig {
+    fn default() -> Self {
+        Self {
+            directory: None,
+            interval_hours: Self::default_interval(),
+            keep: Self::default_keep(),
+            recipient: None,
+        }
+    }
+}
+
 /// The whole file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -110,6 +157,8 @@ pub struct Config {
     pub access: AccessConfig,
     #[serde(default)]
     pub server: ServerConfig,
+    #[serde(default, skip_serializing_if = "BackupConfig::is_default")]
+    pub backup: BackupConfig,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -183,6 +232,43 @@ impl Config {
         {
             return Err(ConfigError::Invalid(
                 "server.log must be quiet, normal or debug".into(),
+            ));
+        }
+        self.check_backup()
+    }
+
+    fn check_backup(&self) -> Result<(), ConfigError> {
+        let b = &self.backup;
+        if !(1..=720).contains(&b.interval_hours) {
+            return Err(ConfigError::Invalid(
+                "backup.interval_hours must be between 1 and 720".into(),
+            ));
+        }
+        if !(1..=365).contains(&b.keep) {
+            return Err(ConfigError::Invalid(
+                "backup.keep must be between 1 and 365".into(),
+            ));
+        }
+        if let Some(dir) = &b.directory {
+            if !dir.is_absolute() {
+                return Err(ConfigError::Invalid(
+                    "backup.directory must be an absolute path".into(),
+                ));
+            }
+            if dir.starts_with(&self.data_dir) || self.data_dir.starts_with(dir) {
+                return Err(ConfigError::Invalid(
+                    "backup.directory must be outside data_dir (and must not contain it)".into(),
+                ));
+            }
+        }
+        if b.recipient.as_ref().is_some_and(|r| !r.is_absolute()) {
+            return Err(ConfigError::Invalid(
+                "backup.recipient must be an absolute path".into(),
+            ));
+        }
+        if b.recipient.is_some() && b.directory.is_none() {
+            return Err(ConfigError::Invalid(
+                "backup.recipient needs backup.directory".into(),
             ));
         }
         Ok(())
@@ -282,8 +368,35 @@ impl Config {
         s.push_str("# Start with two synthetic demo accounts when there are none.\n");
         let _ = writeln!(s, "demo = {}", self.server.demo);
         s.push_str("# Log verbosity on stderr: quiet, normal or debug. Logs never contain mail or secrets.\n");
-        s.push_str("log = \"normal\"\n");
+        s.push_str("log = \"normal\"\n\n");
+        self.backup_toml(&mut s);
         s
+    }
+
+    /// The `[backup]` part of [`Self::to_commented_toml`].
+    fn backup_toml(&self, s: &mut String) {
+        let q = |p: &Path| toml_string(&p.display().to_string());
+        s.push_str("# Scheduled backups while `run` is running (off until directory is set).\n");
+        s.push_str(
+            "# Keys and provider credentials are never included: back the keys up separately.\n",
+        );
+        s.push_str("# [backup]\n");
+        s.push_str("# directory = \"/absolute/path/outside/the/data/dir\"\n");
+        s.push_str("# interval_hours = 24\n");
+        s.push_str("# keep = 7\n");
+        s.push_str(
+            "# Encrypt each backup to an offline recipient key (`offtray-server backup-key`):\n",
+        );
+        s.push_str("# recipient = \"/absolute/path/to/recipient.pub\"\n");
+        if let Some(dir) = &self.backup.directory {
+            s.push_str("[backup]\n");
+            let _ = writeln!(s, "directory = {}", q(dir));
+            let _ = writeln!(s, "interval_hours = {}", self.backup.interval_hours);
+            let _ = writeln!(s, "keep = {}", self.backup.keep);
+            if let Some(r) = &self.backup.recipient {
+                let _ = writeln!(s, "recipient = {}", q(r));
+            }
+        }
     }
 }
 
@@ -416,8 +529,27 @@ mod tests {
                 log: Some("normal".into()),
                 web_root: None,
             },
+            backup: BackupConfig::default(),
         };
         let text = c.to_commented_toml();
+        let back: Option<Config> = toml::from_str(&text).ok();
+        assert_eq!(back.as_ref(), Some(&c));
+        let mut with_backup = c.clone();
+        with_backup.backup = BackupConfig {
+            directory: Some(PathBuf::from("/srv/backups")),
+            interval_hours: 12,
+            keep: 3,
+            recipient: Some(PathBuf::from("/srv/recipient.pub")),
+        };
+        assert!(with_backup.check().is_ok());
+        let back: Option<Config> = toml::from_str(&with_backup.to_commented_toml()).ok();
+        assert_eq!(back.as_ref(), Some(&with_backup));
+        let mut inside = with_backup.clone();
+        inside.backup.directory = Some(PathBuf::from("/srv/off \"tray\"/b"));
+        assert!(inside.check().is_err());
+        let mut zero = with_backup;
+        zero.backup.keep = 0;
+        assert!(zero.check().is_err());
         let back: Option<Config> = toml::from_str(&text).ok();
         assert_eq!(back.as_ref(), Some(&c));
         assert!(c.check().is_ok());

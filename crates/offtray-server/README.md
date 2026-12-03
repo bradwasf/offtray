@@ -12,6 +12,9 @@ offtray-server setup-code  # a new one-time sign-in code on the console
 offtray-server doctor      # check an installation, redacted report
 offtray-server backup --out DIR
 offtray-server healthcheck # is the local server answering? exit 0 or 1
+offtray-server backup --out DIR [--recipient PUB]   # or one encrypted file with --recipient
+offtray-server restore --from PATH [--dry-run] [--replace]
+offtray-server backup-key --private-out FILE --public-out FILE
 offtray-server version
 offtray-server desktop-host  # started by the desktop app only
 ```
@@ -105,15 +108,50 @@ copy: the backup is not modified), and that its attachment files are there.
 Prints a report with paths and outcomes, never key material; exits 1 when
 something fails.
 
-### `backup --out DIR`
+### `backup --out PATH [--recipient PUBLIC_KEY]`
 
 A consistent, encrypted snapshot (storage's `VACUUM INTO` plus the encrypted
-blob files it references) into a new or empty directory outside the data
-directory, while the server runs. It opens only with the same keys. The
-summary it prints says what is **not** included and why: the keys (kept apart
-from the data on purpose; the backup is useless without them) and the provider
-credentials (`secrets.json` and `secret-store.key` for key-file installs, the
-Keychain otherwise): back both up separately. `doctor --backup DIR` checks it.
+blob files it references, and an authenticated manifest) into a new or empty
+directory outside the data directory, while the server runs. It opens only
+with the same keys. With `--recipient`, `PATH` is a new file instead: the
+same backup packed and encrypted to an X-Wing recipient key
+(`offtray_security::crypto::recipient_stream`), staged in a private
+directory beside `PATH`, written to a partial file and linked into place
+without overwriting. The summary it prints says what is **not** included and
+why: the keys (kept apart from the data on purpose; the backup is useless
+without them) and the provider credentials (`secrets.json` and
+`secret-store.key` for key-file installs, the Keychain otherwise): back both
+up separately. `restore --dry-run` or `doctor --backup DIR` checks it.
+
+Scheduled backups (`[backup]` in `offtray.toml`, `commands/scheduled.rs`):
+one timer armed for the next due time, computed from the newest entry so
+restarts neither skip nor repeat; the work on the utility-QoS blocking pool;
+retention removes only entries named `offtray-backup-<UTC time>[.otbk]`
+beyond `keep`; failures are logged without paths and retried after
+`min(interval, 1 h)`.
+
+### `backup-key`
+
+Generates an X-Wing key pair; writes the private key sealed with a
+passphrase (Argon2id + AES-256-GCM, 0600, `create_new`) and the public key
+(0644). The passphrase (at least 12 characters) is asked twice on the
+terminal or read from `--passphrase-fd N`. Prints the paths and the
+fingerprint, never the key.
+
+### `restore --from PATH`
+
+Resolves the target (an existing installation, or on a new machine
+`--data-dir` with `--key-dir` or `--keychain-service`), takes the
+installation lock (`server.lock`, `flock`; refused while a server runs; the
+desktop host takes the same lock), stages the backup beside the data
+directory (0700), verifies it (manifest HMAC, every file; for `.otbk` the
+recipient fingerprint before the passphrase, then every segment), prints a
+preview, refuses a newer schema, opens the staged copy with `Store::open`
+(migrations, encryption and integrity checks), stops there with `--dry-run`,
+refuses an occupied data directory without `--replace`, renames it aside
+with it, moves the staged files in, carries over `offtray.toml` and
+`secrets.json`, tightens modes, and on a new machine writes a configuration.
+Credentials are never restored; the summary says how to re-authorise.
 
 ### `healthcheck [--config FILE] [--data-dir DIR] [--port PORT] [--timeout SECONDS]`
 
@@ -655,6 +693,15 @@ cargo test -p offtray-server
   `setup-code`, `doctor`, `backup`, SIGTERM, help, and a **demo-mode end-to-end
   smoke with the real engine** (enrol, list, open a body, Done and undo, send
   through the mock provider, events).
+- `tests/backup_restore.rs`: the real binary: restore onto a new machine
+  with copied key files, data equal and modes private, `doctor` afterwards,
+  refused over data without `--replace` and moved aside with it (credentials
+  and configuration kept), another installation's keys refused; tampered,
+  truncated and missing files and a modified manifest refused with nothing
+  changed; refused while a server runs; recipient backups round trip, with
+  a wrong passphrase, the wrong private key, a modified byte and a truncated
+  file refused; scheduled backups written, pruned to `keep`, and a second
+  server on the same data directory refused.
 
 ## Known limitations
 

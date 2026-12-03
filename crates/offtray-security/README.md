@@ -45,7 +45,8 @@ The traits and managers most users need are re-exported at the crate root:
 | `rate_limit`   | `TokenBucketLimiter`, `AuthRateLimiter` presets for the public routes                                     |
 | `secret_store` | `SecretStore`, `MemorySecretStore`, `FileSecretStore`, `KeychainSecretStore` (macOS)                      |
 | `keys`         | `KeyMaterial`: database key, blob key, server secret                                                      |
-| `crypto`       | `aead`, `hkdf`, `hybrid_kem`, `hybrid_sig`, `kdf`                                                         |
+| `crypto`       | `aead`, `hkdf`, `hybrid_kem`, `hybrid_sig`, `kdf`, `xwing`, `recipient_stream`, `key_file`, `armor`       |
+| `passphrase`   | passphrases from the terminal (echo off) or an inherited descriptor, never argv or the environment        |
 | `redact`       | sensitive header/field lists, `redact_json`, `scrub_credentials`, `SecurityEvent`                         |
 | `error`        | `StoreError`, shared by every persistence trait                                                           |
 
@@ -272,7 +273,20 @@ ct)`, `hybrid_decapsulate(sk, ct) -> Key32`,
 `open_from_recipient(sk, env, aad) -> SecretBytes`;
 `HybridSigningKeyPair::generate()`, `hybrid_sign(sk, msg, context)`,
 `hybrid_verify(pk, msg, sig, context) -> bool`,
-`hybrid_signing_public_key_from_private(sk)`; `Argon2idParams`,
+`hybrid_signing_public_key_from_private(sk)`; X-Wing:
+`XWingKeyPair::generate()`, `XWingPrivateKey::from_expanded(sk)`,
+`xwing_encapsulate(pk) -> (Key32, ct)`, `xwing_decapsulate(sk, ct)`,
+`xwing_public_key_from_private(sk)`; recipient streams:
+`RecipientStreamWriter::new(out, pk)` (`Write`, `finish() -> W`),
+`StreamHeader::read_from(r)`, `header.fingerprint()`,
+`RecipientStreamReader::new(r, &header, &XWingPrivateKey)` (`Read`),
+`recipient_fingerprint(pk)`; sealed key files: `seal_private_key(kind, pk,
+sk, passphrase, &params)`, `open_private_key(kind, sealed, passphrase)`,
+`sealed_public_key(kind, sealed)`, `seal_private_key_armored`,
+`dearmor_private_key` (`SealedKeyKind::{BackupRecipient, ReleaseSigning}`,
+`KeyFileError`); `armor(label, bytes)`, `dearmor(label, text)` and the
+`armor::labels`; `passphrase::{prompt_passphrase, read_passphrase_from_fd,
+read_passphrase_from, open_fd}`; `Argon2idParams`,
 `generate_kdf_salt()`, `derive_key_from_passphrase(passphrase, salt,
 &params)`, `derive_key_from_passphrase_async(..)`. Errors are
 `CryptoError::{Decrypt, Format, KeyLength, Random, Internal}`; opening never
@@ -438,6 +452,96 @@ Verification requires the exact encoding and both signatures; it never
 errors. This is the AND-composition of the composite-signature drafts
 (draft-ietf-lamps-pq-composite-sigs) with a project domain separator.
 
+X-Wing (`crypto::xwing`), draft-connolly-cfrg-xwing-kem-10, ML-KEM-768
+(FIPS 203) + X25519 (RFC 7748), on AWS-LC. Public keys, ciphertexts and
+shared secrets are exactly the draft's:
+
+```text
+public key    (1216) = pk_M (ML-KEM-768 ek, 1184) || pk_X (32)
+ciphertext    (1120) = ct_M (ML-KEM-768 ct, 1088) || ct_X (X25519 ephemeral public key, 32)
+shared secret   (32) = SHA3-256(ss_M || ss_X || ct_X || pk_X || 5c 2e 2f 2f 5e 5c)
+private key   (2432) = sk_M (ML-KEM-768 dk, FIPS 203 encoding, 2400) || sk_X (X25519 scalar, 32)
+```
+
+The private key is the draft's **expanded** form (section 5.5.1), not its
+32-byte seed: aws-lc-rs 1.19 has neither seeded ML-KEM key generation nor
+SHAKE256. It is generated with AWS-LC's randomized key generation (the same
+distribution) and is only ever stored inside a sealed key file, never sent
+to another implementation. Loading checks `H(ek)` inside `sk_M` and derives
+`pk_X`. AWS-LC refuses an all-zero X25519 output, which the draft does not
+require; honest ciphertexts are unaffected. The draft's three test vectors
+check key derivation, decapsulation and the X25519 half of encapsulation
+(`tests/xwing.rs`, with RustCrypto `ml-kem` and `shake` as test-only
+dependencies to expand the vector seeds; production code uses AWS-LC only).
+This supersedes `hybrid_kem` for new uses; `hybrid_kem` stays for existing
+callers.
+
+Recipient stream (`crypto::recipient_stream`, `.otbk` backup files): one
+X-Wing encapsulation, then the STREAM construction of the blob store (Tink
+AES-GCM-HKDF streaming) keyed from the X-Wing secret:
+
+```text
+offset  size  field
+0       4     magic "OTBK"
+4       1     format version = 1
+5       1     KEM = 1 (X-Wing, draft 10)
+6       1     log2(segment size) = 16
+7       1     reserved, 0
+8       32    recipient fingerprint = SHA3-256("offtray-backup-recipient-v1" || 0x00 || public key)
+40      1120  X-Wing ciphertext
+1160    32    HKDF salt (random)
+1192    7     nonce prefix (random)
+1199    1     reserved, 0
+1200    ...   segments: AES-256-GCM ciphertext || tag (16)
+
+stream key = HKDF-SHA-512(salt = bytes 1160..1192, IKM = X-Wing shared secret,
+                          info = "offtray-backup-stream-v1", L = 32)
+segment i  : nonce = prefix (7) || BE32(i) || last (1 byte: 1 on the final segment, else 0)
+             AAD   = header bytes 0..1200
+```
+
+Every segment but the last carries 65536 plaintext bytes; the last 0..65535
+(an empty final segment follows an exact multiple). Modification,
+reordering, truncation, appended data and the wrong key all fail a tag. The
+fingerprint lets a tool say "made for another key" before asking for a
+passphrase; it is not relied on for security.
+
+Sealed key file (`crypto::key_file`), the "password KDF then AEAD" pattern of
+age's scrypt recipient and OpenSSH key files:
+
+```text
+offset  size  field
+0       4     magic "OTSK"
+4       1     format version = 1
+5       1     kind: 1 = X-Wing backup recipient key, 2 = Ed25519 + ML-DSA-65 signing key
+6       2     reserved, 0
+8       4     Argon2id memory, KiB (BE32)
+12      4     Argon2id passes (BE32)
+16      4     Argon2id lanes (BE32)
+20      16    Argon2id salt (random)
+36      2     public key length n (BE16)
+38      n     public key
+38+n    ...   AEAD frame (above) of the private key
+
+AEAD key = Argon2id(NFC(passphrase), salt, memory, passes, lanes, 32), version 0x13
+AEAD AAD = bytes 0 .. 38+n
+```
+
+Opening enforces the Argon2id bounds and checks that the decrypted private
+key yields the stored public key. New keys use the default parameters
+below. A wrong passphrase and a modified byte are the same error.
+
+Armour (`crypto::armor`), RFC 7468 style, standard padded base64 in lines of
+64: `-----BEGIN <LABEL>-----` ... `-----END <LABEL>-----`, nothing before or
+after, at most 64 KiB. Labels: `OFFTRAY BACKUP RECIPIENT PUBLIC KEY`,
+`OFFTRAY BACKUP RECIPIENT PRIVATE KEY` (a sealed key file),
+`OFFTRAY RELEASE SIGNING PUBLIC KEY`, `OFFTRAY RELEASE SIGNING PRIVATE KEY`
+(a sealed key file), `OFFTRAY RELEASE MANIFEST SIGNATURE`.
+
+Passphrases (`passphrase`): from `/dev/tty` with echo off, or from an
+inherited descriptor opened as `/dev/fd/N`; first line, at most 1024 bytes,
+UTF-8, not empty. Never from argv or the environment.
+
 Argon2id parameters (store next to the salt), JSON:
 `{"memoryKib":65536,"passes":3,"parallelism":4,"outputLen":32}`; RFC 9106
 section 4, second recommended option; Argon2id version 0x13; passphrases
@@ -580,6 +684,13 @@ parsing beside AWS-LC.
   validation. AES-256-GCM, SHA-384, HMAC-SHA-512, X25519, Ed25519 and
   Argon2id have known-answer tests; HKDF-SHA-512 is cross-checked against
   its RFC 5869 definition; ML-DSA-65 is cross-checked against RustCrypto.
+- **X-Wing private keys are stored expanded** (2432 bytes) rather than as
+  the draft's 32-byte seed, because aws-lc-rs has no seeded ML-KEM key
+  generation or SHAKE256. Interoperable for public keys and ciphertexts;
+  a seed-form key from another implementation cannot be imported. The
+  ML-KEM half of encapsulation has no known-answer test (randomized in
+  AWS-LC); decapsulation and the X25519 half are checked against the
+  draft's vectors.
 - **Windows** is not supported for the file-based stores (no ownership and
   permission checks); they refuse to open there.
 
@@ -598,7 +709,12 @@ matrices incl. DNS-rebinding names, forwarded headers, cookies, host
 configuration), `tests/rate_limit.rs`, `tests/crypto.rs` (AEAD tampering of
 every byte, KEM per-half tampering and every envelope component, signature
 half tampering and swapping, KATs, ML-DSA cross-check, Argon2id),
-`tests/secret_store.rs` (permission refusal, symlinks, co-location, name
+`tests/xwing.rs` (draft-10 vectors: key derivation, decapsulation, the
+X25519 half of encapsulation, round trips, recipient stream to a vector key),
+unit tests of `recipient_stream` (round trips at segment boundaries, wrong
+key, header fields and segments tampered, truncation, reordering,
+appended data), `key_file` (wrong passphrase, every byte tampered, weak
+parameters, both key kinds) and `armor`, `tests/secret_store.rs` (permission refusal, symlinks, co-location, name
 binding, atomicity, plaintext canary, key material), `tests/passkeys.rs`
 (software authenticator: ES256 happy paths on both origins, EdDSA refused, wrong origin, wrong RP ID,
 replayed and expired challenges, missing UV, tampered signature/data,

@@ -37,6 +37,17 @@ once it makes releases. There are no releases yet.
 - Optional separate SMTP user name; for iCloud the add-account form derives
   the user names and setup tries the IMAP sign-in at most once more with the
   full address.
+- `offtray-server restore`: verifies a backup against its authenticated
+  manifest, previews it, opens a staged copy with the current build and only
+  then puts it in place (an occupied data directory only with `--replace`,
+  which renames it aside); works onto a new machine.
+- Backups carry a manifest (every file's size and SHA-512) authenticated with
+  HMAC-SHA-512; scheduled backups with retention (`[backup]` in
+  `offtray.toml`).
+- Backups encrypted to an offline recipient key with X-Wing (ML-KEM-768 +
+  X25519): `backup --recipient`, `backup-key` (passphrase-sealed private key).
+- `offtray-release-sign`: release manifests signed with Ed25519 and
+  ML-DSA-65, and a release workflow job that signs when a key is configured.
 - Outbox decisions: "delivery uncertain" sends offer It was sent / Restore
   draft, overdue scheduled sends offer Send now / Restore draft.
 - `offtray-server doctor --backup DIR` verifies a backup; `backup` states what

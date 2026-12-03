@@ -37,6 +37,8 @@ Commands:
   doctor       Check permissions, keys, the database and the configuration
   backup       Write a consistent, encrypted snapshot of the data
   healthcheck  Check that the server on this machine answers (exit 0 or 1)
+  restore      Check a backup and restore it (also onto a new machine)
+  backup-key   Create a key pair for backups encrypted to an offline key
   version      Print the version
   desktop-host Used by the Offtray desktop app; not for direct use
   help         Show this help, or help for a command: help <COMMAND>
@@ -205,6 +207,12 @@ origins = []                     # e.g. ["https://offtray.<your-tailnet>.ts.net"
 demo = false
 log = "normal"                   # quiet | normal | debug
 # web_root = "/path/to/apps/web/dist"
+
+# [backup]                       # scheduled backups; off until directory is set
+# directory = "/absolute/path/outside/the/data/dir"
+# interval_hours = 24
+# keep = 7
+# recipient = "/absolute/path/to/recipient.pub"
 ```
 
 | Key                                 | Default                                | Rules                                                                                                                                                                                                                                                                                                                                           |
@@ -222,6 +230,10 @@ log = "normal"                   # quiet | normal | debug
 | `server.demo`                       | `false`                                | Create demo accounts when there are none                                                                                                                                                                                                                                                                                                        |
 | `server.log`                        | `normal`                               | `quiet`, `normal` or `debug`                                                                                                                                                                                                                                                                                                                    |
 | `server.web_root`                   | embedded UI                            | Development only                                                                                                                                                                                                                                                                                                                                |
+| `backup.directory`                  | unset (no scheduled backups)           | Absolute; not inside `data_dir`; created 0700. See [scheduled backups](#scheduled-backups)                                                                                                                                                                                                                                                      |
+| `backup.interval_hours`             | `24`                                   | 1 to 720                                                                                                                                                                                                                                                                                                                                        |
+| `backup.keep`                       | `7`                                    | 1 to 365; older scheduled backups (only those the schedule wrote) are removed                                                                                                                                                                                                                                                                   |
+| `backup.recipient`                  | unset                                  | Absolute path of a recipient public key from `backup-key`; needs `directory`                                                                                                                                                                                                                                                                    |
 
 ## Files on disk
 
@@ -232,6 +244,7 @@ log = "normal"                   # quiet | normal | debug
   blobs/                   0700  encrypted raw messages and attachments
   secrets.json             0600  provider credentials, encrypted (key-file installs only)
   setup-code.txt           0600  the console code when stderr is not a terminal; deleted once used
+  server.lock              0600  held while a server runs (an advisory lock; empty)
 <data-dir>.keys/           0700  key-file installs only
   database.key blob.key server-secret.key secret-store.key   0600, 32 bytes each
 ```
@@ -264,96 +277,262 @@ fresh demo install (paths shortened):
 0 problem(s), 1 warning(s).
 ```
 
-With `--backup DIR` it also checks a backup written by `backup`: directory
-mode, encryption, that it opens with this installation's keys and passes an
-integrity check (on a private temporary copy; the backup is not modified), and
-that its attachment files are all there. See below.
+With `--backup DIR` it also checks a backup directory written by `backup`:
+directory mode, that its manifest verifies with this installation's keys and
+every file matches it, encryption, that it opens and passes an integrity
+check (on a private temporary copy; the backup is not modified), and that its
+attachment files are all there. `restore --dry-run` checks the same and also
+reads encrypted backup files. See below.
 
 ## Back up: `backup`
 
 ```sh
-offtray-server backup --out /path/outside/the/data/dir [--config FILE] [--data-dir DIR]
+offtray-server backup --out PATH [--recipient PUBLIC_KEY_FILE] [--config FILE] [--data-dir DIR]
 ```
 
-Writes a consistent snapshot while the server runs, into a new or empty
-directory outside the data directory:
+Writes a consistent snapshot while the server runs. `PATH` must be outside
+the data directory.
 
-- `mail.db`: an online `VACUUM INTO` snapshot of the database, encrypted with
-  the **same** key and cipher;
-- `blobs/`: the encrypted blob files that snapshot references.
+### What a backup holds, and what it does not
 
-The backup opens only with the same keys. It does **not** contain:
+Included:
 
-- the keys (Keychain items or the key directory): back them up separately and
-  store them apart from the backup;
-- `offtray.toml`;
-- provider credentials (`secrets.json` on key-file installs, or the
-  `<service>.secrets` Keychain items). Without them you re-enter app passwords
-  or sign in to Gmail again after a restore.
+- `mail.db`: an online `VACUUM INTO` snapshot of the database (mail, drafts,
+  settings, sign-in records, sessions, passkeys, recovery codes), encrypted
+  with the **same** key and cipher;
+- `blobs/`: the encrypted blob files that snapshot references;
+- `manifest.json` and `manifest.hmac`: every file's path, size and SHA-512,
+  the schema version and the time, authenticated with HMAC-SHA-512 under a
+  key derived from the database key. A changed, missing, truncated or added
+  file, or a manifest from another installation, is refused by `restore`.
+
+**Not** included, back these up separately:
+
+- **the keys** (Keychain items, or the key directory with `database.key`,
+  `blob.key`, `server-secret.key`, `secret-store.key`). The backup opens only
+  with them. Keep them apart from the backup: keeping the keys away from the
+  data is what protects it. A copy of the key directory on a second offline
+  medium, or in a password manager, is enough; the files are 32 bytes each;
+- `offtray.toml` (it holds no secrets; `restore` writes a new one on a new
+  machine);
+- **provider credentials** (`secrets.json` on key-file installs, or the
+  `<service>.secrets` Keychain items). After a restore you re-authorise each
+  account: re-enter its app password, or sign in to Gmail again.
 
 The command's own summary says the same. From a demo installation
-(2026-11-30; paths shortened):
+(2026-12-02; paths shortened):
 
 ```text
-Backup written to <backup-dir> (encrypted): 1 file, 1327104 bytes, 0 attachment blobs.
+Backup written to <dir>/bk1 (encrypted with the installation keys): 1 file, 1314816 bytes, 0 attachment blobs, schema 5.
 
-Included: the mail database (mail, drafts, settings, sign-in records) and the
-encrypted attachment and message files it references.
+Included: the mail database (mail, drafts, settings, sign-in records), the
+encrypted attachment and message files it references, and a manifest that
+authenticates every file.
 NOT included, back these up separately:
 - the keys (database, blob, server secret and secret-store keys): the backup
 opens only with them, and keeping them apart from the data is what protects it;
-- the provider credentials (secrets.json in the data directory, encrypted with secret-store.key from the key directory): without them, accounts need their passwords or OAuth sign-in again.
-Check a backup with `offtray-server doctor --backup <backup-dir>`.
+- the provider credentials (secrets.json in the data directory, encrypted with secret-store.key from the key directory): after a restore, accounts need their passwords or OAuth sign-in again.
+Check it with `offtray-server restore --from <dir>/bk1 --dry-run`.
 ```
 
-Verify every backup:
+A backup creation is recorded in the server's security log.
+
+### Local backups
+
+Without `--recipient`, `PATH` is a new or empty directory (created 0700,
+files 0600) holding the files above. It is protected by the installation keys
+only. Check every backup:
 
 ```sh
-offtray-server doctor --backup /path/to/backup
+offtray-server restore --from /path/to/backup --dry-run
+offtray-server doctor --backup /path/to/backup      # the same checks, from doctor
 ```
+
+### Backups encrypted to an offline key (post-quantum)
+
+A backup that leaves the machine (an external drive, another server, cloud
+storage) can be encrypted a second time, to a **recipient key** whose private
+half is not on the server. Someone who takes the server with its keys still
+cannot read those backups, and recorded copies stay safe against a future
+quantum computer.
+
+1. Create a key pair once, anywhere (it does not need an installation):
+
+   ```sh
+   offtray-server backup-key --private-out recipient.key --public-out recipient.pub
+   ```
+
+   It asks for a passphrase twice (at least 12 characters; on the terminal,
+   or from `--passphrase-fd N`, never as an argument) and prints the key's
+   fingerprint, for example `f8859b27 ffbae40e 5f7d3ffd 5e075025`.
+   `recipient.key` (0600) is the X-Wing private key sealed with that
+   passphrase (Argon2id, AES-256-GCM). **Move it off the server**, for
+   example to an offline drive, and keep the passphrase somewhere else.
+   Losing either makes these backups unreadable.
+
+2. Back up to the public key:
+
+   ```sh
+   offtray-server backup --out /backups/offtray-2026-12-02.otbk --recipient recipient.pub
+   ```
+
+   `PATH` is a new file: the same backup packed into one archive and
+   encrypted with X-Wing (ML-KEM-768 + X25519) and AES-256-GCM in 64 KiB
+   segments. Inside, the database and blobs are still encrypted with the
+   installation keys, so restoring needs the private key, its passphrase
+   **and** the installation keys. The summary shows the recipient
+   fingerprint. The wire format is in
+   [`crates/offtray-security/README.md`](../../crates/offtray-security/README.md);
+   the design in
+   [ADR 0020](../architecture/adr/0020-backups-to-an-offline-recipient-key.md).
+
+### Scheduled backups
+
+Set `[backup]` in `offtray.toml` and `run` writes backups by itself:
+
+```toml
+[backup]
+directory = "/Volumes/Backup/offtray"
+interval_hours = 24
+keep = 7
+# recipient = "/Users/me/.config/offtray/recipient.pub"   # optional
+```
+
+- Each backup is a new entry `offtray-backup-YYYYMMDDTHHMMSSZ` (a directory),
+  or `offtray-backup-YYYYMMDDTHHMMSSZ.otbk` with a recipient.
+- The next one is due `interval_hours` after the newest entry, so restarts
+  neither skip nor repeat one. One timer is armed for that time; nothing
+  polls. The work runs at low priority (the utility QoS class on macOS).
+- After a success, scheduled entries beyond the newest `keep` are removed.
+  Nothing else in the directory is ever touched, including backups you wrote
+  by hand there.
+- A failure is logged (without paths) and retried after an hour, or after
+  the interval if that is shorter. Run `offtray-server backup` by hand to see
+  the reason.
+- The server says on start what it will do: `Scheduled backups: every 24 h
+into /Volumes/Backup/offtray, keeping 7.`
+
+Check the newest scheduled backup now and then with `restore --dry-run`.
+
+## Restore: `restore`
+
+```sh
+offtray-server restore --from PATH [--config FILE | --data-dir DIR]
+                       [--key-dir DIR | --keychain-service NAME]
+                       [--private-key FILE] [--passphrase-fd N]
+                       [--dry-run] [--replace]
+```
+
+`PATH` is a backup directory or an encrypted `.otbk` file. The server must be
+stopped (`restore` refuses while one holds `server.lock`). In order, it:
+
+1. **verifies** the backup before anything else: the manifest's HMAC with the
+   installation's keys, then every file's size and SHA-512. For a `.otbk`
+   file, it first checks the file is encrypted to the given private key
+   (before asking for the passphrase), then decrypts it into a private
+   staging directory beside the data directory (0700), verifying every
+   segment;
+2. **previews** what it holds: when it was taken, by which version, schema,
+   accounts, messages, drafts, attachment files;
+3. **refuses** a backup whose schema is newer than this build;
+4. **opens a staged copy** with this build: the migrations run there, then
+   an integrity check;
+5. stops here with `--dry-run`;
+6. **refuses** a data directory that already holds data unless `--replace`
+   is given. With `--replace` the current data directory is **renamed**
+   to `<data-dir>.before-restore-<time>`, never deleted;
+7. moves the staged copy into place, 0700 directories and 0600 files, and
+   keeps `offtray.toml` and this machine's `secrets.json` (or writes a new
+   `offtray.toml` on a new machine).
+
+From a demo installation (2026-12-02; paths shortened), the encrypted backup
+above restored onto a "new machine" (only the key directory copied over):
 
 ```text
-  ok    the backup opens with this installation's keys
-  ok    backup integrity check passed
-  ok    0 attachment file(s) present for 0 registered
-  warn  a backup holds neither the keys nor the provider credentials: keep those backed up separately
+$ offtray-server restore --from <dir>/bk2.otbk --private-key <dir>/recipient.key \
+    --data-dir <dir>/new --key-dir <dir>/data.keys
+Passphrase of the backup recipient private key:
+Backup <dir>/bk2.otbk:
+  Taken:          2026-12-03T00:05:16.817Z by offtray-storage 0.1.0
+  Encryption:     recipient key f8859b27 ffbae40e 5f7d3ffd 5e075025 (X-Wing), then the installation keys
+  Schema:         5 (this build: 5, compatible)
+  Contents:       2 account(s), 202 message(s), 0 draft(s), 0 attachment/message file(s) (0 bytes of content)
+  Verified:       1 file(s), 1314816 bytes, every size and SHA-512 matches the authenticated manifest
+  Opens:          with this build (schema 5 after migrations), integrity check passed
+
+Restored into <dir>/new (0700, files 0600).
+Configuration written to <dir>/new/offtray.toml.
+
+Next:
+  1. Provider credentials are never part of a backup, and there were none here to keep.
+     Re-authorise every account without them (Settings > Mail accounts shows "The
+     provider asked to sign in again"). There is no in-place re-authorisation yet:
+     remove the account and add it again (this drops its local drafts, pins and
+     snoozes). Mail then syncs again from the providers.
+  2. Sessions, passkeys, recovery codes and app-local data (drafts, pins, snoozes)
+     are as they were when the backup was taken.
+  3. Check and start it:  offtray-server doctor --data-dir <dir>/new  then  offtray-server run --data-dir <dir>/new
 ```
 
-A backup creation is recorded in the server's security log. Backups to a
-public-key recipient (hybrid ML-KEM-768 + X25519) are planned, not built.
+Exit status: 0 restored (or verified, with `--dry-run`), 1 refused or
+failed; with nothing changed in either case.
 
-## Restore
+### Restore over the same installation
 
-There is no restore command. The procedure below was checked on a demo
-installation (2026-11-30) with `doctor` afterwards; it has not been exercised
-on a real mailbox.
+```sh
+offtray-server restore --from /path/to/backup --dry-run       # check it first
+offtray-server restore --from /path/to/backup --replace
+```
 
-1. Stop the server.
-2. Make sure the installation has the **same keys** the backup was made with
-   (same Keychain items or the same key files; restore the key directory from
-   your key backup if needed) and an `offtray.toml` pointing at the data
-   directory.
-3. Move the current `mail.db`, `mail.db-wal`, `mail.db-shm` and `blobs/` out of
-   the data directory (keep them until the restore is confirmed).
-4. Copy `mail.db` and `blobs/` from the backup into the data directory. Keep
-   permissions private (0600 files, 0700 directories); `doctor` reports any
-   that are not.
-5. Run `offtray-server doctor` (before step 3 you can already check the
-   backup itself with `offtray-server doctor --backup DIR`). It must report
-   the database as encrypted and intact.
-6. Start the server. Sessions, passkeys, recovery codes and app-local data
-   (pins, snoozes, local drafts) are as they were at backup time; mail syncs
-   again from your providers.
+The installation's own keys are used, and its provider credentials
+(`secrets.json`, or the Keychain items) stay in place: accounts that existed
+both now and in the backup keep working. Once you have checked the restored
+data, delete `<data-dir>.before-restore-<time>`.
 
-If the backup came from a machine whose keys you no longer have, it cannot be
+### Restore onto a new machine
+
+1. Install `offtray-server` (the same version or newer).
+2. Put the **keys** the backup was made with on the new machine:
+   - key-file installs: copy the key directory from your key backup (0700
+     directory, 0600 files) and pass it with `--key-dir DIR`;
+   - Keychain installs: the keys are Keychain items. They are only on a Mac
+     that has that Keychain (the same Mac, or one migrated with Migration
+     Assistant or an iCloud Keychain that syncs them). Pass
+     `--keychain-service NAME` (default `app.offtray.server`). If you plan
+     to restore on another computer, prefer a key-file install
+     (`init --key-files`) and back up its key directory.
+3. Run `restore` with `--data-dir` set to the new data directory (it must
+   not exist yet, or be empty) and, for an encrypted backup,
+   `--private-key FILE`. It writes a new `offtray.toml` there (listening on
+   `127.0.0.1:8484`; adjust it afterwards).
+4. Run `doctor`, start the server, and **re-authorise every account**:
+   there is no credential in a backup (see below).
+
+If you no longer have the keys the backup was made with, it cannot be
 opened. Your mail is still at your providers: create a new installation and
 add the accounts again.
+
+### What a restore brings back
+
+Sessions, passkeys, recovery codes and the owner record are as they were
+when the backup was taken, so you sign in as before (passkeys are bound to the
+server's address: on a new machine, serve it under the same origin, or sign in
+with a recovery code and register new passkeys). Drafts, pins, snoozes and
+settings come back.
+
+Accounts need their credentials, which no backup contains. An account
+without them shows "The provider asked to sign in again" in Settings > Mail
+accounts. **There is no in-place re-authorisation yet**: remove the account
+and add it again with its app password or Gmail sign-in. Removing an account
+deletes its local data, so that account's local drafts, pins and snoozes from
+the backup are lost; its mail syncs again from the provider.
 
 ## Upgrade
 
 Upgrades are from source until there are releases.
 
-1. `offtray-server backup --out <new dir>` (and confirm you have the keys).
+1. `offtray-server backup --out <new dir>` (and confirm you have the keys),
+   then `offtray-server restore --from <new dir> --dry-run`.
 2. Pull the new source and rebuild (`make server`).
 3. Stop the server, replace the binary, start it again.
 
@@ -361,7 +540,7 @@ Database migrations are numbered and forward-only and run automatically when
 the store opens, each in one transaction. A failed migration rolls back
 completely. A database written by a newer version is refused by an older
 binary, so **downgrading requires restoring a backup** made before the
-upgrade.
+upgrade (`restore` refuses a backup whose schema is newer than the binary).
 
 ## Uninstall
 

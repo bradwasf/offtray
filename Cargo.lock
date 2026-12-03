@@ -1836,6 +1836,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kem"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01737161ba802849cfd486b5bd209d38ba4943494c249a8126005170c7621edd"
+dependencies = [
+ "crypto-common",
+ "rand_core",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2016,6 +2026,20 @@ dependencies = [
  "pkcs8",
  "shake",
  "signature",
+]
+
+[[package]]
+name = "ml-kem"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "84ca78b66f46050d49fa21693ae8adab2081d8101b65d8067316b6b70b64a0d1"
+dependencies = [
+ "hybrid-array",
+ "kem",
+ "module-lattice",
+ "rand_core",
+ "sha3",
+ "shake",
 ]
 
 [[package]]
@@ -2307,6 +2331,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "offtray-release-sign"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "lexopt",
+ "offtray-security",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "offtray-security"
 version = "0.1.0"
 dependencies = [
@@ -2316,11 +2351,13 @@ dependencies = [
  "base64 0.23.1",
  "ciborium",
  "ml-dsa",
+ "ml-kem",
  "offtray-contracts",
  "rustix",
  "security-framework",
  "serde",
  "serde_json",
+ "shake",
  "thiserror 2.0.21",
  "tokio",
  "unicode-normalization",
@@ -3407,6 +3444,17 @@ dependencies = [
  "cfg-if",
  "cpufeatures",
  "digest",
+]
+
+[[package]]
+name = "sha3"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc9bad02c26382724b2d2692c6f179285e4b54eeecd7968f52a50059c3c11759"
+dependencies = [
+ "digest",
+ "keccak",
+ "sponge-cursor",
 ]
 
 [[package]]

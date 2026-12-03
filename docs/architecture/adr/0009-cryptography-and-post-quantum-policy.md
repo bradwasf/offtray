@@ -1,10 +1,11 @@
 # 0009. Cryptography and post-quantum policy
 
 **Status:** accepted, implementation in progress. TLS, storage and the
-hybrid helpers are implemented; the hybrid backup-recipient encryption and
-dual-signed manifests that use those helpers are not built yet (backups are
-currently encrypted with the installation's own keys, and there are no
-updates to sign).
+hybrid helpers are implemented, and so are backups encrypted to an offline
+X-Wing recipient key ([0020](0020-backups-to-an-offline-recipient-key.md))
+and dual-signed release manifests
+([0021](0021-signed-release-manifests.md)). No release has been signed yet:
+the release workflow has never run and no project key exists.
 
 ## Context
 
@@ -31,10 +32,12 @@ what it controls.
   about 128-bit strength.
 - **Hashing and integrity**: SHA-384, SHA-512, HMAC-SHA-512, HKDF-SHA-512.
   Passphrase-derived keys: Argon2id.
-- **Hybrid helpers** in `offtray-security::crypto`: a hybrid KEM that
-  combines ML-KEM-768 and X25519 with HKDF-SHA-512 (X-Wing-style), with a
-  sealed-envelope format for backup recipients, and hybrid signatures
-  (Ed25519 **and** ML-DSA-65, both must verify) for project-signed manifests.
+- **Hybrid helpers** in `offtray-security::crypto`: X-Wing
+  (draft-connolly-cfrg-xwing-kem-10, ML-KEM-768 + X25519) with a streaming
+  recipient format for backups; an earlier hybrid KEM that combines
+  ML-KEM-768 and X25519 with HKDF-SHA-512, kept for existing callers; and
+  hybrid signatures (Ed25519 **and** ML-DSA-65, both must verify) for
+  project-signed manifests.
 - **Keys are separated by purpose**: database key, blob key, server secret
   (and the secret-store wrapping key on key-file installs) are independent
   random values; nothing is derived from or stored beside the data it
