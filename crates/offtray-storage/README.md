@@ -128,9 +128,20 @@ missing one. Timestamps come from the injected `Clock` (`rx.now()`).
 | `passkeys`        | `get(id)`, `by_credential_id`, `list`, `count`                                                                                                                                             | `insert(&NewPasskey)` (the caller's id), `replace_credential_if(id, expected, new)` (compare-and-set on the stored credential, for the signature counter), `record_use(credential_id, credential)`, `rename`, `delete`, `delete_all`                                                                                                                                                                                                                                                                                  |
 | `recovery_codes`  | `status` -> `RecoveryStatus`                                                                                                                                                               | `replace(&[hash])` -> generation, `consume(hash)` (true exactly once)                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `one_time_codes`  | `active_count(purpose)`                                                                                                                                                                    | `insert(&NewOneTimeCode)` (the caller's id; duplicate id or hash refused), `take(hash, purposes)` -> `Option<OneTimeCodeRecord>` (atomically consumes an unused code, expired ones included: the caller reports them), `delete_purpose(purpose)` (cancel / replace), `delete_inactive`. Wrong guesses change nothing: redemption logic and policies are `offtray-security`'s `CodeManager`                                                                                                                            |
-| `push_subscriptions` | `list`, `get`, `for_session`, `count` | `register(&NewPushSubscription, max_total)` -> `Registered::{Stored { record, replaced }, Full}` (the session must be active; one subscription per session, a known endpoint moves to the registering session), `delete`, `delete_all`, `move_session(old, new)` (session rotation), `record_delivery(id, ok)` |
-| `push_settings`   | `preferences` (defaults merged), `vapid_public_key` | `patch_preferences(PushPreferencesPatch)` (validated as a whole), `set_vapid_public_key` (the public key only; the private key lives in the secret store) |
 | `owner`           | `enrolled()`, `enrolled_at()` (set once any session or passkey is created; never reset)                                                                                                    |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+
+Web Push tables (migration 6):
+
+- `push_subscriptions`: read `list`, `get`, `for_session`, `count`; write
+  `register(&NewPushSubscription, max_total)` ->
+  `Registered::{Stored { record, replaced }, Full}` (the session must be
+  active; one subscription per session; a known endpoint moves to the
+  registering session), `delete`, `delete_all`, `move_session(old, new)`
+  (session rotation), `record_delivery(id, ok)`.
+- `push_settings`: read `preferences` (defaults merged), `vapid_public_key`;
+  write `patch_preferences(PushPreferencesPatch)` (validated as a whole),
+  `set_vapid_public_key` (the public key only; the private key lives in the
+  secret store).
 
 **Authentication tables.** Session tokens, recovery codes and one-time codes
 arrive as hashes computed by the security layer (32-64 bytes; anything else is

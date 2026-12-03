@@ -1004,7 +1004,12 @@ export const routes = {
     params: z.object({ subscriptionId: PushSubscriptionId }),
   }),
   /** Sends `{"v":1,"kind":"test"}` to this session's subscriptions now. `409 conflict` if there are none. */
-  testPush: route({ method: 'POST', path: '/push/test', auth: 'session', response: PushTestResult }),
+  testPush: route({
+    method: 'POST',
+    path: '/push/test',
+    auth: 'session',
+    response: PushTestResult,
+  }),
   updatePushPreferences: route({
     method: 'PATCH',
     path: '/push/preferences',
