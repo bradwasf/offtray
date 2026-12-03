@@ -1,7 +1,12 @@
 //! Provider draft sync bookkeeping (ADR 0019): push schedule (debounce and
 //! deadline), revision-guarded save records, the delete queue (once per
 //! key, suppression marks, pruning, cascade), and Drafts counted once.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::assert_is_empty
+)]
 
 mod common;
 
@@ -22,7 +27,7 @@ async fn setup() -> (common::TestStore, AccountId, DraftId) {
                 .set_identities(&a, &[identity("owner@example.com")])?
                 .remove(0);
             let mut n = NewDraft::new(a.clone(), DraftKind::New, ident.id);
-            n.subject = "Synthetic".to_owned();
+            "Synthetic".clone_into(&mut n.subject);
             let d = tx.drafts().create(n)?;
             Ok((a, d.id))
         })
@@ -98,12 +103,8 @@ async fn save_records_are_guarded_by_the_revision() {
     assert_eq!(draft.sync_state, DraftSyncState::Synced);
     // An edit makes it local again and clears the conflict flag.
     let d2 = d.clone();
-    t.w(move |tx| {
-        tx.drafts()
-            .detach_provider(&d2, "u", true, at(T0))
-            .map(|()| ())
-    })
-    .await;
+    t.w(move |tx| tx.drafts().detach_provider(&d2, "u", true, at(T0)))
+        .await;
     let d2 = d.clone();
     assert!(
         t.r(move |rx| rx.drafts().get(&d2, None))
@@ -116,7 +117,7 @@ async fn save_records_are_guarded_by_the_revision() {
         .w(move |tx| {
             let cur = tx.drafts().get(&d2, None)?.unwrap();
             let mut c = cur.content();
-            c.subject = "Edited".to_owned();
+            "Edited".clone_into(&mut c.subject);
             tx.drafts().update(&d2, cur.revision, &c, None)
         })
         .await;
