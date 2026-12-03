@@ -292,24 +292,17 @@ export default function Composer({ intent }: { intent: ComposeIntent & { key: nu
     refetchInterval: pending ? SYNC_RECHECK_MS : false,
     retry: false,
   });
+  // Only the sync state of the revision shown here is taken over. A newer
+  // revision (edited on another device or adopted from the provider) never
+  // replaces the open text: the next save reports the conflict instead.
   useEffect(() => {
-    if (!remote || remote.id !== draftRef.current?.id) return;
-    if (remote.revision === rev.current) {
-      setDraft((prev) =>
-        prev && prev.id === remote.id
-          ? { ...prev, syncState: remote.syncState, syncConflict: remote.syncConflict }
-          : prev,
-      );
-      return;
-    }
-    // Changed at the provider and adopted by the server while nothing was
-    // being edited here: show it. Unsaved text is never replaced; the next
-    // save then reports the conflict instead.
-    const idle = saveStateRef.current.kind === 'saved' || saveStateRef.current.kind === 'idle';
-    const unchanged =
-      !!latest.current && !!saved.current && sameContent(latest.current, saved.current);
-    if (remote.revision > rev.current && idle && unchanged) apply(remote);
-  }, [remote, apply]);
+    if (!remote || remote.id !== draftRef.current?.id || remote.revision !== rev.current) return;
+    setDraft((prev) =>
+      prev && prev.id === remote.id
+        ? { ...prev, syncState: remote.syncState, syncConflict: remote.syncConflict }
+        : prev,
+    );
+  }, [remote]);
 
   const account = accounts.find((a) => a.id === draft?.accountId);
   const status = saveStatus(saveState, dirty, draft, account?.provider);
