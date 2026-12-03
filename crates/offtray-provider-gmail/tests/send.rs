@@ -527,3 +527,79 @@ async fn a_sent_draft_is_removed_after_acceptance() {
     assert!(fake.mailbox(|m| !m.drafts.contains_key(&draft.key)));
     let _ = BASE;
 }
+
+/// What ADR 0023's reconciliation relies on: drafts arrive through sync with
+/// the `DRAFT` label and their Message-ID, an update replaces the draft's
+/// message, and removing a superseded or non-draft key touches nothing else.
+#[tokio::test]
+async fn drafts_sync_with_their_message_id_and_stale_keys_remove_nothing_else() {
+    use offtray_contracts::provider::SyncChange;
+    let fake = common::fake().await;
+    let inbox = common::deliver(&fake, "kept", &["INBOX"], BASE);
+    let a = common::connected(&fake).await;
+    let cancel = CancellationToken::new();
+    let to = "rowan@mailbox.example";
+    let first = common::pull_all(&*a.adapter, None, 50).await;
+    let cursor = first.last().unwrap().cursor.clone();
+    let v1 = a
+        .adapter
+        .save_draft(
+            SaveDraftRequest {
+                raw: message("tok.1", OWNER, to, "Draft", ""),
+                replace_key: None,
+            },
+            &cancel,
+        )
+        .await
+        .unwrap();
+    let m1 = fake.mailbox(|m| m.drafts[&v1.key].clone());
+    let v2 = a
+        .adapter
+        .save_draft(
+            SaveDraftRequest {
+                raw: message("tok.2", OWNER, to, "Draft", ""),
+                replace_key: Some(v1.key.clone()),
+            },
+            &cancel,
+        )
+        .await
+        .unwrap();
+    let m2 = fake.mailbox(|m| m.drafts[&v2.key].clone());
+    assert_ne!(m1, m2);
+    let changes: Vec<SyncChange> = common::pull_all(&*a.adapter, Some(cursor), 50)
+        .await
+        .into_iter()
+        .flat_map(|b| b.changes)
+        .collect();
+    let upsert = changes
+        .iter()
+        .find_map(|c| match c {
+            SyncChange::MessageUpsert { message } if message.key == m2 => Some(message),
+            _ => None,
+        })
+        .expect("the current draft message is reported");
+    assert!(upsert.flags.draft);
+    assert!(upsert.mailbox_keys.iter().any(|k| k == "DRAFT"));
+    assert_eq!(
+        upsert.headers.message_id.as_deref(),
+        Some("<tok.2@mailbox.example>")
+    );
+    assert!(
+        changes.iter().all(|c| !matches!(
+            c,
+            SyncChange::MessageUpsert { message } if message.key == m1
+        )),
+        "the superseded draft message is not reported as present"
+    );
+    // A superseded message id and a non-draft message are no-ops.
+    a.adapter.delete_draft(&m1, &cancel).await.unwrap();
+    a.adapter.delete_draft(&inbox, &cancel).await.unwrap();
+    assert!(fake.mailbox(|m| m.drafts.contains_key(&v2.key)));
+    assert!(fake.message(&inbox).is_some());
+    // Delete after send: the draft id is removed once; a repeat is a no-op.
+    a.adapter.delete_draft(&v2.key, &cancel).await.unwrap();
+    a.adapter.delete_draft(&v2.key, &cancel).await.unwrap();
+    assert!(fake.mailbox(|m| m.drafts.is_empty()));
+    assert!(fake.message(&inbox).is_some());
+    common::assert_no_delete(&fake);
+}

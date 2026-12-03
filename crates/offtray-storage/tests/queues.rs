@@ -200,28 +200,34 @@ async fn draft_attachments_are_blobs_deleted_with_the_draft() {
     assert!(common::files_in(&t.data_dir.join("blobs")).is_empty());
 }
 
+async fn conv_drafts(t: &common::TestStore, conv: &ConversationId) -> u64 {
+    let c = conv.clone();
+    t.r(move |rx| rx.conversations().get(&c, None))
+        .await
+        .unwrap()
+        .draft_count
+}
+
 #[tokio::test]
-async fn a_reply_draft_counts_towards_its_conversation_until_synced() {
+async fn a_reply_draft_counts_towards_its_conversation_once() {
+    // ADR 0023: the local draft is always counted; its provider copy is not
+    // counted again once the draft holds it.
     let t = open_test_store().await;
     let (a, ident) = with_identity(&t).await;
+    let a2 = a.clone();
     let (conv, draft) = t
         .w(move |tx| {
-            let m = tx
-                .messages()
-                .upsert(&a, &msg("m").build(), &UpsertOptions::default())?;
-            let mut nd = NewDraft::new(a.clone(), DraftKind::Reply, ident);
+            let m = tx.messages().upsert(
+                &a2,
+                &msg("m").thread("t1").build(),
+                &UpsertOptions::default(),
+            )?;
+            let mut nd = NewDraft::new(a2.clone(), DraftKind::Reply, ident);
             nd.in_reply_to_message_id = Some(m.message_id);
             Ok((m.conversation_id, tx.drafts().create(nd)?.id))
         })
         .await;
-    let c = conv.clone();
-    assert_eq!(
-        t.r(move |rx| rx.conversations().get(&c, None))
-            .await
-            .unwrap()
-            .draft_count,
-        1
-    );
+    assert_eq!(conv_drafts(&t, &conv).await, 1);
     assert_eq!(
         t.store.view_counts().await.unwrap().totals[&ViewId::Drafts],
         1
@@ -232,16 +238,26 @@ async fn a_reply_draft_counts_towards_its_conversation_until_synced() {
             .set_sync_state(&d, DraftSyncState::Synced, Some(Some("r-123")))
     })
     .await;
-    let (c, d) = (conv.clone(), draft.clone());
-    let (count, key) = t
-        .r(move |rx| {
-            Ok((
-                rx.conversations().get(&c, None)?.unwrap().draft_count,
-                rx.drafts().threading(&d, None)?.unwrap().provider_draft_key,
-            ))
-        })
+    // The provider copy arrives through sync in the same conversation.
+    let a2 = a.clone();
+    t.w(move |tx| {
+        tx.messages().upsert(
+            &a2,
+            &msg("r-123").thread("t1").mailboxes(&["DRAFTS"]).build(),
+            &UpsertOptions::default(),
+        )?;
+        Ok(())
+    })
+    .await;
+    let d = draft.clone();
+    let key = t
+        .r(move |rx| Ok(rx.drafts().threading(&d, None)?.unwrap().provider_draft_key))
         .await;
-    assert_eq!(count, 0);
+    assert_eq!(conv_drafts(&t, &conv).await, 1);
+    assert_eq!(
+        t.store.view_counts().await.unwrap().totals[&ViewId::Drafts],
+        1
+    );
     assert_eq!(key.as_deref(), Some("r-123"));
 }
 

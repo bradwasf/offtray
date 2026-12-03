@@ -460,6 +460,12 @@ impl ProviderAdapter for MockProvider {
         let key = self
             .server
             .save_draft(request.raw, request.replace_key.as_deref())?;
+        if self.server.failures().take_ambiguous_draft_save() {
+            return Err(ProviderError::ambiguous(
+                "The connection was lost while saving the draft.",
+            )
+            .with_diagnostic("injected:save_draft"));
+        }
         Ok(SavedDraft { key })
     }
 

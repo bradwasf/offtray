@@ -78,6 +78,8 @@ pub(crate) async fn sync_worker(shared: Arc<Shared>, rt: Arc<AccountRuntime>) {
             Ok(adapter) => {
                 attempt = 0;
                 reconcile_mailboxes = false;
+                // Caught up: provider drafts are compared with local ones.
+                crate::drafts_sync::request_reconcile(&rt);
                 shared
                     .update_sync_state(
                         &rt.id,

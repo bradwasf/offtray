@@ -811,6 +811,7 @@ fn draft() -> impl Strategy<Value = Draft> {
                     } else {
                         DraftSyncState::Local
                     },
+                    sync_conflict: synced && revision % 2 == 0,
                 }
             },
         )

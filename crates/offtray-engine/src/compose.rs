@@ -1,7 +1,9 @@
-//! Drafts: local in this version (`sync_state: local`). Optimistic
-//! concurrency by revision, reply/forward prefill from the source message
-//! (same account only), identities checked against the account, HTML through
-//! the compose sanitizer, attachments in the blob store under caps.
+//! Drafts. Optimistic concurrency by revision, reply/forward prefill from
+//! the source message (same account only), identities checked against the
+//! account, HTML through the compose sanitizer, attachments in the blob store
+//! under caps. Edits of a draft of an account with server drafts schedule a
+//! debounced provider save; a discard queues the provider copy's deletion
+//! (`drafts_sync`, ADR 0023).
 
 use std::sync::Arc;
 
@@ -25,7 +27,42 @@ use crate::error::{self, Result};
 use crate::events::Affected;
 use crate::shared::Shared;
 
+/// Schedules the debounced provider save of `draft` when its account keeps
+/// drafts at the provider. Runs inside the edit's transaction.
+fn schedule_push(
+    tx: &offtray_storage::Tx<'_>,
+    draft: &DraftId,
+    now: offtray_contracts::ids::Instant,
+) -> std::result::Result<(), StorageError> {
+    let Some(info) = tx.drafts().sync_info(draft)? else {
+        return Ok(());
+    };
+    let server_drafts = tx
+        .accounts()
+        .get(&info.account_id)?
+        .is_some_and(|a| a.capabilities.server_drafts);
+    if !server_drafts || info.send_job_id.is_some() {
+        return Ok(());
+    }
+    tx.drafts().schedule_push(
+        draft,
+        crate::time::after(now, crate::drafts_sync::PUSH_DEBOUNCE),
+        crate::time::after(now, crate::drafts_sync::PUSH_MAX_DELAY),
+    )
+}
+
+async fn schedule_push_now(shared: &Shared, draft: &DraftId) -> Result<()> {
+    let d = draft.clone();
+    let now = shared.now();
+    shared
+        .store
+        .transaction(move |tx| schedule_push(tx, &d, now))
+        .await?;
+    Ok(())
+}
+
 fn publish(shared: &Shared, draft: &Draft) {
+    crate::drafts_sync::wake(shared, &draft.account_id);
     shared.events.changed(
         ChangeScope::Drafts,
         Some(&draft.account_id),
@@ -269,6 +306,16 @@ pub(crate) async fn create_draft(
             .add_draft_attachment(created.id.clone(), None, name, mime, bytes)
             .await?;
     }
+    let empty_new = created.kind == DraftKind::New
+        && created.to.is_empty()
+        && created.cc.is_empty()
+        && created.bcc.is_empty()
+        && created.subject.is_empty()
+        && created.body_text.is_empty()
+        && created.body_html.is_none();
+    if !empty_new {
+        schedule_push_now(shared, &created.id).await?;
+    }
     let id = created.id.clone();
     let draft = shared
         .store
@@ -290,6 +337,7 @@ pub(crate) async fn update_draft(
     check_recipients(&content.to, &content.cc, &content.bcc)?;
     let d = id.clone();
     let expected = request.expected_revision;
+    let now = shared.now();
     let draft = shared
         .store
         .transaction(move |tx| {
@@ -301,7 +349,12 @@ pub(crate) async fn update_draft(
                 .update(&d, expected, &content, None)
                 .map_err(storage_draft_error)?
             {
-                DraftUpdate::Updated(d) => Ok(d),
+                DraftUpdate::Updated(_) => {
+                    schedule_push(tx, &d, now)?;
+                    tx.drafts()
+                        .get(&d, None)?
+                        .ok_or_else(|| error::not_found("Draft"))
+                }
                 DraftUpdate::Conflict(current) => {
                     let mut e = error::conflict("The draft changed since it was loaded.");
                     e.current_draft = Some(Box::new(current));
@@ -326,7 +379,8 @@ pub(crate) async fn delete_draft(shared: &Arc<Shared>, id: &DraftId) -> Result<(
             if tx.drafts().send_job(&d, None)?.is_some() {
                 return Err(error::conflict("The draft is queued for sending."));
             }
-            tx.drafts().delete(&d, None)?;
+            // The provider copy, if any, is deleted by the drafts worker.
+            tx.drafts().discard(&d, None)?;
             Ok::<_, EngineError>(draft)
         })
         .await?;
@@ -388,6 +442,7 @@ pub(crate) async fn add_draft_attachment(
             upload.content.to_vec(),
         )
         .await?;
+    schedule_push_now(shared, id).await?;
     let d = id.clone();
     let draft = shared
         .store
@@ -404,6 +459,7 @@ pub(crate) async fn remove_draft_attachment(
     attachment: &AttachmentId,
 ) -> Result<Draft> {
     let (d, a) = (id.clone(), attachment.clone());
+    let now = shared.now();
     let draft = shared
         .store
         .transaction(move |tx| {
@@ -413,6 +469,7 @@ pub(crate) async fn remove_draft_attachment(
             if !tx.drafts().remove_attachment(&d, &a, None)? {
                 return Err(error::not_found("Attachment"));
             }
+            schedule_push(tx, &d, now)?;
             tx.drafts()
                 .get(&d, None)?
                 .ok_or_else(|| error::not_found("Draft"))

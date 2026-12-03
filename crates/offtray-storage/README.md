@@ -150,6 +150,14 @@ Web Push tables (migration 7):
   `set_vapid_public_key` (the public key only; the private key lives in the
   secret store).
 
+Draft sync (ADR 0023) adds to `drafts`: reads `sync_info(s)`, `due_pushes`,
+`next_push_at`, `provider_draft_messages`, `due_provider_deletes`,
+`next_provider_delete_at`, `provider_delete_marks`; writes `discard`,
+`schedule_push`, `begin_push`, `finish_push`, `fail_push`, `stop_push`,
+`link_copy`, `confirm_synced`, `detach_provider`, `adopt_provider`, `import`,
+`enqueue_provider_delete`, `finish_provider_delete`, `retry_provider_delete`,
+`prune_provider_deletes`.
+
 **Authentication tables.** Session tokens, recovery codes and one-time codes
 arrive as hashes computed by the security layer (32-64 bytes; anything else is
 refused, so a raw token cannot be stored by mistake). CSRF secrets and passkey
@@ -327,6 +335,12 @@ migration: append one.
   deletes them when the session is revoked) and `push_settings` (one row:
   push preferences and the VAPID public key).
 
+- 8: provider draft synchronization (ADR 0023): `drafts` gains the copy's
+  token, sequence and Message-ID, the linked provider key, the pushed
+  revision, the push schedule and attempts, and `sync_conflict`;
+  `draft_provider_deletes` is the once-per-key delete queue (pending, done,
+  failed; finished rows are suppression marks, pruned after 30 days).
+
 ## Model, placement, views
 
 Ported from the TypeScript store that preceded this crate.
@@ -347,9 +361,10 @@ Ported from the TypeScript store that preceded this crate.
 - `ViewCounts.unified[view]`: conversations with unread mail in each view
   (`unread` = `inbox`; `scheduled` = outbox items in `undo_window` or
   `scheduled`). `accounts[id]`: unread inbox conversations, every account
-  listed. `totals`: `drafts` = drafts-view conversations + app drafts never
-  stored at the provider (`provider_draft_key IS NULL`), `snoozed`, `pinned`,
-  `scheduled`.
+  listed. `totals`: `drafts` = drafts-view conversations + local drafts not
+  queued for sending, where a provider draft held by a local draft (linked,
+  keyed, carrying its token, or queued for deletion) is not counted again
+  (ADR 0023), `snoozed`, `pinned`, `scheduled`.
 - Aggregates are recomputed for every touched conversation before COMMIT.
   Conversations that become empty are deleted unless they hold app-local data
   (pin, non-normal priority, active snooze, a draft, an unapplied mutation).
@@ -405,7 +420,9 @@ against real encrypted files in temp directories (no SQLite mocks):
   reset, re-keying), `search` (incl. hostile input), `queues` (drafts,
   idempotent operations, mutation outbox, send jobs incl. **4 OS processes
   racing for 60 jobs** and **a process that aborts right after claiming**),
-  `auth`, `correspondents`, `accounts` (purge), `fixtures` (fixture packs),
+  `draft_sync` (push schedule, revision-guarded save records, the provider
+  delete queue and its marks, drafts counted once), `auth`,
+  `correspondents`, `accounts` (purge), `fixtures` (fixture packs),
   `concurrency` (long write vs. readers and the runtime, dropped futures,
   panics, closed store).
 - `push`: one subscription per session, the total limit, endpoint moves,

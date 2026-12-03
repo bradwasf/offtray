@@ -405,9 +405,11 @@ pub struct DraftContentPatch {
 pub enum DraftSyncState {
     /// Only on this server.
     Local,
+    /// A provider save is pending or running.
     Syncing,
     /// Also saved as a provider draft.
     Synced,
+    /// The provider save failed and is retried.
     Error,
 }
 
@@ -436,6 +438,9 @@ pub struct Draft {
     pub attachments: Vec<DraftAttachment>,
     pub updated_at: Instant,
     pub sync_state: DraftSyncState,
+    /// A provider-side edit met unsaved local edits: both versions were
+    /// kept as separate drafts. Cleared when the draft is next edited.
+    pub sync_conflict: bool,
 }
 
 impl Draft {

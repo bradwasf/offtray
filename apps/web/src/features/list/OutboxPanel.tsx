@@ -177,6 +177,7 @@ export function DraftsPanel() {
                   ? `To ${d.to.map((a) => a.name || a.address).join(', ')}`
                   : 'No recipients yet'}{' '}
                 · Edited {formatListTime(d.updatedAt, new Date(), prefs.timezone)}
+                {d.syncConflict ? ' · Conflict: kept both versions' : ''}
               </span>
             </button>
           </li>

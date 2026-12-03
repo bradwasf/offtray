@@ -57,7 +57,7 @@ IMAP the values come from what the server advertises after connecting.
 | Trash, spam, move       | with MOVE or UIDPLUS and the folder                             | yes                         | yes                                    |
 | Copy to another folder  | with UIDPLUS                                                    | no (adding a label instead) | folders model                          |
 | Labels add/remove       | no (folders model)                                              | yes                         | labels model                           |
-| Server drafts           | adapter supports them; the engine keeps drafts local for now    | adapter supports them; same | yes                                    |
+| Server drafts           | with UIDPLUS and a Drafts folder (synced both ways)             | yes (synced both ways)      | yes                                    |
 | Push (instant new mail) | with IDLE                                                       | no (polled every 5 minutes) | yes                                    |
 | Incremental sync        | CONDSTORE, else UID polling                                     | Gmail history               | emulated                               |
 | Sent copy after sending | appended by Offtray (presets never assume the server saves one) | saved by Gmail              | per model                              |

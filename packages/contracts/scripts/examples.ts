@@ -294,6 +294,7 @@ const draft: In<typeof c.Draft> = {
   attachments: [draftAttachment],
   updatedAt: T1,
   syncState: 'synced',
+  syncConflict: false,
 };
 
 const draftNew: In<typeof c.Draft> = {
@@ -312,6 +313,7 @@ const draftNew: In<typeof c.Draft> = {
   attachments: [],
   updatedAt: T0,
   syncState: 'local',
+  syncConflict: false,
 };
 
 const outboxItem: In<typeof c.OutboxItem> = {

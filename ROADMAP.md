@@ -49,7 +49,9 @@ security review with all nine findings addressed. Details in
   prerequisite). Until then, local development builds only.
 - **Desktop checks that need a person**: client mode over HTTPS in the
   webview, real window drags, native menus, notifications, launch at login.
-- **Provider drafts**: drafts are local today.
+- **Provider drafts, live**: drafts sync with the provider (ADR 0023) and are
+  fixture-tested; the owner steps in ADR 0023 against real Gmail and IMAP
+  accounts have not been run.
 - **The installable web app on real devices**: built and browser-tested;
   the iPhone and iPad checks in `docs/getting-started/pwa.md` need a person.
 

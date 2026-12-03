@@ -448,7 +448,6 @@ pub(crate) async fn delete_draft(
     let mut guard = adapter.primary.lock().await;
     let list = adapter.mailboxes(&mut guard, cancel).await?;
     let drafts = find_role(&list, MailboxRole::Drafts).map(|m| m.path.clone());
-    let trash = find_role(&list, MailboxRole::Trash).cloned();
     imap_op!(adapter, guard, cancel, retry = false, |s| {
         let status = match s.select(&loc.path).await {
             Ok(st) => st,
@@ -469,23 +468,20 @@ pub(crate) async fn delete_draft(
                     .with_diagnostic("draft:not-a-draft"),
             ));
         }
+        if !s.caps.uidplus {
+            // Never a plain EXPUNGE or a move standing in for a delete.
+            return Err(OpError::Provider(no_single_expunge()));
+        }
+        // \Deleted + UID EXPUNGE of exactly this UID.
         let set = loc.uid.to_string();
-        if s.caps.uidplus {
-            // \Deleted + UID EXPUNGE of exactly this UID.
-            s.store(&set, true, &["\\Deleted"]).await?;
-            return s.uid_expunge(&set).await;
-        }
-        if s.caps.r#move
-            && let Some(trash) = trash.as_ref().filter(|t| t.path != loc.path)
-        {
-            s.uid_move(&set, &trash.path).await?;
-            return Ok(());
-        }
-        Err(OpError::Provider(
-            ProviderError::unsupported("The server cannot remove a single message safely.")
-                .with_diagnostic("imap:no-uidplus"),
-        ))
+        s.store(&set, true, &["\\Deleted"]).await?;
+        s.uid_expunge(&set).await
     })
+}
+
+fn no_single_expunge() -> ProviderError {
+    ProviderError::unsupported("The server cannot remove a single message safely.")
+        .with_diagnostic("imap:no-uidplus")
 }
 
 /// Appends the Sent copy once. Never fails: the message was accepted.

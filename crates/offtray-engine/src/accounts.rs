@@ -34,8 +34,13 @@ pub(crate) fn start_runtime(shared: &Arc<Shared>, rt: &Arc<AccountRuntime>) {
         Arc::clone(shared),
         Arc::clone(rt),
     ));
+    let drafts = tokio::spawn(crate::drafts_sync::drafts_worker(
+        Arc::clone(shared),
+        Arc::clone(rt),
+    ));
     rt.push_task(sync);
     rt.push_task(mutations);
+    rt.push_task(drafts);
 }
 
 /// Placeholder until the adapter reports the account's real capabilities.

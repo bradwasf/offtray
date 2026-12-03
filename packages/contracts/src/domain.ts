@@ -262,8 +262,17 @@ export const Draft = DraftContent.extend({
   revision: z.number().int().positive(),
   attachments: z.array(DraftAttachment),
   updatedAt: Instant,
-  /** `local`: only on this server. `synced`: also saved as a provider draft. */
+  /**
+   * `local`: only on this server. `syncing`: a provider save is pending or
+   * running. `synced`: also saved as a provider draft. `error`: the provider
+   * save failed and is retried.
+   */
   syncState: z.enum(['local', 'syncing', 'synced', 'error']),
+  /**
+   * A provider-side edit met unsaved local edits: both versions were kept as
+   * separate drafts. Cleared when the draft is next edited.
+   */
+  syncConflict: z.boolean(),
 });
 export type Draft = z.infer<typeof Draft>;
 
