@@ -126,6 +126,52 @@ async fn off_by_default_reads_nothing_and_connects_nowhere() {
     server.stop().await;
 }
 
+/// Security review I-14: the endpoint decides where mail content goes, so
+/// pointing AI elsewhere or turning it on needs a recent sign-in, like host
+/// configuration. Choosing a model or turning AI off does not.
+#[tokio::test]
+async fn pointing_ai_elsewhere_or_turning_it_on_needs_a_recent_sign_in() {
+    let server = TestServer::start().await;
+    let c = server.signed_in().await;
+    let fake = FakeOllama::start().await;
+    enable(&c, &fake).await;
+    server.advance(offtray_server::auth::SENSITIVE_WINDOW + Duration::from_secs(1));
+
+    let other = "http://127.0.0.1:11435";
+    for body in [
+        json!({ "enabled": true, "endpoint": fake.endpoint(), "model": "another-model" }),
+        json!({ "enabled": false, "endpoint": fake.endpoint(), "model": MODEL }),
+    ] {
+        let r = put_settings(&c, &body).await;
+        assert_eq!(r.status, 200, "{body}: {}", r.text());
+    }
+    for body in [
+        json!({ "enabled": true, "endpoint": fake.endpoint(), "model": MODEL }),
+        json!({ "enabled": false, "endpoint": other, "model": MODEL }),
+        json!({ "enabled": true, "endpoint": other, "model": MODEL }),
+    ] {
+        let r = put_settings(&c, &body).await;
+        assert_eq!(r.status, 403, "{body}: {}", r.text());
+        assert_eq!(r.code(), "forbidden");
+        assert!(r.text().contains("recent sign-in"), "{}", r.text());
+    }
+    assert_eq!(
+        c.get("/api/v1/ai/settings").await.json(),
+        json!({ "enabled": false, "endpoint": fake.endpoint(), "model": MODEL }),
+        "nothing changed"
+    );
+    // Signing in again on the device is enough.
+    let fresh = server.signed_in().await;
+    let r = put_settings(
+        &fresh,
+        &json!({ "enabled": true, "endpoint": other, "model": MODEL }),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(fake.connections(), 0);
+    server.stop().await;
+}
+
 #[tokio::test]
 async fn only_loopback_endpoints_can_be_saved() {
     let server = TestServer::start().await;

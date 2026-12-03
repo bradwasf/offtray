@@ -39,6 +39,11 @@ export class FakeAi {
   delayMs = 400;
   /** The model server is not running. */
   down = false;
+  /**
+   * This device's sign-in is not recent: like the real server, changing the
+   * endpoint or turning AI on answers `403 forbidden`.
+   */
+  signInStale = false;
   /** Tasks run so far (task names only). */
   runs: AiTask[] = [];
   private next = new Map<AiTask, FakeAiAnswer[]>();
@@ -60,7 +65,17 @@ export class FakeAi {
     if (body.model !== null && !/^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,199}$/.test(body.model)) {
       throw new FieldError('model', 'is not a valid model name');
     }
-    this.settings = { ...body, endpoint: body.endpoint.replace(/\/$/, '').toLowerCase() };
+    const endpoint = body.endpoint.replace(/\/$/, '').toLowerCase();
+    const sensitive =
+      endpoint !== this.settings.endpoint || (body.enabled && !this.settings.enabled);
+    if (sensitive && this.signInStale) {
+      throw new HttpError(
+        403,
+        'forbidden',
+        'For your security, this needs a recent sign-in. Sign out and sign in again on this device, then try again.',
+      );
+    }
+    this.settings = { ...body, endpoint };
     return this.settings;
   }
 

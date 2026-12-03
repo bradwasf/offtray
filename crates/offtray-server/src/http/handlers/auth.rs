@@ -93,11 +93,17 @@ fn require_fresh(ctx: &Ctx) -> Result<(), ApiFailure> {
     if ctx.state.auth.is_fresh(&s.record) {
         Ok(())
     } else {
-        Err(ApiFailure::new(
-            ApiErrorCode::Forbidden,
-            "For your security, this needs a recent sign-in. Sign out and sign in again on this device, then try again.",
-        ))
+        Err(needs_recent_sign_in())
     }
+}
+
+/// The `forbidden` answer of a sensitive change from a session that did
+/// not sign in recently.
+pub(crate) fn needs_recent_sign_in() -> ApiFailure {
+    ApiFailure::new(
+        ApiErrorCode::Forbidden,
+        "For your security, this needs a recent sign-in. Sign out and sign in again on this device, then try again.",
+    )
 }
 
 /// The passkey-capable host configuration for this request, or 412.

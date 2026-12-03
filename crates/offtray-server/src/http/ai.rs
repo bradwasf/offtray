@@ -86,11 +86,29 @@ pub async fn update_ai_settings(ctx: &Ctx) -> HandlerResult {
         AiError::Endpoint(e) => ApiFailure::invalid("endpoint", endpoint_message(e)),
         _ => ApiFailure::invalid("model", "is not a valid model name"),
     })?;
+    // Pointing AI at another endpoint, or turning it on, decides where mail
+    // content is sent: like host configuration, that needs a recent
+    // sign-in (security review I-14). Changing the model or turning AI off
+    // does not.
+    let fresh = ctx.state.auth.is_fresh(&ctx.session()?.record);
     let stored = checked.clone();
-    ctx.state
+    let written = ctx
+        .state
         .store
-        .transaction(move |tx| tx.ai_settings().set(&stored))
+        .transaction(move |tx| {
+            let current = tx.ai_settings().get()?;
+            let sensitive =
+                current.endpoint != stored.endpoint || (stored.enabled && !current.enabled);
+            if sensitive && !fresh {
+                return Ok(false);
+            }
+            tx.ai_settings().set(&stored)?;
+            Ok::<_, offtray_storage::StorageError>(true)
+        })
         .await?;
+    if !written {
+        return Err(super::handlers::needs_recent_sign_in());
+    }
     tracing::info!(target: "offtray_server::ai", enabled = checked.enabled, "ai settings changed");
     let _ = ctx.state.server_events.send(ServerEvent::Changed {
         scope: ChangeScope::Preferences,

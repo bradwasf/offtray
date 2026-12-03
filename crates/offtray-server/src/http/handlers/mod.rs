@@ -5,6 +5,8 @@ mod auth;
 mod mail;
 mod push;
 
+pub(crate) use auth::needs_recent_sign_in;
+
 use axum::response::Response;
 use http::{HeaderValue, StatusCode, header};
 use offtray_contracts::routes::RouteName;

@@ -90,6 +90,47 @@ test('settings: loopback only, test connection, choose a model, then the tools a
   await expect(tools(page)).toBeVisible();
 });
 
+test('another address or turning AI on needs a recent sign-in', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const ai = window.__FAKE_API__?.ai;
+    if (ai) ai.signInStale = true;
+  });
+  const settings = await openSettings(page, 'Local AI');
+  const toggle = settings.getByRole('switch', { name: 'Use local AI' });
+  await toggle.click();
+  const dialog = page.getByRole('dialog', { name: 'Sign in again to continue' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Sign out and sign in again' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(settings.getByText(/needs a recent sign-in/)).toBeVisible();
+
+  const address = settings.getByLabel('Model server address');
+  await address.fill('http://127.0.0.1:11435');
+  await settings.getByRole('button', { name: 'Save address' }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(await page.evaluate(() => window.__FAKE_API__?.ai.settings)).toEqual({
+    enabled: false,
+    endpoint: 'http://127.0.0.1:11434',
+    model: null,
+  });
+
+  // After signing in again (simulated), the same changes go through.
+  await page.evaluate(() => {
+    const ai = window.__FAKE_API__?.ai;
+    if (ai) ai.signInStale = false;
+  });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await settings.getByRole('button', { name: 'Save address' }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.__FAKE_API__?.ai.settings.endpoint))
+    .toBe('http://127.0.0.1:11435');
+});
+
 test('the model server being down is reported, not hidden', async ({ page }) => {
   await openApp(page, { fake: { ai: 'on' } });
   await page.evaluate(() => {

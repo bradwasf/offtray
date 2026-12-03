@@ -357,7 +357,10 @@ Codes are case-insensitive and ignore `-` and whitespace.
 ### Sensitive changes (re-authentication rule)
 
 Changing the host configuration, regenerating recovery codes, registering
-or deleting a passkey, **minting a pairing code** and removing an account
+or deleting a passkey, **minting a pairing code**, removing an account and
+**pointing local AI at another endpoint or turning it on**
+(`updateAiSettings` when the endpoint changes or `enabled` goes from false
+to true: that decides where mail content is sent; security review I-14)
 require, in addition to the session, its token and the Origin check every
 write has, a **recent sign-in**: a browser session whose owner signed in less
 than **60 minutes** ago, or a **desktop** session (proved local presence
@@ -376,10 +379,11 @@ I-9): reading (`getSession`, `getStatus`, `listPasskeys`,
 `createDraft`, `updateDraft`, `deleteDraft`, `addDraftAttachment`,
 `removeDraftAttachment`, `sendDraft`, `cancelOutboxItem`,
 `resolveOutboxItem`, `updatePreferences`, `syncAccount`, `updateAccount`);
-the optional local AI (`getAiSettings`, `updateAiSettings`, `listAiModels`,
-`runAiTask`, `cancelAiTask`: the endpoint can only be a loopback address,
-the routes only read mail the session can already read, and nothing they
-return acts on its own);
+the optional local AI (`getAiSettings`, `listAiModels`, `runAiTask`,
+`cancelAiTask`, and `updateAiSettings` when it only picks a model or turns
+AI off: the endpoint can only be a loopback address the owner set with a
+recent sign-in, the routes only read mail the session can already read, and
+nothing they return acts on its own);
 adding an account (`testAccount`, `createAccount`, `startOAuth`: it adds a
 mailbox, not a way into this server); and signing out or cancelling
 (`logout`, `revokeDevice`, `cancelPairingCodes`: a stale session can sign

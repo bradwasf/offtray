@@ -3,6 +3,7 @@ import { type AiSettings, DEFAULT_AI_ENDPOINT } from '@offtray/contracts';
 import { Banner, Button, Spinner, Switch, TextField } from '@offtray/ui';
 import { useEffect, useId, useState } from 'react';
 import { isApiError } from '../../api/client';
+import { offerReauth } from '../overlays/reauth';
 import { aiErrorMessage, useAiModels, useAiSettingsQuery, useUpdateAiSettings } from './api';
 
 function formatSize(bytes: number | null): string | null {
@@ -38,6 +39,8 @@ export function AiSettingsSection() {
             ? e.details.find((d) => d.path === 'endpoint')
             : undefined;
           if (detail) setEndpointError(`The address ${detail.message}.`);
+          // Another address, or turning AI on, needs a recent sign-in.
+          else offerReauth(e);
         },
       },
     );
