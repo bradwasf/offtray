@@ -107,6 +107,7 @@ export async function secondDevice(
   const ctx = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     reducedMotion: 'reduce',
+    serviceWorkers: 'block',
   });
   const net = new NetworkLog(server.origin);
   await net.attach(ctx);

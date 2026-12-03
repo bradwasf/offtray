@@ -46,6 +46,11 @@ function expectShellOnly(contents: Record<string, string[]>): void {
 }
 
 test.describe('installable web app against the real server', () => {
+  // The suite blocks service workers so that its network guard sees every
+  // request; these tests are about the worker. Their pages load only the
+  // server's own origin (remote images stay blocked by the frame's CSP).
+  test.use({ serviceWorkers: 'allow' });
+
   test('worker, manifest and page headers', async ({ app, server }) => {
     const sw = await app.request.get(`${server.origin}/sw.js`, {
       headers: { 'Service-Worker': 'script' },
