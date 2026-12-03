@@ -426,6 +426,12 @@ async fn a_backup_restores_onto_a_new_machine_and_over_an_installation() {
     );
     assert!(!o.ok);
     assert!(o.stderr.contains("already holds data"), "{}", o.stderr);
+    // This machine's provider credentials stay with the installation.
+    let secrets = target.join("secrets.json");
+    if !secrets.exists() {
+        fs::write(&secrets, b"synthetic secret store").unwrap();
+    }
+    let secrets_before = fs::read(&secrets).unwrap();
     let o = run(
         home,
         &[
@@ -450,6 +456,12 @@ async fn a_backup_restores_onto_a_new_machine_and_over_an_installation() {
         target.join("offtray.toml").exists(),
         "configuration carried over"
     );
+    assert_eq!(
+        fs::read(&secrets).unwrap(),
+        secrets_before,
+        "credentials kept"
+    );
+    assert!(o.stderr.contains("was\n     kept"), "{}", o.stderr);
     assert_restored(&target, &new_keys, &seeded).await;
 
     // The other keys of another installation cannot open it.

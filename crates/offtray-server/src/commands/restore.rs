@@ -401,12 +401,16 @@ fn swap_in(
     } else {
         None
     };
+    // The configuration and this machine's provider credentials stay with
+    // the installation (neither is ever in a backup).
     if let Some(old) = &aside {
-        let cfg = old.join(CONFIG_FILE);
-        if cfg.exists() {
-            let bytes = fs::read(&cfg).map_err(|e| io("read", &cfg, e))?;
-            config::write_new_private(&data_dir.join(CONFIG_FILE), &bytes)
-                .map_err(|e| io("write", &data_dir.join(CONFIG_FILE), e))?;
+        for name in [CONFIG_FILE, config::SECRET_STORE_FILE] {
+            let from = old.join(name);
+            if from.exists() {
+                let bytes = fs::read(&from).map_err(|e| io("read", &from, e))?;
+                config::write_new_private(&data_dir.join(name), &bytes)
+                    .map_err(|e| io("write", &data_dir.join(name), e))?;
+            }
         }
     }
     let entries = fs::read_dir(staging).map_err(|e| io("read", staging, e))?;
@@ -579,10 +583,15 @@ pub async fn restore(args: RestoreArgs) -> Result<(), Failure> {
     }
 
     let credentials = match target.config.keys.source {
-        KeySource::Files => format!(
-            "Provider credentials are never part of a backup, and {} was not restored.",
+        KeySource::Files if data_dir.join(config::SECRET_STORE_FILE).exists() => format!(
+            "Provider credentials are never part of a backup. This installation's {} was\n     \
+             kept, so accounts it already had credentials for keep them.",
             config::SECRET_STORE_FILE
         ),
+        KeySource::Files => {
+            "Provider credentials are never part of a backup, and there were none here to keep."
+                .to_owned()
+        }
         KeySource::Keychain => format!(
             "Provider credentials are never part of a backup. Those still in this Mac's\n\
              Keychain (service {}.secrets) are used where they match.",
@@ -598,8 +607,10 @@ pub async fn restore(args: RestoreArgs) -> Result<(), Failure> {
         "\nRestored into {} (0700, files 0600).{}{}\n\n\
          Next:\n  \
          1. {credentials}\n     \
-            Re-authorise every account (Settings > Mail accounts): re-enter the app\n     \
-            password, or sign in to Gmail again. Mail then syncs again from the providers.\n  \
+            Re-authorise every account without them (Settings > Mail accounts shows \"The\n     \
+            provider asked to sign in again\"). There is no in-place re-authorisation yet:\n     \
+            remove the account and add it again (this drops its local drafts, pins and\n     \
+            snoozes). Mail then syncs again from the providers.\n  \
          2. Sessions, passkeys, recovery codes and app-local data (drafts, pins, snoozes)\n     \
             are as they were when the backup was taken.\n  \
          3. Check and start it:  {bin} doctor{locate_flag}  then  {bin} run{locate_flag}",
