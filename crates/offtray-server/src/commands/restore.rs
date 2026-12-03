@@ -16,6 +16,11 @@
 //! 6. Refuse a target that holds data unless `--replace`; with it, move the
 //!    old data directory aside (never deleted), then move the staged files
 //!    into place (renames on one file system) with modes 0700/0600.
+//!    Just before that, on the staged copy: every session is revoked, every
+//!    unused setup or pairing code deleted and every push subscription
+//!    removed, so a restore never brings back a sign-in that was revoked
+//!    after the backup was taken. The owner signs in again with a passkey,
+//!    a recovery code or a code from `setup-code`.
 //!
 //! Provider credentials are never in a backup: the summary says so.
 
@@ -34,10 +39,12 @@ use offtray_security::crypto::recipient_stream::{
 };
 use offtray_security::crypto::xwing::XWingPrivateKey;
 use offtray_security::keys::{BLOB_KEY_FILE, DATABASE_KEY_FILE, KeyMaterial, SERVER_SECRET_FILE};
+use offtray_security::redact::SecurityEvent;
 use offtray_storage::backup::{
     self, BackupManifest, CopyReport, SnapshotInfo, copy_verified, read_manifest, snapshot_info,
     unpack, verify_in_place,
 };
+use offtray_storage::repos::auth::CodePurpose;
 use offtray_storage::{Key256, MAIN_DB_FILE, SCHEMA_VERSION};
 
 use super::backup::backup_failure;
@@ -366,6 +373,102 @@ async fn prove_opens(config: &Config, staging: &Path, keys: &KeyMaterial) -> Res
     }
 }
 
+/// What [`revoke_access`] did, and what it cannot undo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Revoked {
+    sessions: u64,
+    codes: u64,
+    push_subscriptions: u64,
+    enrolled: bool,
+    passkeys: u64,
+    recovery_codes: u64,
+}
+
+/// Signs every device out of the staged copy before it goes into place:
+/// revokes every session (the trigger removes their push subscriptions;
+/// any left over are removed too), deletes every unused setup and pairing
+/// code and records the revocation as a security event. Passkeys and
+/// recovery codes stay: they are how the owner signs in again, and the
+/// summary says to review them.
+async fn revoke_access(
+    config: &Config,
+    staging: &Path,
+    keys: &KeyMaterial,
+) -> Result<Revoked, Failure> {
+    let mut copy = config.clone();
+    copy.data_dir = staging.to_path_buf();
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let store = open_store(&copy, keys, clock).await?;
+    let result = store
+        .transaction(|tx| {
+            let push_subscriptions = tx.push_subscriptions().count()?;
+            // The trigger removes the subscriptions of each revoked session;
+            // the explicit delete covers any that are not bound to one.
+            let sessions = tx.sessions().revoke_all(None)?;
+            tx.push_subscriptions().delete_all()?;
+            let codes = tx.one_time_codes().delete_purpose(CodePurpose::Pairing)?
+                + tx.one_time_codes()
+                    .delete_purpose(CodePurpose::OwnerSetup)?;
+            let event = SecurityEvent::SessionsRevokedAll {
+                kept: None,
+                count: sessions,
+            };
+            let detail = match event.detail() {
+                serde_json::Value::Object(m) => m,
+                _ => serde_json::Map::new(),
+            };
+            tx.security_events()
+                .append(event.kind(), None, None, &detail)?;
+            Ok::<_, offtray_storage::StorageError>(Revoked {
+                sessions,
+                codes,
+                push_subscriptions,
+                enrolled: tx.owner().enrolled()?,
+                passkeys: tx.passkeys().count()?,
+                recovery_codes: tx.recovery_codes().status()?.remaining,
+            })
+        })
+        .await;
+    let closed = store.close().await;
+    let revoked = result.map_err(|e| {
+        Failure::new(format!(
+            "Could not sign out the sessions of the restored copy ({}). Nothing was changed.",
+            e.code()
+        ))
+    })?;
+    closed.map_err(|e| {
+        Failure::new(format!(
+            "Could not close the restored copy ({}). Nothing was changed.",
+            e.code()
+        ))
+    })?;
+    Ok(revoked)
+}
+
+fn access_note(r: &Revoked, bin: &str, locate_flag: &str) -> String {
+    let signed_out = format!(
+        "Every device was signed out: {} session(s) revoked, {} unused setup/pairing\n     \
+         code(s) and {} push subscription(s) removed.",
+        r.sessions, r.codes, r.push_subscriptions
+    );
+    if !r.enrolled {
+        return format!(
+            "{signed_out} Nobody had enrolled when the backup was\n     \
+             taken: `{bin} run{locate_flag}` prints a new owner setup code."
+        );
+    }
+    format!(
+        "{signed_out}\n     \
+         Sign in again with a passkey, a recovery code, or a pairing code from\n     \
+         `{bin} setup-code{locate_flag}` (run on this machine).\n     \
+         WARNING: passkeys ({}) and recovery codes ({} unused) are those that existed\n     \
+         when the backup was taken: a passkey removed since then works again, and a\n     \
+         recovery code used since then is valid again. Once signed in, review the\n     \
+         passkeys (Settings > Devices & security) and generate new recovery codes.",
+        r.passkeys, r.recovery_codes
+    )
+}
+
 fn timestamp_label() -> String {
     super::scheduled::label(SystemClock.now())
 }
@@ -556,6 +659,13 @@ pub async fn restore(args: RestoreArgs) -> Result<(), Failure> {
             show(&data_dir)
         )));
     }
+    let revoked = match revoke_access(&target.config, &staging, &keys).await {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(e);
+        }
+    };
     let (dd, st) = (data_dir.clone(), staging.clone());
     let swapped = blocking(move || swap_in(&dd, &st, occupied)).await?;
     let (aside, _new_lock) = match swapped {
@@ -611,9 +721,9 @@ pub async fn restore(args: RestoreArgs) -> Result<(), Failure> {
             provider asked to sign in again\"). There is no in-place re-authorisation yet:\n     \
             remove the account and add it again (this drops its local drafts, pins and\n     \
             snoozes). Mail then syncs again from the providers.\n  \
-         2. Sessions, passkeys, recovery codes and app-local data (drafts, pins, snoozes)\n     \
-            are as they were when the backup was taken.\n  \
-         3. Check and start it:  {bin} doctor{locate_flag}  then  {bin} run{locate_flag}",
+         2. {access}\n  \
+         3. App-local data (drafts, pins, snoozes) is as it was when the backup was taken.\n  \
+         4. Check and start it:  {bin} doctor{locate_flag}  then  {bin} run{locate_flag}",
         show(&data_dir),
         aside.as_ref().map_or_else(String::new, |a| format!(
             "\nThe previous data directory was moved to {} (delete it once the restore is checked).",
@@ -624,6 +734,7 @@ pub async fn restore(args: RestoreArgs) -> Result<(), Failure> {
         } else {
             format!("\nConfiguration written to {}.", show(&target.config_file))
         },
+        access = access_note(&revoked, meta::BINARY, &locate_flag),
         bin = meta::BINARY,
     ));
     Ok(())

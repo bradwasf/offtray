@@ -3,7 +3,7 @@
 //! check the data; tampered and truncated backups are refused; backups
 //! encrypted to a recipient key round-trip and refuse the wrong key,
 //! passphrase or bytes; restore honours the instance lock; scheduled
-//! backups run. No network, no real data.
+//! backups run; a restore signs every device out. No network, no real data.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -12,6 +12,8 @@
     clippy::many_single_char_names,
     clippy::assert_is_empty
 )]
+
+mod common;
 
 use std::fs;
 use std::io::Write as _;
@@ -25,14 +27,17 @@ use offtray_contracts::capabilities::{
     IncrementalSync, MailboxModel, ProviderCapabilities, ProviderKind,
 };
 use offtray_contracts::domain::{DraftKind, EmailAddress, MailboxKind, MailboxRole};
-use offtray_contracts::ids::{AccountId, Instant, MessageId};
+use offtray_contracts::ids::{AccountId, Instant, MessageId, SessionId};
 use offtray_contracts::provider::{
     Clock, ProviderIdentity, ProviderMailbox, ProviderMessage, ProviderMessageFlags,
     ProviderMessageHeaders, SystemClock,
 };
+use offtray_contracts::push::PushServiceName;
 use offtray_storage::repos::accounts::NewAccount;
+use offtray_storage::repos::auth::CodePurpose;
 use offtray_storage::repos::drafts::NewDraft;
 use offtray_storage::repos::messages::{BodyInput, UpsertOptions};
+use offtray_storage::repos::push::{NewPushSubscription, Registered};
 use offtray_storage::{BlobId, BlobKind, Key256, OpenOptions, Store, StoreKeys};
 
 const BIN: &str = env!("CARGO_BIN_EXE_offtray-server");
@@ -811,4 +816,183 @@ async fn run_writes_scheduled_backups() {
     );
     assert!(o.ok, "{}", o.stderr);
     let _ = keys;
+}
+
+/// `run` on `data` with stderr in a file; waits for the port.
+struct Server {
+    child: std::process::Child,
+    log: PathBuf,
+    port: u16,
+}
+
+impl Server {
+    async fn start(home: &Path, data: &Path, name: &str) -> Self {
+        let log = home.join(format!("{name}.log"));
+        let mut child = Command::new(BIN)
+            .args(["run", "--data-dir", s(data)])
+            .env_clear()
+            .env("PATH", std::env::var("PATH").unwrap_or_default())
+            .env("HOME", home)
+            .env("TMPDIR", home)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap();
+        for _ in 0..300 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let text = fs::read_to_string(&log).unwrap_or_default();
+            if let Some(rest) = text.split("is running at http://127.0.0.1:").nth(1)
+                && let Ok(port) = rest
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect::<String>()
+                    .parse()
+            {
+                return Self { child, log, port };
+            }
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("no port:\n{}", fs::read_to_string(&log).unwrap_or_default());
+    }
+
+    fn addr(&self) -> std::net::SocketAddr {
+        std::net::SocketAddr::from(([127, 0, 0, 1], self.port))
+    }
+
+    fn stop(mut self) {
+        let pid = self.child.id().to_string();
+        Command::new("kill").args(["-TERM", &pid]).status().unwrap();
+        let status = self.child.wait().unwrap();
+        assert!(
+            status.success(),
+            "{}",
+            fs::read_to_string(&self.log).unwrap_or_default()
+        );
+    }
+}
+
+/// The code in `<data>/setup-code.txt` (`<label>: <code>` on the first line).
+async fn code_in_file(data: &Path, label: &str) -> String {
+    for _ in 0..100 {
+        if let Some(code) = fs::read_to_string(data.join("setup-code.txt"))
+            .ok()
+            .and_then(|t| {
+                let rest = t.split(&format!("{label}: ")).nth(1)?.to_owned();
+                let (line, _) = rest.split_once('\n')?;
+                Some(line.split_whitespace().next()?.to_owned())
+            })
+        {
+            return code;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("no {label} in {}", data.display());
+}
+
+/// F-13: a restore never brings back a session, an unused pairing code or a
+/// push subscription; the owner gets back in with a pairing code from
+/// `setup-code`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_signs_every_device_out() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (data, keys) = init(home);
+
+    // The owner enrols a laptop, then mints a pairing code it never uses.
+    let server = Server::start(home, &data, "first").await;
+    let setup = code_in_file(&data, "Owner setup code").await;
+    let mut laptop = common::Client::loopback(server.addr());
+    let r = laptop.enroll(&setup, "Laptop").await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(laptop.get("/api/v1/auth/session").await.status, 200);
+    let o = run(home, &["setup-code", "--data-dir", s(&data)], None);
+    assert!(o.ok, "{}", o.stderr);
+    let stale_pairing = code_in_file(&data, "Pairing code").await;
+    server.stop();
+
+    // The laptop's session has a push subscription.
+    let store = open(&data, &keys).await;
+    let session = SessionId::new(laptop.session_id.clone().unwrap()).unwrap();
+    let registered = store
+        .transaction(move |tx| {
+            tx.push_subscriptions().register(
+                &NewPushSubscription {
+                    session_id: session,
+                    endpoint: "https://fcm.googleapis.com/fcm/send/synthetic-restore".into(),
+                    service: PushServiceName::Google,
+                    p256dh: vec![4; 65],
+                    auth: vec![7; 16],
+                },
+                10,
+            )
+        })
+        .await
+        .unwrap();
+    assert!(matches!(registered, Registered::Stored { .. }));
+    store.close().await.unwrap();
+
+    let backup = home.join("backup");
+    let o = run(
+        home,
+        &["backup", "--data-dir", s(&data), "--out", s(&backup)],
+        None,
+    );
+    assert!(o.ok, "{}", o.stderr);
+    let o = run(
+        home,
+        &[
+            "restore",
+            "--from",
+            s(&backup),
+            "--data-dir",
+            s(&data),
+            "--replace",
+        ],
+        None,
+    );
+    assert!(o.ok, "{}", o.stderr);
+    assert!(
+        o.stderr
+            .contains("1 session(s) revoked, 1 unused setup/pairing")
+            && o.stderr.contains("1 push subscription(s) removed"),
+        "{}",
+        o.stderr
+    );
+    assert!(o.stderr.contains("WARNING: passkeys (0)"), "{}", o.stderr);
+    assert!(o.stderr.contains("setup-code"), "{}", o.stderr);
+
+    // Nothing in the restored database lets the old devices in.
+    let store = open(&data, &keys).await;
+    let (active, pushes, pairing) = store
+        .read(|rx| {
+            Ok::<_, offtray_storage::StorageError>((
+                rx.sessions().list_active()?.len(),
+                rx.push_subscriptions().count()?,
+                rx.one_time_codes().active_count(CodePurpose::Pairing)?,
+            ))
+        })
+        .await
+        .unwrap();
+    assert_eq!((active, pushes, pairing), (0, 0, 0));
+    store.close().await.unwrap();
+
+    // The old session token and the old pairing code are refused; a new
+    // pairing code from the console signs a device in.
+    let server = Server::start(home, &data, "restored").await;
+    laptop.addr = server.addr();
+    laptop.host = format!("127.0.0.1:{}", server.port);
+    laptop.origin = format!("http://{}", laptop.host);
+    assert_eq!(laptop.get("/api/v1/auth/session").await.status, 401);
+    let mut phone = common::Client::loopback(server.addr());
+    assert_ne!(phone.enroll(&stale_pairing, "Phone").await.status, 200);
+    let o = run(home, &["setup-code", "--data-dir", s(&data)], None);
+    assert!(o.ok, "{}", o.stderr);
+    let pairing = code_in_file(&data, "Pairing code").await;
+    assert_ne!(pairing, stale_pairing);
+    let r = phone.enroll(&pairing, "Phone").await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(phone.get("/api/v1/auth/session").await.status, 200);
+    server.stop();
 }

@@ -298,8 +298,8 @@ the data directory.
 Included:
 
 - `mail.db`: an online `VACUUM INTO` snapshot of the database (mail, drafts,
-  settings, sign-in records, sessions, passkeys, recovery codes), encrypted
-  with the **same** key and cipher;
+  settings, sign-in records, sessions, passkeys, recovery codes; `restore`
+  revokes the sessions), encrypted with the **same** key and cipher;
 - `blobs/`: the encrypted blob files that snapshot references;
 - `manifest.json` and `manifest.hmac`: every file's path, size and SHA-512,
   the schema version and the time, authenticated with HMAC-SHA-512 under a
@@ -439,9 +439,13 @@ stopped (`restore` refuses while one holds `server.lock`). In order, it:
    an integrity check;
 5. stops here with `--dry-run`;
 6. **refuses** a data directory that already holds data unless `--replace`
-   is given. With `--replace` the current data directory is **renamed**
-   to `<data-dir>.before-restore-<time>`, never deleted;
-7. moves the staged copy into place, 0700 directories and 0600 files, and
+   is given;
+7. **signs every device out** of the staged copy: every session is revoked,
+   every unused setup and pairing code is deleted, every push subscription
+   is removed, and a `sessions_revoked_all` security event is recorded;
+8. with `--replace`, **renames** the current data directory to
+   `<data-dir>.before-restore-<time>` (never deleted), then moves the staged
+   copy into place, 0700 directories and 0600 files, and
    keeps `offtray.toml` and this machine's `secrets.json` (or writes a new
    `offtray.toml` on a new machine).
 
@@ -469,9 +473,16 @@ Next:
      provider asked to sign in again"). There is no in-place re-authorisation yet:
      remove the account and add it again (this drops its local drafts, pins and
      snoozes). Mail then syncs again from the providers.
-  2. Sessions, passkeys, recovery codes and app-local data (drafts, pins, snoozes)
-     are as they were when the backup was taken.
-  3. Check and start it:  offtray-server doctor --data-dir <dir>/new  then  offtray-server run --data-dir <dir>/new
+  2. Every device was signed out: 2 session(s) revoked, 0 unused setup/pairing
+     code(s) and 1 push subscription(s) removed.
+     Sign in again with a passkey, a recovery code, or a pairing code from
+     `offtray-server setup-code --data-dir <dir>/new` (run on this machine).
+     WARNING: passkeys (1) and recovery codes (10 unused) are those that existed
+     when the backup was taken: a passkey removed since then works again, and a
+     recovery code used since then is valid again. Once signed in, review the
+     passkeys (Settings > Devices & security) and generate new recovery codes.
+  3. App-local data (drafts, pins, snoozes) is as it was when the backup was taken.
+  4. Check and start it:  offtray-server doctor --data-dir <dir>/new  then  offtray-server run --data-dir <dir>/new
 ```
 
 Exit status: 0 restored (or verified, with `--dry-run`), 1 refused or
@@ -514,11 +525,27 @@ add the accounts again.
 
 ### What a restore brings back
 
-Sessions, passkeys, recovery codes and the owner record are as they were
-when the backup was taken, so you sign in as before (passkeys are bound to the
-server's address: on a new machine, serve it under the same origin, or sign in
-with a recovery code and register new passkeys). Drafts, pins, snoozes and
-settings come back.
+**No device stays signed in.** Every session in the backup is revoked, and
+unused setup and pairing codes and push subscriptions are removed, so a
+restore never revives a sign-in or a notification subscription that you
+revoked after the backup was taken. Sign in again on each device:
+
+- with a **passkey** (passkeys are bound to the server's address: on a new
+  machine, serve it under the same origin, or use one of the other ways);
+- with a **recovery code**; or
+- with a **pairing code** from `offtray-server setup-code` run on the server
+  machine (it needs no other device). If nobody had enrolled when the backup
+  was taken, `offtray-server run` prints a new owner setup code instead.
+
+**Passkeys and recovery codes are those from the time of the backup.** A
+passkey you removed after the backup works again, and a recovery code you
+used after the backup is valid again. The restore summary says how many of
+each there are. Once signed in, review the passkeys in Settings > Devices &
+security (remove any you do not recognise or no longer use) and generate new
+recovery codes there, which invalidates every older one.
+
+The owner record, drafts, pins, snoozes and settings come back as they were.
+Turn notifications on again on each device that should receive them.
 
 Accounts need their credentials, which no backup contains. An account
 without them shows "The provider asked to sign in again" in Settings > Mail
