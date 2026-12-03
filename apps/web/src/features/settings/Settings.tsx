@@ -33,10 +33,12 @@ import { useDevices, useHostConfig, usePasskeys, useRecoveryStatus } from '../se
 import { RecoveryCodesReveal } from '../setup/Recovery';
 import '../setup/setup.css';
 import { AddAccount, TlsLine } from './AddAccount';
+import NotificationsSection from '../notifications/NotificationsSection';
 
 const SECTIONS: { id: Exclude<SettingsSection, 'add-account'>; label: string }[] = [
   { id: 'appearance', label: 'Appearance' },
   { id: 'behaviour', label: 'Behaviour' },
+  { id: 'notifications', label: 'Notifications' },
   { id: 'accounts', label: 'Accounts' },
   { id: 'security', label: 'Devices & security' },
   { id: 'hosting', label: 'Hosting' },
@@ -93,6 +95,7 @@ export default function Settings({ section }: { section: SettingsSection }) {
             <div className="settings__scroll">
               {current === 'appearance' ? <Appearance /> : null}
               {current === 'behaviour' ? <Behaviour /> : null}
+              {current === 'notifications' ? <NotificationsSection /> : null}
               {current === 'accounts' ? <Accounts adding={section === 'add-account'} /> : null}
               {current === 'security' ? <Security /> : null}
               {current === 'hosting' ? <Hosting /> : null}
