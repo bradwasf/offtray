@@ -198,8 +198,10 @@ The desktop app's idle footprint per process is in
 
 Prerequisites: macOS on Apple Silicon (the only platform built so far), the
 Rust toolchain from [rustup](https://rustup.rs) (the version is pinned in
-`rust-toolchain.toml`), Node.js 24 with Corepack, and Git. Linux is untested;
-see [`docs/self-hosting/linux.md`](docs/self-hosting/linux.md).
+`rust-toolchain.toml`), Node.js 24 with Corepack, and Git. For Linux (native
+with systemd, or in a container) see
+[`docs/self-hosting/linux.md`](docs/self-hosting/linux.md) and
+[`docs/self-hosting/container.md`](docs/self-hosting/container.md).
 
 The `Makefile` is the front door (`make help` lists every target):
 
@@ -293,7 +295,8 @@ Gatekeeper to run it elsewhere. Details:
   [server](docs/self-hosting/server.md),
   [first run](docs/self-hosting/first-run.md),
   [remote access](docs/self-hosting/remote-access.md),
-  [Linux](docs/self-hosting/linux.md)
+  [Linux](docs/self-hosting/linux.md),
+  [container](docs/self-hosting/container.md)
 - [Providers](docs/providers/README.md), [security](docs/security/README.md),
   [architecture](docs/architecture/ARCHITECTURE.md),
   [development](docs/development/README.md),

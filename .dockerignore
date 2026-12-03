@@ -1,10 +1,12 @@
-# Keeps data, keys, private notes, build output and dependencies out of any
-# container build context. There is no Dockerfile yet: container deployment is
-# planned, not built. When one is added, copy what it needs explicitly.
+# Keeps data, keys, private notes, build output and dependencies out of the
+# container build context (Dockerfile; docs/self-hosting/container.md).
+# Patterns start at the context root, so secret-shaped files are matched at
+# any depth with **/ (for example ./keys next to a copied compose.yaml).
 
 # Version control and private material
 .git
 .gitignore
+.github
 .private/
 .claude/
 .t3/
@@ -13,45 +15,47 @@
 # Secrets, keys and local data: never in a build context
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
-*.pem
-*.key
-*.p8
-*.p12
-*.pfx
-*.mobileprovision
-*.keychain
-*.keychain-db
-*.keys/
-credentials*.json
-client_secret*.json
-token*.json
-*.db
-*.db-wal
-*.db-shm
-*.db-journal
-*.sqlite
-*.sqlite3
+**/*.pem
+**/*.key
+**/*.p8
+**/*.p12
+**/*.pfx
+**/*.mobileprovision
+**/*.keychain
+**/*.keychain-db
+**/*.keys/
+**/credentials*.json
+**/client_secret*.json
+**/token*.json
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.db-journal
+**/*.sqlite
+**/*.sqlite3
+deploy/container/keys
 data/
 backups/
-*.backup
-*.log
+**/*.backup
+**/*.log
 logs/
 
-# Build output and dependencies
-target/
-**/target/
-node_modules/
-**/node_modules/
-dist/
-**/dist/
-build/
-**/build/
-coverage/
-playwright-report/
-test-results/
-*.tsbuildinfo
-.vite/
+# Build output and dependencies: rebuilt inside the image
+**/target
+**/node_modules
+**/dist
+**/build
+**/coverage
+**/playwright-report
+**/test-results
+**/*.tsbuildinfo
+**/.vite
+
+# Not needed to build the server image
+docs/
 
 # Release artifacts and macOS bundles
 *.dmg
@@ -62,7 +66,7 @@ artifacts/
 **/artifacts/
 
 # Editors and OS
-.DS_Store
+**/.DS_Store
 .idea/
 .vscode/
 *.swp

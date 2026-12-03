@@ -43,6 +43,16 @@ pub struct RunArgs {
     pub demo_fixture: Option<PathBuf>,
 }
 
+/// Arguments of `healthcheck`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HealthcheckArgs {
+    pub locate: Locate,
+    /// Probe this port instead of the configured one. Without `--config` or
+    /// `--data-dir` the configuration is not read at all (plain HTTP).
+    pub port: Option<u16>,
+    pub timeout: Option<std::time::Duration>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Help(Option<&'static str>),
@@ -60,6 +70,7 @@ pub enum Command {
         locate: Locate,
         out: PathBuf,
     },
+    Healthcheck(HealthcheckArgs),
 }
 
 pub const HELP: &str = "\
@@ -76,6 +87,7 @@ Commands:
   setup-code   Print a new one-time code to sign in (setup or pairing)
   doctor       Check permissions, keys, the database and the configuration
   backup       Write a consistent, encrypted snapshot of the data
+  healthcheck  Check that the server on this machine answers (exit 0 or 1)
   version      Print the version
   desktop-host Used by the Offtray desktop app; not for direct use
   help         Show this help, or help for a command: help <COMMAND>
@@ -185,6 +197,24 @@ snapshot needs the same keys to open: keep a copy of the keys somewhere else.
 
 Usage: offtray-server backup --out DIR [--config FILE] [--data-dir DIR]";
 
+pub const HELP_HEALTHCHECK: &str = "\
+offtray-server healthcheck: check that the server on this machine answers.
+
+Sends one GET /healthz to the configured listener over loopback (an address
+like 0.0.0.0 is checked on 127.0.0.1) and exits 0 when it answers ok, 1
+otherwise. Made for container and service health checks: it needs no other
+tools, reads neither the keys nor the database, and prints no secret. With
+the built-in HTTPS listener it checks the TCP connection only.
+
+Usage: offtray-server healthcheck [--config FILE] [--data-dir DIR] [--port PORT] [--timeout SECONDS]
+
+Options:
+  --config FILE      Configuration file [default: <data-dir>/offtray.toml]
+  --data-dir DIR     Data directory (finds <DIR>/offtray.toml)
+  --port PORT        Check this port; alone, without reading any configuration
+  --timeout SECONDS  Give up after this long (1 to 60) [default: 3]
+  -h, --help         Show this help";
+
 pub const HELP_DESKTOP_HOST: &str = "\
 offtray-server desktop-host: run as the Offtray desktop app's background server.
 
@@ -201,6 +231,7 @@ pub fn help_for(command: Option<&str>) -> &'static str {
         Some("backup") => HELP_BACKUP,
         Some("version") => HELP_VERSION,
         Some("desktop-host") => HELP_DESKTOP_HOST,
+        Some("healthcheck") => HELP_HEALTHCHECK,
         _ => HELP,
     }
 }
@@ -324,12 +355,42 @@ pub fn parse_from(args: Vec<OsString>) -> Result<Command, lexopt::Error> {
             let out = out.ok_or_else(|| lexopt::Error::from("backup needs --out DIR"))?;
             Ok(Command::Backup { locate: l, out })
         }
+        "healthcheck" => parse_healthcheck(parser),
         other => Err(format!(
             "unknown command `{other}`; run `{} --help` for the list",
             meta::BINARY
         )
         .into()),
     }
+}
+
+fn parse_healthcheck(mut parser: lexopt::Parser) -> Result<Command, lexopt::Error> {
+    let mut a = HealthcheckArgs::default();
+    while let Some(arg) = parser.next()? {
+        match arg {
+            Short('h') | Long("help") => return Ok(Command::Help(Some(HELP_HEALTHCHECK))),
+            Long("config") => a.locate.config = Some(path(parser.value()?)),
+            Long("data-dir") => a.locate.data_dir = Some(path(parser.value()?)),
+            Long("port") => {
+                let port = text(parser.value()?, "--port")?
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|p| *p != 0)
+                    .ok_or_else(|| lexopt::Error::from("--port must be a port from 1 to 65535"))?;
+                a.port = Some(port);
+            }
+            Long("timeout") => {
+                let secs = text(parser.value()?, "--timeout")?
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|s| (1..=crate::commands::healthcheck::MAX_TIMEOUT_SECS).contains(s))
+                    .ok_or_else(|| lexopt::Error::from("--timeout must be 1 to 60 seconds"))?;
+                a.timeout = Some(std::time::Duration::from_secs(secs));
+            }
+            other => return Err(other.unexpected()),
+        }
+    }
+    Ok(Command::Healthcheck(a))
 }
 
 fn no_more(
@@ -380,5 +441,40 @@ mod tests {
         assert!(p(&["backup"]).is_err());
         assert!(p(&["desktop-host", "--extra"]).is_err());
         assert!(p(&["nope"]).is_err());
+    }
+
+    #[test]
+    fn parses_healthcheck() {
+        assert_eq!(
+            p(&["healthcheck"]).ok(),
+            Some(Command::Healthcheck(HealthcheckArgs::default()))
+        );
+        let Ok(Command::Healthcheck(h)) = p(&[
+            "healthcheck",
+            "--data-dir",
+            "/data",
+            "--port",
+            "8484",
+            "--timeout",
+            "5",
+        ]) else {
+            unreachable!("healthcheck parses");
+        };
+        assert_eq!(h.locate.data_dir, Some(PathBuf::from("/data")));
+        assert_eq!(h.port, Some(8484));
+        assert_eq!(h.timeout, Some(std::time::Duration::from_secs(5)));
+        assert!(matches!(
+            p(&["healthcheck", "--help"]),
+            Ok(Command::Help(Some(HELP_HEALTHCHECK)))
+        ));
+        for bad in [
+            &["healthcheck", "--port", "0"][..],
+            &["healthcheck", "--port", "70000"],
+            &["healthcheck", "--timeout", "0"],
+            &["healthcheck", "--timeout", "61"],
+            &["healthcheck", "--listen", "127.0.0.1:1"],
+        ] {
+            assert!(p(bad).is_err(), "{bad:?}");
+        }
     }
 }

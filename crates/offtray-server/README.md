@@ -11,6 +11,7 @@ offtray-server run         # the server (loopback by default)
 offtray-server setup-code  # a new one-time sign-in code on the console
 offtray-server doctor      # check an installation, redacted report
 offtray-server backup --out DIR
+offtray-server healthcheck # is the local server answering? exit 0 or 1
 offtray-server version
 offtray-server desktop-host  # started by the desktop app only
 ```
@@ -113,6 +114,21 @@ summary it prints says what is **not** included and why: the keys (kept apart
 from the data on purpose; the backup is useless without them) and the provider
 credentials (`secrets.json` and `secret-store.key` for key-file installs, the
 Keychain otherwise): back both up separately. `doctor --backup DIR` checks it.
+
+### `healthcheck [--config FILE] [--data-dir DIR] [--port PORT] [--timeout SECONDS]`
+
+For container health checks and service managers (the container image has
+no shell and no `curl`). Sends one `GET /healthz` to the configured listener
+over loopback (an unspecified bind address such as `0.0.0.0` or `::` is
+probed on `127.0.0.1` or `::1`; `Host` is always `127.0.0.1:<port>`, which the
+Host allowlist admits) and exits 0 on `200 {"status":"ok"}` or `429` (the
+pipeline answered; only the probe was rate limited), 1 otherwise. `--port`
+alone probes that port without reading any configuration. With the built-in
+HTTPS listener it only opens a TCP connection: the certificate names the
+owner's host, not loopback, and verification is never turned off. One
+connection, a total deadline (3 s by default, 1 to 60), at most 4 KiB read.
+Reads neither the keys nor the database; prints one line with the outcome
+and the probed address (`src/commands/healthcheck.rs`).
 
 ### `desktop-host`
 

@@ -10,8 +10,7 @@ The authoritative technical reference is
 
 ## Install from source
 
-There are no prebuilt binaries yet. On macOS (Apple Silicon; Linux:
-[untested](linux.md)):
+There are no prebuilt binaries yet. On macOS (Apple Silicon; Linux: see [Linux](linux.md)):
 
 ```sh
 git clone https://github.com/bradwasf/offtray.git
@@ -37,6 +36,7 @@ Commands:
   setup-code   Print a new one-time code to sign in (setup or pairing)
   doctor       Check permissions, keys, the database and the configuration
   backup       Write a consistent, encrypted snapshot of the data
+  healthcheck  Check that the server on this machine answers (exit 0 or 1)
   version      Print the version
   desktop-host Used by the Offtray desktop app; not for direct use
   help         Show this help, or help for a command: help <COMMAND>
@@ -168,6 +168,10 @@ LaunchAgent (`~/Library/LaunchAgents/app.offtray.server.plist`):
 </dict>
 </plist>
 ```
+
+On Linux, use the hardened systemd unit in [Linux](linux.md) or the
+container in [container](container.md); both use
+`offtray-server healthcheck` to check that the server answers.
 
 Under a service manager stderr is not a terminal, so the setup code is in
 `<data-dir>/setup-code.txt`, not in the log. `offtray-server setup-code` run

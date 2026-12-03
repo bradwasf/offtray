@@ -1,0 +1,129 @@
+# Offtray server with Docker Compose (or Podman Compose).
+# Walkthrough: docs/self-hosting/container.md. Copy this file into its own
+# directory outside the source checkout, for example /srv/offtray, and run
+# every command from there.
+#
+# Secure by default:
+#   - the web interface is published on 127.0.0.1 only: reach it from other
+#     devices through Tailscale Serve or your own HTTPS reverse proxy, never
+#     by publishing the port on another address
+#   - read-only root filesystem, every capability dropped, no new privileges,
+#     a fixed non-root user, no Docker socket, CPU, memory and process limits
+#   - the keys are files on the host (./keys, 0700, owned by UID 65532),
+#     mounted read-only as Compose secrets, never in the data volume, never in
+#     environment variables, arguments or the image
+#
+# First run (once):
+#   sudo install -d -m 0700 -o 65532 -g 65532 keys
+#   docker compose --profile init run --rm offtray-init
+#   docker compose up -d
+#   docker compose exec offtray offtray-server setup-code --data-dir /data
+#   open http://127.0.0.1:8484 on this host and enter the code
+
+name: offtray
+
+services:
+  offtray:
+    # Built locally from a checkout: `docker build -t offtray-server:local .`
+    # To use a published release image instead, set it here pinned by digest
+    # (ghcr.io/bradwasf/offtray-server:<version>@sha256:<digest>) and delete
+    # pull_policy.
+    image: offtray-server:local
+    pull_policy: never
+    command: ['run', '--data-dir', '/data']
+    user: '65532:65532'
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    privileged: false
+    # Loopback of this host only. The host port must stay equal to the
+    # container port (8484): the server admits Host 127.0.0.1:<its port>.
+    ports:
+      - '127.0.0.1:8484:8484'
+    volumes:
+      - offtray-data:/data
+      - offtray-backups:/backups
+    tmpfs:
+      # SQLite's temporary files; nothing else writes outside /data.
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    secrets:
+      - source: offtray_database_key
+        target: /run/offtray-keys/database.key
+      - source: offtray_blob_key
+        target: /run/offtray-keys/blob.key
+      - source: offtray_server_secret_key
+        target: /run/offtray-keys/server-secret.key
+      - source: offtray_secret_store_key
+        target: /run/offtray-keys/secret-store.key
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    pids_limit: 64
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 4096
+    # The server finishes open requests and closes the database on SIGTERM.
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', '/usr/local/bin/offtray-server', 'healthcheck', '--data-dir', '/data']
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: '3'
+
+  # One-shot: creates the installation (configuration in the data volume, the
+  # four keys in ./keys). Never started by `docker compose up`; run it once:
+  #   docker compose --profile init run --rm offtray-init
+  # It refuses to overwrite an existing configuration or existing keys.
+  offtray-init:
+    profiles:
+      - init
+    image: offtray-server:local
+    pull_policy: never
+    command:
+      - init
+      - --data-dir
+      - /data
+      - --key-dir
+      - /run/offtray-keys
+      # Inside the container, so that the published loopback port reaches it.
+      - --listen
+      - 0.0.0.0:8484
+      - --allow-non-loopback
+    user: '65532:65532'
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    privileged: false
+    network_mode: none
+    volumes:
+      - offtray-data:/data
+      # Writable only here, for init to create the keys.
+      - ./keys:/run/offtray-keys
+    restart: 'no'
+
+volumes:
+  offtray-data:
+  offtray-backups:
+
+secrets:
+  offtray_database_key:
+    file: ./keys/database.key
+  offtray_blob_key:
+    file: ./keys/blob.key
+  offtray_server_secret_key:
+    file: ./keys/server-secret.key
+  offtray_secret_store_key:
+    file: ./keys/secret-store.key
