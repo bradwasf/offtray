@@ -2311,6 +2311,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "offtray-release-sign"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "lexopt",
+ "offtray-security",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "offtray-security"
 version = "0.1.0"
 dependencies = [
