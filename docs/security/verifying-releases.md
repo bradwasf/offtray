@@ -31,29 +31,39 @@ Each release comes with two extra files:
    ```
 
 3. Put the downloads, the manifest and the signature in one directory and
-   verify:
+   verify, **always** with `--expect-release` set to the tag of the release
+   you meant to download (exactly as the release page writes it, e.g.
+   `v0.1.0`):
 
    ```sh
    target/release/offtray-release-sign verify \
      --manifest offtray-release-manifest.txt \
      --signature offtray-release-manifest.sig \
      --public-key offtray-release-signing.pub \
+     --expect-release v0.1.0 \
      Offtray_0.1.0_aarch64.dmg
    ```
+
+   Every release the project ever made is validly signed, including old
+   ones with known bugs. Without `--expect-release`, a mirror or an attacker
+   could hand you an older release with its own genuine manifest and
+   signature and the check would pass (the tool then prints a warning).
+   With it, a manifest for any other release fails (exit 1).
 
    Name the files you downloaded, or use `--artifacts DIR` to check every
    listed artifact in `DIR`. The output (example with a synthetic key):
 
    ```text
-   Signature OK: release v0.1.0 manifest, key a395c56e f2a8b40e f0211ebf f1a3d9cf (Ed25519 and ML-DSA-65 both verify).
+   Signature OK: release v0.1.0 manifest (as expected), key a395c56e f2a8b40e f0211ebf f1a3d9cf (Ed25519 and ML-DSA-65 both verify).
      OK      Offtray_0.1.0_aarch64.dmg
    All 1 artifact(s) match.
    ```
 
 Exit status 0 means the signature verified and every named file matched.
 Anything else means **do not use the file**: exit 1 is a failed check (a
-changed file, a changed manifest, a wrong or damaged signature, or the wrong
-key), exit 2 a usage error.
+changed file, a changed manifest, a wrong or damaged signature, the wrong
+key, or a manifest for another release than `--expect-release`), exit 2 a
+usage error.
 
 Without the tool, `shasum -a 512 FILE` gives the SHA-512 to compare with the
 manifest by eye; that checks the file against the manifest but not the
@@ -62,7 +72,8 @@ manifest's signature.
 ## What it proves, and what it does not
 
 It proves that the files are the ones listed in a manifest signed with the
-project's key, and that both signatures hold, so breaking one algorithm
+project's key for the release you named with `--expect-release`, and that
+both signatures hold, so breaking one algorithm
 alone is not enough to forge it. It does not prove that the key was not
 stolen, that the source was free of bugs, or anything about a file not
 listed in the manifest. The macOS app is also signed and notarized by Apple

@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use offtray_release_sign::{
-    Manifest, ReleaseError, build_manifest, check_artifact, fingerprint, parse_public_key,
-    public_key_text, sign_manifest, verify_manifest,
+    Manifest, ReleaseError, build_manifest, check_artifact, check_release, fingerprint,
+    parse_public_key, public_key_text, sign_manifest, valid_release, verify_manifest,
 };
 use offtray_security::SecretString;
 use offtray_security::crypto::armor::MAX_ARMORED_BYTES;
@@ -36,14 +36,16 @@ Usage:
   offtray-release-sign sign --manifest FILE (--key-file FILE | --key-fd N)
                             [--passphrase-fd N] --out FILE
   offtray-release-sign verify --manifest FILE --signature FILE --public-key FILE
-                              [--artifacts DIR] [ARTIFACT...]
+                              --expect-release TAG [--artifacts DIR] [ARTIFACT...]
   offtray-release-sign fingerprint --public-key FILE
 
 The private key is sealed with a passphrase (Argon2id + AES-256-GCM). The
 passphrase is read from the terminal, or from descriptor N with
 --passphrase-fd; never from arguments or the environment.
 
-verify succeeds only if BOTH signatures verify under the public key, and
+verify succeeds only if BOTH signatures verify under the public key, the
+manifest is for exactly the release given with --expect-release (always pass
+the tag you meant to download: an old release is validly signed too), and
 every named artifact (or every listed one, with --artifacts) matches its
 size and SHA-512. Exit status: 0 verified/done, 1 failed, 2 usage error.
 ";
@@ -315,10 +317,25 @@ fn verify(mut p: lexopt::Parser) -> Result<(), Fail> {
     use lexopt::prelude::*;
     let (mut manifest_path, mut sig_path, mut key_path, mut dir, mut files) =
         (None, None, None, None, Vec::new());
+    let mut expect = None;
     while let Some(arg) = p.next()? {
         match arg {
             Long("manifest") => manifest_path = Some(path(p.value()?)),
             Long("signature") => sig_path = Some(path(p.value()?)),
+            Long("expect-release") => {
+                let tag = p
+                    .value()?
+                    .into_string()
+                    .ok()
+                    .filter(|t| valid_release(t))
+                    .ok_or_else(|| {
+                        Fail::Usage(
+                            "--expect-release takes a release tag (1-64 of A-Z a-z 0-9 . _ + -)"
+                                .into(),
+                        )
+                    })?;
+                expect = Some(tag);
+            }
             Long("public-key") => key_path = Some(path(p.value()?)),
             Long("artifacts") => dir = Some(path(p.value()?)),
             Value(v) => files.push(path(v)),
@@ -332,11 +349,28 @@ fn verify(mut p: lexopt::Parser) -> Result<(), Fail> {
     let signature = read_text(&sig_path, "signature")?;
     let bytes = read_manifest_bytes(&manifest_path)?;
     let m = verify_manifest(&public, &bytes, &signature)?;
+    // A validly signed manifest of another release (an older one, say) is
+    // refused before anything is reported as OK.
+    if let Some(tag) = &expect {
+        check_release(&m, tag)?;
+    }
     out(&format!(
-        "Signature OK: release {} manifest, key {} (Ed25519 and ML-DSA-65 both verify).",
+        "Signature OK: release {} manifest{}, key {} (Ed25519 and ML-DSA-65 both verify).",
         m.release,
+        if expect.is_some() {
+            " (as expected)"
+        } else {
+            ""
+        },
         fingerprint(&public)
     ));
+    if expect.is_none() {
+        say(&format!(
+            "warning: no --expect-release given. This is a validly signed manifest of release {},\n\
+             which may not be the release you meant to download. Pass --expect-release TAG.",
+            m.release
+        ));
+    }
     if let Some(dir) = &dir {
         files.extend(m.artifacts.iter().map(|a| dir.join(&a.name)));
     }

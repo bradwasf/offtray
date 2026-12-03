@@ -19,7 +19,7 @@ armour, passphrase input; built without passkeys) and `aws-lc-rs`
 offtray-release-sign keygen --private-out FILE --public-out FILE [--passphrase-fd N]
 offtray-release-sign manifest --release TAG --out FILE ARTIFACT...
 offtray-release-sign sign --manifest FILE (--key-file FILE | --key-fd N) [--passphrase-fd N] --out FILE
-offtray-release-sign verify --manifest FILE --signature FILE --public-key FILE [--artifacts DIR] [ARTIFACT...]
+offtray-release-sign verify --manifest FILE --signature FILE --public-key FILE --expect-release TAG [--artifacts DIR] [ARTIFACT...]
 offtray-release-sign fingerprint --public-key FILE
 ```
 
@@ -28,9 +28,18 @@ offtray-release-sign fingerprint --public-key FILE
   accepted on the command line or from the environment.
 - `sign` refuses a manifest that does not parse, and checks the new
   signature under the key's public key before writing it.
-- `verify` exits 0 only if both signatures verify and every named artifact
-  (or, with `--artifacts DIR`, every listed artifact in `DIR`) has the
-  listed size and SHA-512; 1 on any mismatch; 2 on a usage error.
+- `verify` exits 0 only if both signatures verify, the manifest's release
+  tag is exactly `--expect-release TAG`, and every named artifact (or, with
+  `--artifacts DIR`, every listed artifact in `DIR`) has the listed size and
+  SHA-512; 1 on any mismatch; 2 on a usage error. **Always pass
+  `--expect-release`** with the tag you meant to download: every past
+  release is validly signed too, so without it an older (or otherwise
+  unintended) release with its genuine manifest passes the check. Without
+  the flag `verify` still checks the signature and the files, and prints a
+  warning naming the release it found.
+- Library: `verify_manifest` checks both signatures and parses;
+  `check_release(&manifest, tag)` is the exact tag comparison
+  (`ReleaseError::WrongRelease`).
 
 ## Formats
 
