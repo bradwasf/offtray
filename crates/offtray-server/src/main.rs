@@ -69,7 +69,6 @@ fn main() {
             }
             Command::SetupCode(l) => commands::setup_code::setup_code(l).await,
             Command::Doctor { locate, backup } => commands::doctor::doctor(locate, backup).await,
-            Command::Backup { locate, out } => commands::backup::backup(locate, out).await,
             Command::Healthcheck(a) => commands::healthcheck::healthcheck(a).await,
             Command::Backup {
                 locate,
