@@ -91,6 +91,37 @@ provider copy is a replica that the engine pushes and watches.**
 - A provider that rewrites Message-IDs of stored drafts would make every
   pushed copy look foreign; this is a live-verification item, not assumed.
 
+## Verification
+
+Fixture-tested: the engine against the mock provider
+(`crates/offtray-engine/tests/drafts.rs`), the store
+(`crates/offtray-storage/tests/draft_sync.rs`), the IMAP adapter against the
+protocol fakes with and without UIDPLUS
+(`crates/offtray-provider-imap/tests/mutate_send.rs`), the Gmail adapter
+against `offtray-testkit-gmail` (`crates/offtray-provider-gmail/tests/send.rs`)
+and the composer statuses (`apps/web/e2e/compose.spec.ts`).
+
+Live checks are `NOT RUN`. Owner steps, with a dedicated test account for
+each of Gmail and one IMAP service that advertises UIDPLUS:
+
+1. Write a draft in Offtray, wait for "Saved to …", and confirm exactly one
+   copy appears in the provider's web mail Drafts; edit it twice more and
+   confirm there is still exactly one, with the latest text.
+2. Edit that draft in the web mail, then confirm Offtray shows the new text
+   after the next sync with no duplicate.
+3. Edit it in Offtray and in the web mail before Offtray syncs: confirm both
+   versions are kept and the composer says "Conflict: kept both versions".
+4. Create a draft in the web mail; confirm it appears in Offtray's Drafts and
+   opens in the composer. Delete one in the web mail; confirm it disappears.
+5. Send a synced draft and discard another; confirm neither remains in the
+   provider's Drafts and the sent message appears once.
+6. Quit the server between typing and "Saved to …", restart it, and confirm
+   one copy remains in the provider's Drafts.
+7. On an IMAP account without UIDPLUS, confirm drafts say "Draft saved on
+   this server" and nothing is written to the provider's Drafts or Trash.
+8. Check that the provider keeps Offtray's Message-ID on stored drafts (see
+   Consequences).
+
 ## Alternatives considered
 
 - **Provider as source of truth** (fetch the provider draft before every

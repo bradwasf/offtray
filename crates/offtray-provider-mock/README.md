@@ -40,7 +40,8 @@ adapter.connect(&cancel).await?;
 
 `MockProvider::capabilities()` reports exactly this and reflects missing
 folders: `.omit_mailboxes(&[SystemFolder::Archive, SystemFolder::Junk])`
-turns `archive` and `spam` off. `move` and `star` are always on,
+turns `archive` and `spam` off (`SystemFolder::Drafts` turns
+`server_drafts` off). `move` and `star` are always on,
 `server_search` and `create_mailbox` off, `push` and `send_as` on.
 `tls_info()` is `None` (there is no connection).
 
@@ -138,7 +139,8 @@ channel otherwise (no polling), returns `Quiet` after `wait_window`, fails
 `FetchRaw`, `Mutate`, `SaveDraft`, `DeleteDraft`, `Send`, `WaitForChanges`.
 An ambiguous send is accepted by the provider (it is in the sent log, a
 labels provider saved its Sent copy) but reported as `Unknown` with
-category `ambiguous`.
+category `ambiguous`. Likewise `ambiguous_next_draft_save(n)` stores the next
+`n` drafts but reports each save as an `ambiguous` error (ADR 0019 tests).
 
 **Live demo.** Off by default: no task, no timer. When on, one task parks
 on a timer of the server's clock (a Tokio timer, or a virtual sleeper that

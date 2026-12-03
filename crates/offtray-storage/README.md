@@ -130,6 +130,14 @@ missing one. Timestamps come from the injected `Clock` (`rx.now()`).
 | `one_time_codes`  | `active_count(purpose)`                                                                                                                                                                    | `insert(&NewOneTimeCode)` (the caller's id; duplicate id or hash refused), `take(hash, purposes)` -> `Option<OneTimeCodeRecord>` (atomically consumes an unused code, expired ones included: the caller reports them), `delete_purpose(purpose)` (cancel / replace), `delete_inactive`. Wrong guesses change nothing: redemption logic and policies are `offtray-security`'s `CodeManager`                                                                                                                            |
 | `owner`           | `enrolled()`, `enrolled_at()` (set once any session or passkey is created; never reset)                                                                                                    |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
+Draft sync (ADR 0019) adds to `drafts`: reads `sync_info(s)`, `due_pushes`,
+`next_push_at`, `provider_draft_messages`, `due_provider_deletes`,
+`next_provider_delete_at`, `provider_delete_marks`; writes `discard`,
+`schedule_push`, `begin_push`, `finish_push`, `fail_push`, `stop_push`,
+`link_copy`, `confirm_synced`, `detach_provider`, `adopt_provider`, `import`,
+`enqueue_provider_delete`, `finish_provider_delete`, `retry_provider_delete`,
+`prune_provider_deletes`.
+
 **Authentication tables.** Session tokens, recovery codes and one-time codes
 arrive as hashes computed by the security layer (32-64 bytes; anything else is
 refused, so a raw token cannot be stored by mistake). CSRF secrets and passkey
@@ -253,7 +261,7 @@ Notes and findings:
 
 ## Migrations
 
-`MIGRATIONS` is a numbered, forward-only list; `SCHEMA_VERSION` = 5. Each
+`MIGRATIONS` is a numbered, forward-only list; `SCHEMA_VERSION` = 6. Each
 migration runs in one `BEGIN IMMEDIATE` transaction with its `schema_version`
 row (mirrored to `PRAGMA user_version`); a failure rolls back completely
 (`StorageError::Migration`, tested by sabotaging migration 2); preflight
@@ -281,6 +289,11 @@ migration: append one.
 - 5: `render_blocks`: messages whose body exceeded the engine's work budget,
   per sanitizer version (`messages().render_block(id)`,
   `set_render_block(id, version, stage)`; removed with the message).
+- 6: provider draft synchronization (ADR 0019): `drafts` gains the copy's
+  token, sequence and Message-ID, the linked provider key, the pushed
+  revision, the push schedule and attempts, and `sync_conflict`;
+  `draft_provider_deletes` is the once-per-key delete queue (pending, done,
+  failed; finished rows are suppression marks, pruned after 30 days).
 
 ## Model, placement, views
 
@@ -302,9 +315,10 @@ Ported from the TypeScript store that preceded this crate.
 - `ViewCounts.unified[view]`: conversations with unread mail in each view
   (`unread` = `inbox`; `scheduled` = outbox items in `undo_window` or
   `scheduled`). `accounts[id]`: unread inbox conversations, every account
-  listed. `totals`: `drafts` = drafts-view conversations + app drafts never
-  stored at the provider (`provider_draft_key IS NULL`), `snoozed`, `pinned`,
-  `scheduled`.
+  listed. `totals`: `drafts` = drafts-view conversations + local drafts not
+  queued for sending, where a provider draft held by a local draft (linked,
+  keyed, carrying its token, or queued for deletion) is not counted again
+  (ADR 0019), `snoozed`, `pinned`, `scheduled`.
 - Aggregates are recomputed for every touched conversation before COMMIT.
   Conversations that become empty are deleted unless they hold app-local data
   (pin, non-normal priority, active snooze, a draft, an unapplied mutation).
@@ -360,7 +374,9 @@ against real encrypted files in temp directories (no SQLite mocks):
   reset, re-keying), `search` (incl. hostile input), `queues` (drafts,
   idempotent operations, mutation outbox, send jobs incl. **4 OS processes
   racing for 60 jobs** and **a process that aborts right after claiming**),
-  `auth`, `correspondents`, `accounts` (purge), `fixtures` (fixture packs),
+  `draft_sync` (push schedule, revision-guarded save records, the provider
+  delete queue and its marks, drafts counted once), `auth`,
+  `correspondents`, `accounts` (purge), `fixtures` (fixture packs),
   `concurrency` (long write vs. readers and the runtime, dropped futures,
   panics, closed store).
 
