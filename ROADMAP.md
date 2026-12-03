@@ -46,7 +46,10 @@ security review with all nine findings addressed. Details in
 
 - Mobile web app (PWA) on the owner's devices.
 - Microsoft accounts through a Microsoft Graph adapter.
-- Push notifications.
+- Push notifications on real devices: the server side and Settings ›
+  Notifications are built and tested against fakes
+  ([`docs/features/notifications.md`](docs/features/notifications.md)); they
+  need the PWA's service worker and the owner's device checklist.
 - Backups to a public-key recipient (hybrid ML-KEM-768 + X25519) and
   dual-signed (Ed25519 + ML-DSA-65) release manifests.
 - A container image.
