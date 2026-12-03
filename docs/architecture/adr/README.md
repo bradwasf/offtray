@@ -37,3 +37,4 @@ review as well.
 | [0016](0016-contract-source-of-truth.md)             | The HTTP contract has one source of truth; the Rust mirror is proven by tests         | accepted                             |
 | [0017](0017-synthetic-fixtures.md)                   | Synthetic fixtures only                                                               | accepted                             |
 | [0018](0018-no-pop3.md)                              | POP3 is not supported                                                                 | accepted                             |
+| [0019](0019-local-ai-loopback-only.md)               | Optional local AI: loopback only, no capabilities                                     | accepted                             |

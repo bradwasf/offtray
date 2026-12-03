@@ -12,6 +12,7 @@ connection that is not on this list, that is a bug: please report it
 | Your system's DNS resolver                    | Before connecting to a configured mail host                       | Name resolution (the system resolver)                        |
 | `oauth2.googleapis.com` (HTTPS)               | Gmail accounts only: token exchange, refresh, revocation          | OAuth with your own Google client                            |
 | `gmail.googleapis.com` (HTTPS)                | Gmail accounts only: sync, actions, sending                       | The Gmail API                                                |
+| Your local model server (loopback HTTP only)  | Local AI only, off by default: on "Test connection" and AI clicks | [Local AI](../features/local-ai.md): the address in Settings |
 
 Notes:
 
@@ -25,6 +26,11 @@ Notes:
 - Gmail endpoints are constants in the code; no URL from a response is ever
   used and redirects are never followed.
 - Demo mode makes no outbound connections.
+- **Local AI is off by default.** When the owner turns it on, the server
+  connects only to the model server address in Settings, which must be a
+  loopback address (`127.x.y.z`, `[::1]`, or `localhost` without a DNS
+  lookup); the connected peer is checked to be loopback, redirects are not
+  followed and there is no fallback. Nothing is sent without a click.
 - **Update checks are off** (`updateChecks: false` by default) and there is no
   update-check code. No telemetry, analytics, crash reports or phone-home.
 - Inbound: the server only listens (loopback by default, or the address you

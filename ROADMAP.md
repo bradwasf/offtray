@@ -34,6 +34,10 @@ security review with all nine findings addressed. Details in
   content. For Gmail this includes a real consent and token exchange from
   the sandboxed desktop app; its side up to Google is covered by the smoke
   test.
+- **Local AI against a real Ollama**: the optional local AI is built and
+  tested against a fake model server and the prompt-injection fixtures; run
+  the owner steps in
+  [`docs/features/local-ai.md`](docs/features/local-ai.md#verifying-with-a-real-model).
 - **Linux**: build, test and measure the server on Linux; correct
   [`docs/self-hosting/linux.md`](docs/self-hosting/linux.md).
 - **Signed, notarized macOS builds** once an Apple Developer ID exists (owner
@@ -52,8 +56,6 @@ security review with all nine findings addressed. Details in
 - A container image.
 - A public project website (documentation and releases only; it never hosts
   anyone's server).
-- Local AI features, designed against the prompt-injection fixtures: mail is
-  untrusted data and never an instruction.
 
 ## Not planned
 
