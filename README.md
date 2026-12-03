@@ -12,11 +12,12 @@ no OAuth broker and no telemetry. You bring your own hosting.
 > [!IMPORTANT]
 > **Status: pre-release, not ready for daily use.**
 >
-> - Nothing has been tested against a live mail provider. The IMAP/SMTP and
->   Gmail adapters are `fixture-tested` (against in-process protocol fakes and
->   a shared conformance suite); the provider presets are `implemented`. Gmail
->   is part of the server, tested end to end against a fake Gmail API, never
->   against Google.
+> - Nothing has been tested against a live mail provider. The IMAP/SMTP,
+>   Gmail and Microsoft Graph adapters are `fixture-tested` (against
+>   in-process protocol fakes and a shared conformance suite); the provider
+>   presets are `implemented`. Gmail and Microsoft accounts are part of the
+>   server, tested end to end against fake APIs, never against Google or
+>   Microsoft.
 > - There are no releases and no downloads. The only desktop builds are
 >   ad hoc signed local development builds you make yourself (there is no
 >   Apple Developer ID yet). On Linux the server builds and passes its tests
@@ -24,17 +25,23 @@ no OAuth broker and no telemetry. You bring your own hosting.
 > - An independent security review found 0 Critical, 0 High, 4 Medium and
 >   5 Low issues. They were fixed, and the reviewer verified the fixes in two
 >   further passes, which turned up one more Medium and two Low issues; at the
->   last verified commit nothing at Medium or above was open. One Low issue
->   fixed afterwards has not been re-verified
+>   last verified commit nothing at Medium or above was open. Two later
+>   reviews of the new code (backups, push, local AI, release signing,
+>   container, drafts, Microsoft) found 6 Low and 8 informational issues and
+>   nothing above; the fixes are not yet re-verified
 >   ([report](docs/security/review-2026-12.md)). This is a review, not a
 >   formal audit.
-> - Continuous integration runs on every change (macOS and Linux). The release
->   workflow has never run. What has and has not been tested is in the
+> - Continuous integration workflows exist for macOS and Linux but are
+>   switched off on GitHub during development; the same checks run locally
+>   (`make check`) before each merge. The release workflow has never run.
+>   What has and has not been tested is in the
 >   [acceptance matrix](docs/acceptance-matrix.md).
-> - The installable web app (PWA) is built and browser-tested, not yet
->   checked on a real iPhone or iPad. The public website, a container image,
->   Microsoft accounts, local AI features and push notifications are planned,
->   not built.
+> - Built and tested, not yet checked for real: the installable web app
+>   (PWA) and push notifications on an iPhone or iPad (tested in desktop
+>   browsers and against a fake push service), optional local AI (against a
+>   fake model server, not a real Ollama), the container image (never built:
+>   no container runtime was available), the systemd unit (never run on a
+>   host) and the public website (built, not deployed).
 >   See [`docs/implementation-status.md`](docs/implementation-status.md).
 
 ![The Offtray inbox with a conversation open, synthetic demo data, dark theme](docs/assets/screenshots/inbox-dark.png)
@@ -69,10 +76,9 @@ runs is your choice:
 
 In every case your devices reach **your** server at an address you choose, for
 example `http://127.0.0.1:8484` on the same machine or
-`https://offtray.<your-tailnet>.ts.net` over Tailscale. The project may
-publish a public website later; it would host documentation and releases
-only. It would never host, proxy or see your server, your mail or your
-credentials.
+`https://offtray.<your-tailnet>.ts.net` over Tailscale. The project website
+(built, not yet deployed) hosts documentation and releases only. It never
+hosts, proxies or sees your server, your mail or your credentials.
 
 Remote access is opt-in and private-network only: Tailscale Serve
 (recommended), your own HTTPS reverse proxy, or the built-in HTTPS listener
@@ -122,7 +128,7 @@ nothing is, yet). Details: [`docs/providers/`](docs/providers/README.md).
 | Any other IMAP + SMTP server           | Custom (optional separate SMTP user name)            | password or app password                                                                | `fixture-tested`                          |
 | Gmail / Google Workspace               | Gmail API, bring your own OAuth client               | OAuth (`gmail.modify` only)                                                             | `fixture-tested`                          |
 | Demo mailbox                           | built-in mock provider                               | none                                                                                    | `fixture-tested`                          |
-| Microsoft (Outlook.com, Microsoft 365) | Microsoft Graph                                      |                                                                                         | planned, not built                        |
+| Microsoft (Outlook.com, Microsoft 365) | Microsoft Graph, bring your own app registration     | OAuth with PKCE (`Mail.ReadWrite`, `Mail.Send`)                                         | `fixture-tested`                          |
 | POP3-only accounts, AOL preset, Proton | see [not supported](docs/providers/not-supported.md) |                                                                                         |                                           |
 
 ## Security and privacy
@@ -166,11 +172,15 @@ Summary; the full model is in [`docs/security/`](docs/security/README.md) and
   recorded per account and the UI shows whether each connection is hybrid
   post-quantum. Data at rest uses 256-bit symmetric keys. Hybrid KEM
   (ML-KEM-768 + X25519) and hybrid signature (Ed25519 + ML-DSA-65) helpers
-  exist for backup recipients and signed manifests, which are not built yet.
+  are used for backups to an offline recipient key (X-Wing) and for signed
+  release manifests.
   Apple code signing, WebAuthn passkeys and Tailscale/WireGuard are not
   post-quantum and are outside the project's control.
 - **No telemetry.** The server talks only to the mail providers you configure
-  (and Google's OAuth and Gmail endpoints for Gmail accounts). Update checks
+  (Google's OAuth and Gmail endpoints for Gmail accounts, Microsoft's sign-in
+  and Graph endpoints for Microsoft accounts), to a local Ollama on the same
+  machine if you turn local AI on, and to your browsers' push services if you
+  turn notifications on (no mail content). Update checks
   are off and no update-check code exists. See
   [`docs/security/network-destinations.md`](docs/security/network-destinations.md).
 - An independent security review, with two rounds of fix verification, is

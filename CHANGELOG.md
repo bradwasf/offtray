@@ -48,6 +48,29 @@ once it makes releases. There are no releases yet.
   X25519): `backup --recipient`, `backup-key` (passphrase-sealed private key).
 - `offtray-release-sign`: release manifests signed with Ed25519 and
   ML-DSA-65, and a release workflow job that signs when a key is configured.
+- Microsoft accounts (Outlook.com and Microsoft 365) through Microsoft Graph
+  with your own Entra app registration: OAuth with PKCE, delta sync,
+  immutable ids, MIME send and drafts; composed into the server (default-on
+  `graph` feature) with an add-account form (ADR 0024).
+- Provider draft sync (ADR 0023): drafts are saved to the provider and
+  changes made elsewhere come back, for Gmail and for IMAP servers with
+  UIDPLUS; the composer shows the draft's sync state.
+- Installable web app (PWA): manifest, a service worker that caches the app
+  shell only (never `/api`), an offline page and an update prompt; layouts
+  for phones, foldables and tablets with swipe actions and safe areas.
+- Web Push "New email" notifications without mail content (RFC 8291, 8188
+  and 8292 through AWS-LC), opt-in per device in Settings › Notifications
+  (ADR 0022).
+- Optional local AI through an Ollama server on the same machine
+  (loopback only, off by default): summaries, action items, label
+  suggestions and suggested replies, with prompt-injection fixtures
+  (ADR 0019).
+- Container image (distroless, non-root, no shell) with a hardened Compose
+  example and smoke-test script, a sandboxed systemd unit, and
+  `offtray-server healthcheck` and `backup-key`.
+- The public project website (`apps/website`): documentation and releases
+  only, strict CSP, no third-party requests.
+- App and website icons.
 - Outbox decisions: "delivery uncertain" sends offer It was sent / Restore
   draft, overdue scheduled sends offer Send now / Restore draft.
 - `offtray-server doctor --backup DIR` verifies a backup; `backup` states what
@@ -124,6 +147,24 @@ Fixes for the independent review of December 2026
   log.
 - F-08: the mock provider's data module is tracked.
 - F-09: release binaries and the desktop bundle carry no build-machine paths.
+
+Fixes for the reviews of the build-out and of the Microsoft Graph adapter
+(same report):
+
+- F-13: a restore signs every device out and deletes unused one-time codes
+  and push subscriptions.
+- F-14: release manifests are signed only for release builds of a version
+  tag; `offtray-release-sign verify --expect-release` pins the expected tag.
+- F-15: a restore authenticates the backup manifest before writing anything
+  and reads every entry with a size bound, without following links.
+- G-01: a draft is deleted on Microsoft Graph only if it is unchanged since
+  it was checked (`If-Match`).
+- G-02: Graph next and delta links must match the exact Graph path shape and
+  an allowlist of query parameters.
+- G-03: `Retry-After` is capped at 15 minutes for Gmail and Microsoft.
+- I-13, I-14, I-15, G-05: signing secrets stay out of child processes;
+  changing where local AI connects needs a recent sign-in; the container
+  needs Docker Engine 28; a tenant is passed only to Microsoft.
 
 ### Removed
 
