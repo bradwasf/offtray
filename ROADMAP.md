@@ -47,8 +47,6 @@ security review with all nine findings addressed. Details in
 - Mobile web app (PWA) on the owner's devices.
 - Microsoft accounts through a Microsoft Graph adapter.
 - Push notifications.
-- Backups to a public-key recipient (hybrid ML-KEM-768 + X25519) and
-  dual-signed (Ed25519 + ML-DSA-65) release manifests.
 - A container image.
 - A public project website (documentation and releases only; it never hosts
   anyone's server).
@@ -67,10 +65,10 @@ broker or telemetry.
 Small, real tasks found while writing the documentation. Each is
 self-contained; open an issue to claim one.
 
-1. Add an automated test for the manual restore procedure in
-   [`docs/self-hosting/server.md`](docs/self-hosting/server.md), or a
-   `restore` command.
+1. Re-authorise an account in place (new credentials for an existing
+   account, keeping its local data). Today, after a restore, an account
+   without credentials has to be removed and added again.
 
 The earlier items (a README for `packages/contracts`, the stale `legacy/...`
-paths, the `setup-code.txt` case on the claim screen and in the CLI help, and
-Outlook on the desktop welcome screen) are done.
+paths, the `setup-code.txt` case on the claim screen and in the CLI help,
+Outlook on the desktop welcome screen, and a `restore` command) are done.
