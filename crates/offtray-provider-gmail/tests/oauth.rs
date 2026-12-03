@@ -34,6 +34,7 @@ fn begin_request(redirect: &str) -> OAuthBeginRequest {
         client_id: CLIENT_ID.to_owned(),
         client_secret: Some(CLIENT_SECRET.to_owned()),
         redirect_uri: redirect.to_owned(),
+        tenant: None,
     }
 }
 

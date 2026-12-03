@@ -14,6 +14,8 @@ connection that is not on this list, that is a bug: please report it
 | `gmail.googleapis.com` (HTTPS)                | Gmail accounts only: sync, actions, sending                       | The Gmail API                                                |
 | Your local model server (loopback HTTP only)  | Local AI only, off by default: on "Test connection" and AI clicks | [Local AI](../features/local-ai.md): the address in Settings |
 | Push services (HTTPS), see the note below     | Only after you turn notifications on for a device; on new mail    | "New email" Web Push to that device (opt-in)                 |
+| `login.microsoftonline.com` (HTTPS)           | Microsoft accounts only: token exchange and refresh               | OAuth with your own Microsoft Entra app                      |
+| `graph.microsoft.com` (HTTPS)                 | Microsoft accounts only: sync, actions, sending                   | Microsoft Graph                                              |
 
 Notes:
 
@@ -22,6 +24,14 @@ Notes:
   `oauth2.googleapis.com` (best effort). A build cannot point the adapter
   anywhere else: test endpoints exist only in test builds
   (`crates/offtray-server/tests/gmail.rs` checks this).
+- Microsoft endpoints are contacted only when a Microsoft account exists or
+  is being added. Removing a Microsoft account contacts nothing: Microsoft
+  has no revocation endpoint for a public client, so the tokens are deleted
+  locally and you remove the app's consent yourself (see
+  [the Microsoft guide](../providers/microsoft.md)). A build cannot point the
+  adapter anywhere else (`crates/offtray-server/tests/graph.rs` checks this).
+  Graph's `nextLink`/`deltaLink` URLs are followed only after checking they
+  point at `graph.microsoft.com`; redirects are never followed.
 - `accounts.google.com` is the consent page. Offtray builds the link; **your
   browser** opens it, the server does not connect to it.
 - Gmail endpoints are constants in the code; no URL from a response is ever
@@ -53,6 +63,7 @@ Notes:
 | Hosts of remote images in a message | Only after you choose "Load images" for that message                                 |
 | A link's destination                | Only after you click it and confirm the destination dialog; it opens in your browser |
 | `accounts.google.com`               | Only when you click the sign-in link while adding a Gmail account                    |
+| `login.microsoftonline.com`         | Only when you click the sign-in link while adding a Microsoft account                |
 
 The UI uses system fonts and bundled assets: no CDN, no remote fonts, no
 analytics. The desktop app enforces this with a content rule list that blocks

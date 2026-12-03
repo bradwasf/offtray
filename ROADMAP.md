@@ -9,7 +9,7 @@ comes next and why.
 
 The real-server end-to-end suite, the desktop app with the real server, the
 Gmail adapter inside the server (and in the desktop app up to Google's consent
-page), the `Makefile` front door with path-clean
+page), the Microsoft Graph adapter inside the server (against a fake), the `Makefile` front door with path-clean
 release builds, audits and `THIRD_PARTY_NOTICES.md`, and an independent
 security review with all nine findings addressed. Details in
 [`docs/implementation-status.md`](docs/implementation-status.md).
@@ -33,7 +33,8 @@ security review with all nine findings addressed. Details in
   `fixture-tested` to `live-tested` one by one, recording results without
   content. For Gmail this includes a real consent and token exchange from
   the sandboxed desktop app; its side up to Google is covered by the smoke
-  test.
+  test. For Microsoft, the owner steps are in
+  [`docs/providers/microsoft.md`](docs/providers/microsoft.md).
 - **Local AI against a real Ollama**: the optional local AI is built and
   tested against a fake model server and the prompt-injection fixtures; run
   the owner steps in
@@ -57,7 +58,6 @@ security review with all nine findings addressed. Details in
 
 ## Later: planned, not started
 
-- Microsoft accounts through a Microsoft Graph adapter.
 - Push notifications on real devices: the server side and Settings ›
   Notifications are built and tested against fakes
   ([`docs/features/notifications.md`](docs/features/notifications.md)); they

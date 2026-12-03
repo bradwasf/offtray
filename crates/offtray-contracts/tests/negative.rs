@@ -461,6 +461,27 @@ fn discriminated_unions_reject_bad_tags() {
     rejects::<ServerEvent>(json!({"type": 1}));
     rejects::<CreateAccountRequest>(json!({"provider": "outlook"}));
     rejects::<CreateAccountRequest>(json!({"provider": "microsoft-graph"}));
+    rejects::<CreateAccountRequest>(
+        json!({"provider": "microsoft-graph", "authorizationId": "a", "clientSecret": "s"}),
+    );
+    for bad in [
+        "",
+        "Common",
+        "bad tenant",
+        "example",
+        "-x.example.com",
+        "x..test",
+    ] {
+        rejects::<StartOAuthRequest>(json!({
+            "provider": "microsoft-graph",
+            "clientId": "00000000-0000-4000-8000-00000000c1d0",
+            "tenant": bad,
+        }));
+        assert!(schema_rejects(
+            &component_pointer("MicrosoftTenant"),
+            &json!(bad)
+        ));
+    }
     rejects::<CreateAccountRequest>(json!({"dataset": "demo"}));
     // a valid tag with another variant's fields
     rejects::<CreateAccountRequest>(json!({"provider": "gmail", "dataset": "demo"}));

@@ -382,12 +382,15 @@ export class FakeAuth {
 
   /* -------------------------------------------------------------- oauth */
 
-  startOAuth(clientId: string): OAuthAuthorization {
+  startOAuth(clientId: string, tenant?: string): OAuthAuthorization {
     const authorizationId = `oau_${randomId(9)}`;
     const state = randomId(16);
+    const authorizationUrl = tenant
+      ? `https://login.example.com/${encodeURIComponent(tenant)}/oauth2/v2.0/authorize?client_id=${encodeURIComponent(clientId)}&state=${state}`
+      : `https://accounts.example.com/o/authorize?client_id=${encodeURIComponent(clientId)}&state=${state}`;
     const a = {
       authorizationId,
-      authorizationUrl: `https://accounts.example.com/o/authorize?client_id=${encodeURIComponent(clientId)}&state=${state}`,
+      authorizationUrl,
       redirectUri: `http://127.0.0.1:${this.host.listen.port}/api/v1/oauth/callback`,
       status: 'pending' as const,
       emailAddress: null,

@@ -906,6 +906,14 @@ export const examples: Record<string, ExampleGroup> = {
       name: 'gmail named',
       value: { provider: 'gmail', authorizationId: 'auth-01JK3V7Q9Z', displayName: 'Personal' },
     },
+    {
+      name: 'microsoft',
+      value: {
+        provider: 'microsoft-graph',
+        authorizationId: 'auth-01JK3V7Q9Z',
+        displayName: 'Work',
+      },
+    },
   ),
   AccountTestResult: group(
     c.AccountTestResult,
@@ -1188,6 +1196,32 @@ export const examples: Record<string, ExampleGroup> = {
       },
     },
     { name: 'public client', value: { provider: 'gmail', clientId: 'synthetic-client-id' } },
+    {
+      name: 'microsoft tenant',
+      value: {
+        provider: 'microsoft-graph',
+        clientId: '00000000-0000-4000-8000-00000000c1d0',
+        tenant: 'consumers',
+      },
+    },
+  ),
+  MicrosoftTenant: group(
+    c.MicrosoftTenant,
+    { name: 'any account', value: 'common' },
+    { name: 'tenant id', value: '00000000-0000-4000-8000-0000000000aa' },
+    { name: 'tenant domain', value: 'contoso.example.com' },
+  ),
+  MicrosoftAccountRequest: group(
+    c.MicrosoftAccountRequest,
+    { name: 'minimal', value: { provider: 'microsoft-graph', authorizationId: 'auth-01JK3V7Q9Z' } },
+    {
+      name: 'named',
+      value: {
+        provider: 'microsoft-graph',
+        authorizationId: 'auth-01JK3V7Q9Z',
+        displayName: 'Work',
+      },
+    },
   ),
   OAuthRedirect: group(c.OAuthRedirect, {
     name: 'loopback',

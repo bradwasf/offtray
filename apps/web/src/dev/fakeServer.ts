@@ -314,8 +314,14 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       case 'getOAuthRedirect':
         return json(200, { redirectUri: auth.oauthRedirectUri() });
       case 'startOAuth': {
-        const b = body as { clientId: string };
-        return json(200, auth.startOAuth(b.clientId));
+        const b = body as { provider: string; clientId: string; tenant?: string };
+        return json(
+          200,
+          auth.startOAuth(
+            b.clientId,
+            b.provider === 'microsoft-graph' ? (b.tenant ?? 'common') : undefined,
+          ),
+        );
       }
       case 'getOAuthAuthorization':
         return json(200, auth.pollOAuth(p.authorizationId ?? ''));
@@ -437,6 +443,22 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
               automaticSentCopy: true,
             },
             {
+              id: 'microsoft',
+              name: 'Outlook.com / Microsoft 365',
+              provider: 'microsoft-graph',
+              status: 'fixture-tested',
+              domains: ['outlook.example.com'],
+              imap: null,
+              smtp: null,
+              authMethods: ['oauth2'],
+              helpUrl: 'https://learn.example.com/register-an-app',
+              notes: [
+                'Uses your own Microsoft Entra app registration (a public client, no secret); nothing is brokered by the project.',
+                'Microsoft saves sent messages itself.',
+              ],
+              automaticSentCopy: true,
+            },
+            {
               id: 'oauth-sample',
               name: 'Sample OAuth provider',
               provider: 'gmail',
@@ -536,7 +558,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
           emailAddress?: string;
           authorizationId?: string;
         };
-        if (req.provider === 'gmail')
+        if (req.provider === 'gmail' || req.provider === 'microsoft-graph')
           req.emailAddress = auth.consumeOAuth(req.authorizationId ?? '');
         const template = seedAccounts(Date.now())[req.provider === 'mock' ? 0 : 0] as Account;
         const n = db.accounts.length;
@@ -545,10 +567,20 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
           ...template,
           id,
           provider:
-            req.provider === 'mock' ? 'mock' : req.provider === 'gmail' ? 'gmail' : 'imap-smtp',
+            req.provider === 'mock' ||
+            req.provider === 'gmail' ||
+            req.provider === 'microsoft-graph'
+              ? req.provider
+              : 'imap-smtp',
           displayName:
             req.displayName ??
-            (req.provider === 'mock' ? 'Demo' : req.provider === 'gmail' ? 'Gmail' : 'New account'),
+            (req.provider === 'mock'
+              ? 'Demo'
+              : req.provider === 'gmail'
+                ? 'Gmail'
+                : req.provider === 'microsoft-graph'
+                  ? 'Outlook'
+                  : 'New account'),
           emailAddress: req.emailAddress ?? 'demo@example.com',
           colorIndex: (n * 3 + 2) % 8,
           identities: template.identities.map((i) => ({

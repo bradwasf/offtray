@@ -42,3 +42,4 @@ review as well.
 | [0021](0021-signed-release-manifests.md)             | Release manifests signed with Ed25519 and ML-DSA-65                                     | accepted, implementation in progress |
 | [0022](0022-web-push.md)                             | Web Push notifications with standard encryption and minimal content                     | accepted                             |
 | [0023](0023-provider-draft-sync.md)                  | Provider draft synchronization                                                          | accepted                             |
+| [0024](0024-microsoft-graph-adapter.md)              | Microsoft accounts through Microsoft Graph with a bring-your-own public client          | accepted                             |

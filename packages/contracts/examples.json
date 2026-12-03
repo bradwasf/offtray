@@ -722,6 +722,14 @@
           "displayName": "Personal",
           "provider": "gmail"
         }
+      },
+      {
+        "name": "microsoft",
+        "value": {
+          "authorizationId": "auth-01JK3V7Q9Z",
+          "displayName": "Work",
+          "provider": "microsoft-graph"
+        }
       }
     ],
     "CreateDraftRequest": [
@@ -1352,6 +1360,25 @@
           "unread": false
         }
       }
+    ],
+    "MicrosoftAccountRequest": [
+      {
+        "name": "minimal",
+        "value": { "authorizationId": "auth-01JK3V7Q9Z", "provider": "microsoft-graph" }
+      },
+      {
+        "name": "named",
+        "value": {
+          "authorizationId": "auth-01JK3V7Q9Z",
+          "displayName": "Work",
+          "provider": "microsoft-graph"
+        }
+      }
+    ],
+    "MicrosoftTenant": [
+      { "name": "any account", "value": "common" },
+      { "name": "tenant id", "value": "00000000-0000-4000-8000-0000000000aa" },
+      { "name": "tenant domain", "value": "contoso.example.com" }
     ],
     "OAuthAuthorization": [
       {
@@ -2181,6 +2208,14 @@
       {
         "name": "public client",
         "value": { "clientId": "synthetic-client-id", "provider": "gmail" }
+      },
+      {
+        "name": "microsoft tenant",
+        "value": {
+          "clientId": "00000000-0000-4000-8000-00000000c1d0",
+          "provider": "microsoft-graph",
+          "tenant": "consumers"
+        }
       }
     ],
     "SupportStatus": [{ "name": "one", "value": "live-tested" }],

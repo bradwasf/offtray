@@ -521,6 +521,7 @@ async fn dummy_adapter_runs_the_pull_sync_loop() {
             client_id: "client".into(),
             client_secret: Some("synthetic-secret".into()),
             redirect_uri: "http://127.0.0.1:1/api/v1/oauth/callback".into(),
+            tenant: None,
         })
         .unwrap();
     assert!(!format!("{begin:?}").contains("synthetic"));

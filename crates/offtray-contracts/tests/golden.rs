@@ -166,6 +166,10 @@ components! {
     "StartOAuthRequest" => StartOAuthRequest,
     "OAuthRedirect" => OAuthRedirect,
     "OAuthAuthorization" => OAuthAuthorization,
+    // microsoft
+    "MicrosoftTenant" => offtray_contracts::microsoft::MicrosoftTenant,
+    // The tagged variant of CreateAccountRequest.
+    "MicrosoftAccountRequest" => CreateAccountRequest,
     // events
     "ServerEvent" => ServerEvent,
     // ai
