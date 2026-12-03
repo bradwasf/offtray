@@ -367,3 +367,57 @@ async fn drafts_are_created_replaced_and_deleted_only_when_drafts() {
         .unwrap_err();
     assert_eq!(e.category, ErrorCategory::Permanent);
 }
+
+/// Review G-01: a draft sent (or edited) by another client between the
+/// "is it a draft?" check and the `DELETE` is not removed: the delete
+/// carries the checked etag and Graph refuses it.
+#[tokio::test]
+async fn a_draft_that_changes_before_the_delete_is_kept() {
+    let fake = std::sync::Arc::new(common::fake().await);
+    let a = common::connected(&fake).await;
+    let cancel = CancellationToken::new();
+    let saved = a
+        .adapter
+        .save_draft(
+            SaveDraftRequest {
+                raw: message("race1", OWNER, "rowan@mailbox.example", ""),
+                replace_key: None,
+            },
+            &cancel,
+        )
+        .await
+        .unwrap();
+    let id = saved.key.split('~').nth(1).unwrap().to_owned();
+    let hold = fake.inject(Fault::new(
+        FaultMatch::route(Route::MessageDelete),
+        FaultAction::Stall,
+    ));
+    let adapter = std::sync::Arc::clone(&a.adapter);
+    let key = saved.key.clone();
+    let task =
+        tokio::spawn(async move { adapter.delete_draft(&key, &CancellationToken::new()).await });
+    // Wait until the DELETE has reached the fake, then "send" the draft from
+    // another client: it moves to Sent Items with the same immutable id.
+    for _ in 0..500 {
+        if fake
+            .requests()
+            .iter()
+            .any(|r| r.route == Route::MessageDelete)
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let sent = fake.well_known_id("sentitems").unwrap();
+    assert!(fake.move_message(&id, &sent));
+    fake.mailbox(|m| {
+        if let Some(msg) = m.messages.get_mut(&id) {
+            msg.is_draft = false;
+        }
+    });
+    fake.remove_fault(hold);
+    let e = task.await.unwrap().unwrap_err();
+    assert_eq!(e.category, ErrorCategory::Conflict);
+    assert!(fake.message(&id).is_some(), "the sent message must survive");
+    assert_eq!(fake.deletes().len(), 0);
+}

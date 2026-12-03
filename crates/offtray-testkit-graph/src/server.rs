@@ -15,7 +15,7 @@ use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
-use hyper::header::{AUTHORIZATION, CONTENT_TYPE, HOST, LOCATION, RETRY_AFTER};
+use hyper::header::{AUTHORIZATION, CONTENT_TYPE, HOST, IF_MATCH, LOCATION, RETRY_AFTER};
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -630,6 +630,8 @@ struct Req {
     content_type: Option<String>,
     /// `scheme://host` the client addressed.
     origin: String,
+    /// `If-Match` precondition, if any.
+    if_match: Option<String>,
     body: Bytes,
 }
 
@@ -651,6 +653,7 @@ async fn handle(inner: &Inner, req: Request<Incoming>) -> Result<Reply, Dropped>
     let host = header(HOST);
     let bearer = header(AUTHORIZATION).and_then(|h| h.strip_prefix("Bearer ").map(str::to_owned));
     let content_type = header(CONTENT_TYPE);
+    let if_match = header(IF_MATCH);
     let prefer = req
         .headers()
         .get_all("prefer")
@@ -690,6 +693,7 @@ async fn handle(inner: &Inner, req: Request<Incoming>) -> Result<Reply, Dropped>
         prefer,
         content_type,
         origin: format!("{}://{}", inner.scheme, host.unwrap_or_default()),
+        if_match,
         body,
     };
     if let Some((action, mut release)) = fault {
@@ -1056,9 +1060,20 @@ fn api(mailbox: &mut Mailbox, req: &Req, link_origin: &str, profile_mail: Option
             }
         }
         Route::MessageDelete => {
-            let Some(was_draft) = mailbox.messages.get(&id).map(|m| m.is_draft) else {
+            let Some((was_draft, seq)) = mailbox.messages.get(&id).map(|m| (m.is_draft, m.seq))
+            else {
                 return not_found();
             };
+            // Like Graph: a stale `If-Match` refuses the delete.
+            if let Some(etag) = &req.if_match
+                && *etag != format!("W/\"CQAAABYAAAD{seq}\"")
+            {
+                return err(
+                    412,
+                    "ErrorIrresolvableConflict",
+                    "The change key does not match.",
+                );
+            }
             mailbox.deletes.push(DeleteRecord {
                 id: id.clone(),
                 was_draft,

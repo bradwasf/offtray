@@ -384,6 +384,12 @@ No Microsoft SDK or MSAL, no OpenSSL, no `native-tls`, no `ring`.
   sessions).
 - Mutations go one request per message (no JSON batching).
 - No search delegation, folder creation, send-as or push.
+- `DELETE` is documented to move an item to Recoverable Items; that this
+  also holds for consumer (Outlook.com) mailboxes is not verified.
+- Next and delta links are bound to the Graph origin and path shape, not to
+  the folder that started the round.
+- A `Bcc` added for envelope-only recipients is not yet checked against a
+  live mailbox (whether Graph keeps it out of the delivered copies).
 - National clouds (`login.microsoftonline.us`, `graph.microsoft.us`, ...)
   are not supported.
 

@@ -26,18 +26,23 @@ pub(crate) fn safe_code(code: &str) -> String {
         .collect()
 }
 
-/// `Retry-After` as delta seconds or an HTTP date.
+/// The longest provider `Retry-After` honoured. A larger value (a faulty
+/// edge or proxy answering `Retry-After: 86400`) would otherwise hold every
+/// request of the account, sends included, for a day; the engine retries
+/// again after at most this long.
+pub(crate) const MAX_RETRY_AFTER: Duration = Duration::from_mins(15);
+
+/// `Retry-After` as delta seconds or an HTTP date, at most [`MAX_RETRY_AFTER`].
 pub(crate) fn retry_after(headers: &HeaderMap) -> Option<Duration> {
     let value = headers.get(RETRY_AFTER)?.to_str().ok()?.trim();
-    if let Ok(secs) = value.parse::<u64>() {
-        return Some(Duration::from_secs(secs.min(86_400)));
-    }
-    let at = httpdate::parse_http_date(value).ok()?;
-    Some(
+    let d = if let Ok(secs) = value.parse::<u64>() {
+        Duration::from_secs(secs)
+    } else {
+        let at = httpdate::parse_http_date(value).ok()?;
         at.duration_since(SystemTime::now())
             .unwrap_or(Duration::ZERO)
-            .min(Duration::from_hours(24)),
-    )
+    };
+    Some(d.min(MAX_RETRY_AFTER))
 }
 
 /// `error.code` of a Graph error body.
@@ -227,6 +232,25 @@ mod tests {
     use offtray_contracts::ErrorCategory;
 
     use super::*;
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn retry_after_is_capped() {
+        let mut h = HeaderMap::new();
+        h.insert(
+            RETRY_AFTER,
+            hyper::header::HeaderValue::from_static("86400"),
+        );
+        assert_eq!(retry_after(&h), Some(MAX_RETRY_AFTER));
+        let far = httpdate::fmt_http_date(SystemTime::now() + Duration::from_hours(48));
+        h.insert(
+            RETRY_AFTER,
+            hyper::header::HeaderValue::from_str(&far).unwrap(),
+        );
+        assert_eq!(retry_after(&h), Some(MAX_RETRY_AFTER));
+        h.insert(RETRY_AFTER, hyper::header::HeaderValue::from_static("7"));
+        assert_eq!(retry_after(&h), Some(Duration::from_secs(7)));
+    }
 
     fn body(code: &str) -> Vec<u8> {
         format!(r#"{{"error":{{"code":"{code}","message":"x <b>secret</b>"}}}}"#).into_bytes()

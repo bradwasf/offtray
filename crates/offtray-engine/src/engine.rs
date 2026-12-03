@@ -224,7 +224,11 @@ impl MailEngine for Engine {
                 client_id: request.client_id.clone(),
                 client_secret: request.client_secret.clone(),
                 redirect_uri: redirect_uri.clone(),
-                tenant: request.tenant.clone().map(String::from),
+                // Only Microsoft has tenants; any other provider ignores one.
+                tenant: match kind {
+                    ProviderKind::MicrosoftGraph => request.tenant.clone().map(String::from),
+                    _ => None,
+                },
             })
             .map_err(|e| error::provider_error(&e))?;
         let id = offtray_security::tokens::random_id()

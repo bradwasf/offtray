@@ -2,7 +2,7 @@
 //! a provider response or a user supplies is ever used as a request target
 //! except Graph's own `@odata.nextLink` / `@odata.deltaLink`, and those are
 //! followed only after their origin and path are checked against the Graph
-//! origin configured here (see `links.rs`). Tests can point the endpoints
+//! origin configured here (see `link_target` in `api.rs`). Tests can point the endpoints
 //! at a local fake only through the `test-endpoints` feature (plain HTTP is
 //! allowed only towards loopback addresses).
 

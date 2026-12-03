@@ -114,7 +114,8 @@ async fn a_long_hold_fails_fast_without_a_request() {
         .await
         .unwrap_err();
     assert_eq!(e.category, ErrorCategory::RateLimited);
-    assert!(e.retry_after.is_some_and(|d| d > Duration::from_mins(50)));
+    // A one-hour `Retry-After` is held for the 15-minute cap.
+    assert!(e.retry_after.is_some_and(|d| d > Duration::from_mins(14)));
     assert!(started.elapsed() < Duration::from_millis(200));
     assert_eq!(fake.requests().len(), n, "no request while the hold lasts");
 }

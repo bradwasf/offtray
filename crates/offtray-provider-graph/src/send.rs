@@ -113,7 +113,17 @@ pub(crate) async fn delete_draft(
         )
         .with_diagnostic("draft:not-a-draft"));
     }
-    inner.api.delete_message(id, cancel).await?;
+    // Delete only the version that was checked: if the draft is sent or
+    // edited elsewhere in between, Graph refuses (412 -> conflict) and the
+    // item stays where the owner can see it.
+    let etag = current.etag.as_deref().filter(|e| is_etag(e));
+    if etag.is_none() {
+        warn!(
+            op = "delete_draft",
+            "no etag on the draft; deleting without a precondition"
+        );
+    }
+    inner.api.delete_message(id, etag, cancel).await?;
     Ok(())
 }
 
@@ -301,6 +311,12 @@ pub(crate) async fn send(
             Ok(rejected(e.category, &e.message))
         }
     }
+}
+
+/// A plausible `@odata.etag` (printable ASCII, bounded): it goes into a
+/// request header verbatim.
+fn is_etag(e: &str) -> bool {
+    !e.is_empty() && e.len() <= 256 && e.bytes().all(|b| (0x20..0x7f).contains(&b))
 }
 
 #[cfg(test)]

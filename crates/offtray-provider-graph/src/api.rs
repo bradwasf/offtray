@@ -118,6 +118,9 @@ pub(crate) struct MessageJson {
     pub is_read: Option<bool>,
     #[serde(default)]
     pub is_draft: Option<bool>,
+    /// `@odata.etag`: changes whenever the item changes (edited, sent).
+    #[serde(default, rename = "@odata.etag")]
+    pub etag: Option<String>,
     #[serde(default)]
     pub flag: Option<FlagJson>,
     #[serde(default)]
@@ -249,6 +252,8 @@ struct Call {
     detached: bool,
     kind: CallKind,
     page_size: Option<usize>,
+    /// `If-Match` precondition (an `@odata.etag` read just before).
+    if_match: Option<String>,
 }
 
 impl Call {
@@ -265,6 +270,7 @@ impl Call {
             detached: false,
             kind: CallKind::Normal,
             page_size: None,
+            if_match: None,
         }
     }
 
@@ -299,19 +305,79 @@ pub(crate) fn link_target(origin: &Origin, link: &str, kind: LinkKind) -> Option
     if !same_origin {
         return None;
     }
-    let path = url.path().to_ascii_lowercase();
-    let folders_prefix = format!("{}/me/mailfolders", GRAPH_VERSION.to_ascii_lowercase());
-    let path_ok = match kind {
-        LinkKind::Folders => path == format!("{folders_prefix}/delta"),
-        LinkKind::Messages => {
-            path.starts_with(&folders_prefix)
-                && path.ends_with("/messages/delta")
-                && !path.contains("/../")
+    // Exact segments, compared on the raw (still percent-encoded) path so an
+    // encoded `/` or `.` cannot hide a traversal; the folder id, decoded,
+    // must be a plain Graph id.
+    let segs: Vec<&str> = url.path().strip_prefix('/')?.split('/').collect();
+    let lit = |s: &str, want: &str| s.eq_ignore_ascii_case(want);
+    let head_ok = segs.len() >= 3
+        && lit(segs[0], GRAPH_VERSION.trim_start_matches('/'))
+        && lit(segs[1], "me");
+    let path_ok = head_ok
+        && match kind {
+            LinkKind::Folders => {
+                segs.len() == 4 && lit(segs[2], "mailfolders") && lit(segs[3], "delta")
+            }
+            LinkKind::Messages => match segs.len() {
+                // /v1.0/me/mailfolders('<id>')/messages/delta
+                5 => {
+                    lit(segs[3], "messages")
+                        && lit(segs[4], "delta")
+                        && segs[2]
+                            .get(..13)
+                            .is_some_and(|p| p.eq_ignore_ascii_case("mailfolders('"))
+                        && segs[2].ends_with("')")
+                        && segs[2].len() > 15
+                        && folder_id_ok(&segs[2][13..segs[2].len() - 2])
+                }
+                // /v1.0/me/mailfolders/<id>/messages/delta
+                6 => {
+                    lit(segs[2], "mailfolders")
+                        && folder_id_ok(segs[3])
+                        && lit(segs[4], "messages")
+                        && lit(segs[5], "delta")
+                }
+                _ => false,
+            },
+        };
+    // Exactly one paging token, and only parameters Graph itself puts in
+    // delta links (no `$expand` or anything else smuggled in).
+    let mut tokens = 0;
+    let mut query_ok = true;
+    for (name, _) in url.query_pairs() {
+        match name.as_ref() {
+            "$skiptoken" | "$deltatoken" => tokens += 1,
+            "$select" | "$top" | "$filter" | "$orderby" | "changeType" => {}
+            _ => query_ok = false,
         }
-    };
-    let query = url.query().unwrap_or_default().to_ascii_lowercase();
-    let token_ok = query.contains("skiptoken=") || query.contains("deltatoken=");
-    (path_ok && token_ok).then(|| url[Position::BeforePath..Position::AfterQuery].to_owned())
+    }
+    (path_ok && query_ok && tokens == 1)
+        .then(|| url[Position::BeforePath..Position::AfterQuery].to_owned())
+}
+
+/// A folder id taken from a link path segment: percent-decoded, it must be
+/// a plain Graph id (so no `.`, `\\`, quotes or controls).
+fn folder_id_ok(raw: &str) -> bool {
+    let mut out = Vec::with_capacity(raw.len());
+    let b = raw.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = |c: u8| (c as char).to_digit(16);
+            let (Some(h), Some(l)) = (
+                b.get(i + 1).copied().and_then(hex),
+                b.get(i + 2).copied().and_then(hex),
+            ) else {
+                return false;
+            };
+            out.push(u8::try_from(h * 16 + l).unwrap_or(0));
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    std::str::from_utf8(&out).is_ok_and(is_graph_id)
 }
 
 /// Graph API of one account.
@@ -363,6 +429,9 @@ impl Api {
         let mut headers = vec![("prefer", IMMUTABLE_IDS.to_owned())];
         if let Some(n) = c.page_size {
             headers.push(("prefer", format!("odata.maxpagesize={n}")));
+        }
+        if let Some(etag) = &c.if_match {
+            headers.push(("if-match", etag.clone()));
         }
         let mut auth_retry = true;
         let mut transport_retry = c.idempotent;
@@ -666,11 +735,15 @@ impl Api {
     }
 
     /// `DELETE /me/messages/{id}` (moves the item to Recoverable Items; it
-    /// is never `permanentDelete`). Used only for drafts. `Ok(false)` when
+    /// is never `permanentDelete`). Used only for drafts, with `If-Match`
+    /// set to the etag read when the item was confirmed to be a draft, so an
+    /// item that changed in between (sent from another client) is not
+    /// removed: Graph answers 412, reported as a conflict. `Ok(false)` when
     /// it does not exist.
     pub(crate) async fn delete_message(
         &self,
         id: &str,
+        if_match: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<bool, ProviderError> {
         if !is_graph_id(id) {
@@ -678,6 +751,7 @@ impl Api {
         }
         let c = Call {
             method: Method::DELETE,
+            if_match: if_match.map(str::to_owned),
             ..Call::get(
                 "draft_delete",
                 &format!("/messages/{}", encode_id(id)),
@@ -776,6 +850,16 @@ mod tests {
             )
             .is_some()
         );
+        // The path form, an id with base64 characters (one percent-encoded),
+        // and the parameters Graph may carry along.
+        assert!(
+            link_target(
+                &o,
+                "https://graph.microsoft.com/v1.0/me/mailFolders/AQMk%2BAD%3D/messages/delta?$select=id&$deltatoken=x",
+                LinkKind::Messages
+            )
+            .is_some()
+        );
         for bad in [
             "http://graph.microsoft.com/v1.0/me/mailfolders('a')/messages/delta?$skiptoken=x",
             "https://graph.microsoft.com.evil.example/v1.0/me/mailfolders('a')/messages/delta?$skiptoken=x",
@@ -792,6 +876,16 @@ mod tests {
             "https://graph.microsoft.com/v1.0/users/x/mailfolders('a')/messages/delta?$skiptoken=x",
             "https://graph.microsoft.com/v1.0/me/mailfolders('a')/messages/delta?$skiptoken=x y",
             "/v1.0/me/mailfolders('a')/messages/delta?$skiptoken=x",
+            // Review G-02: encoded traversal, look-alike segments, extra or
+            // look-alike query parameters, two tokens.
+            "https://graph.microsoft.com/v1.0/me/mailfolders/..%2F..%2Fusers%2Fv/messages/delta?$skiptoken=x",
+            "https://graph.microsoft.com/v1.0/me/mailfolders('..%2Fx')/messages/delta?$skiptoken=x",
+            "https://graph.microsoft.com/v1.0/me/mailFoldersX/y/messages/delta?$skiptoken=x",
+            "https://graph.microsoft.com/v1.0/me/mailfolders/a/b/messages/delta?$skiptoken=x",
+            "https://graph.microsoft.com/v1.0/me/mailfolders('a')/messages/delta?foo=1&notskiptoken=x",
+            "https://graph.microsoft.com/v1.0/me/mailfolders('a')/messages/delta?$expand=x&$skiptoken=x",
+            "https://graph.microsoft.com/v1.0/me/mailfolders('a')/messages/delta?$skiptoken=x&$deltatoken=y",
+            "https://graph.microsoft.com/v1.0/me/mailfolders('a')/messages/deltaX?$skiptoken=x",
         ] {
             assert!(link_target(&o, bad, LinkKind::Messages).is_none(), "{bad}");
         }
