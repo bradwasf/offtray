@@ -302,3 +302,34 @@ async fn the_archive_round_trips_and_refuses_malformed_input() {
     ));
     let _ = backup::tighten_tree(&out3);
 }
+
+#[tokio::test]
+async fn a_backup_records_the_schema_a_restore_checks_against_this_build() {
+    let t = open_test_store().await;
+    // A database written by a newer build (simulated): the manifest and the
+    // snapshot both report its schema, which `restore` compares with
+    // SCHEMA_VERSION before it opens anything.
+    let newer = i64::from(SCHEMA_VERSION) + 1;
+    t.raw()
+        .execute(
+            "INSERT INTO schema_version (version, name, applied_at) VALUES (?1, 'future', 0)",
+            [newer],
+        )
+        .unwrap();
+    let backup = t.dir.path().join("backup");
+    let report = t.store.backup(&backup).await.unwrap();
+    assert_eq!(i64::from(report.manifest.schema_version), newer);
+    let db_key = key(&t.db_key);
+    let manifest = read_manifest(&backup, &db_key).unwrap();
+    assert_eq!(i64::from(manifest.schema_version), newer);
+    let staging = t.dir.path().join("restored");
+    copy_verified(&backup, &staging, &manifest).unwrap();
+    let info = snapshot_info(&staging.join("mail.db"), &db_key).unwrap();
+    assert_eq!(i64::from(info.schema_version), newer);
+    // This build refuses to open it.
+    assert!(
+        Store::open(options(&staging, &t.db_key, &t.blob_key, &t.clock))
+            .await
+            .is_err()
+    );
+}

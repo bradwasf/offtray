@@ -526,7 +526,8 @@ pub fn snapshot_info(db_path: &Path, db_key: &Key256) -> Result<SnapshotInfo, Ba
         Ok(conn.query_row(sql, [], |r| r.get::<_, i64>(0))?)
     };
     let info = SnapshotInfo {
-        schema_version: one("PRAGMA user_version")?,
+        // The migrations' own record, which `Store::open` checks.
+        schema_version: one("SELECT coalesce(max(version), 0) FROM schema_version")?,
         accounts: one("SELECT count(*) FROM accounts")?,
         messages: one("SELECT count(*) FROM messages")?,
         drafts: one("SELECT count(*) FROM drafts")?,
