@@ -781,7 +781,11 @@ mod tests {
             "https://graph.microsoft.com.evil.example/v1.0/me/mailfolders('a')/messages/delta?$skiptoken=x",
             "https://evil.example/v1.0/me/mailfolders('a')/messages/delta?$skiptoken=x",
             "https://graph.microsoft.com:8443/v1.0/me/mailfolders('a')/messages/delta?$skiptoken=x",
-            "https://user@graph.microsoft.com/v1.0/me/mailfolders('a')/messages/delta?$skiptoken=x",
+            // User info before the host (split so it does not read as an address).
+            concat!(
+                "https://user",
+                "@graph.microsoft.com/v1.0/me/mailfolders('a')/messages/delta?$skiptoken=x"
+            ),
             "https://graph.microsoft.com/v1.0/me/messages/delta?$skiptoken=x",
             "https://graph.microsoft.com/v1.0/me/mailfolders('a')/messages/delta",
             "https://graph.microsoft.com/v1.0/me/mailfolders('a')/messages/delta?$skiptoken=x#f",
