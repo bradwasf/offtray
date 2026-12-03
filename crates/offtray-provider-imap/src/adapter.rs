@@ -139,9 +139,9 @@ pub(crate) fn map_capabilities(
         // A copy is offered only when COPYUID reports its new key.
         copy: server.uidplus,
         star: true,
-        // Replacing or deleting a draft needs UID EXPUNGE, or MOVE to a trash folder.
-        server_drafts: role(MailboxRole::Drafts)
-            && (server.uidplus || (server.r#move && role(MailboxRole::Trash))),
+        // Replacing or deleting a draft removes exactly one UID with
+        // UIDPLUS `UID EXPUNGE`; without it drafts stay local (ADR 0019).
+        server_drafts: role(MailboxRole::Drafts) && server.uidplus,
         server_search: false,
         push: server.idle,
         automatic_sent_copy,
