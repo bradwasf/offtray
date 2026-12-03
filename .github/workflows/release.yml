@@ -367,6 +367,10 @@ jobs:
   sign-manifest:
     name: signed release manifest
     needs: build
+    # Only a real release is signed: a release tag (checked against
+    # project.config.json below) built with the Apple signing credentials.
+    # Branch runs and unsigned development builds never get a signed manifest.
+    if: github.ref_type == 'tag' && needs.build.outputs.label == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: release
@@ -423,24 +427,35 @@ jobs:
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
           RELEASE_SIGNING_PASSPHRASE: ${{ secrets.RELEASE_SIGNING_PASSPHRASE }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          # Move the secrets out of the environment before any child process
+          # runs; they reach the tool only through descriptors 3 and 4.
+          signing_key="$RELEASE_SIGNING_KEY"
+          signing_passphrase="$RELEASE_SIGNING_PASSPHRASE"
+          unset RELEASE_SIGNING_KEY RELEASE_SIGNING_PASSPHRASE
           tool=target/release/offtray-release-sign
           version="$(node -p "require('./project.config.json').version")"
           tag="v${version}"
-          [ "$LABEL" = release ] || tag="${tag}-${LABEL}"
+          if [ "$LABEL" != release ] || [ "$REF_NAME" != "$tag" ]; then
+            echo "::error::refusing to sign: ref $REF_NAME, label $LABEL, expected tag $tag with a release build"
+            exit 1
+          fi
           mkdir -p signed
           "$tool" manifest --release "$tag" --out signed/offtray-release-manifest.txt dist/*.tar.gz dist/*.dmg
           "$tool" sign --manifest signed/offtray-release-manifest.txt \
             --key-fd 3 --passphrase-fd 4 --out signed/offtray-release-manifest.sig \
-            3< <(printf '%s\n' "$RELEASE_SIGNING_KEY") 4< <(printf '%s\n' "$RELEASE_SIGNING_PASSPHRASE")
+            3< <(printf '%s\n' "$signing_key") 4< <(printf '%s\n' "$signing_passphrase")
+          unset signing_key signing_passphrase
           published=docs/security/offtray-release-signing.pub
           {
             echo "## Release manifest"
             echo
             if [ -f "$published" ]; then
               "$tool" verify --manifest signed/offtray-release-manifest.txt \
-                --signature signed/offtray-release-manifest.sig --public-key "$published" --artifacts dist
+                --signature signed/offtray-release-manifest.sig --public-key "$published" --artifacts dist \
+                --expect-release "$tag"
               echo "Signed (Ed25519 and ML-DSA-65) and verified against the published key \`$published\`, fingerprint \`$("$tool" fingerprint --public-key "$published")\`."
             else
               echo "Signed (Ed25519 and ML-DSA-65). **No published public key** at \`$published\` to check it against: commit one before announcing signed releases."

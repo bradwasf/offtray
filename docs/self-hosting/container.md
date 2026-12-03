@@ -37,6 +37,14 @@ a native install with systemd instead, see [Linux](linux.md).
 - Docker Engine with the Compose plugin (`docker compose version`). The
   steps assume **rootful** Docker; for rootless Docker or Podman see
   [other runtimes](#other-runtimes).
+- **Docker Engine 28.0 or later.** Older versions let other machines on the
+  same local network reach a port published on `127.0.0.1` (or the
+  container's own address) by routing packets to it directly. If you must use
+  an older Docker, add a host firewall rule that drops traffic to the
+  container network from anything but the host itself. Either way the mail
+  API still needs a signed-in session, but enrolment and sign-in screens
+  would be reachable, and every client shares one rate-limit bucket because
+  all traffic arrives from the bridge gateway address.
 - To build the image: `git`, about 4 GB of free memory and 10 GB of disk for
   the build (Rust compiles everything once; later builds reuse the cache).
   The running server needs far less (about 30 MB of memory when idle).
