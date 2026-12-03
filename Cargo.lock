@@ -2245,6 +2245,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "offtray-provider-graph"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "aws-lc-rs",
+ "base64 0.23.1",
+ "bytes",
+ "form_urlencoded",
+ "http-body-util",
+ "httpdate",
+ "hyper",
+ "hyper-util",
+ "log",
+ "mail-parser",
+ "offtray-contracts",
+ "offtray-provider-graph",
+ "offtray-testkit",
+ "offtray-testkit-graph",
+ "offtray-tls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-log",
+ "tracing-subscriber",
+ "url",
+]
+
+[[package]]
 name = "offtray-provider-imap"
 version = "0.1.0"
 dependencies = [
@@ -2398,6 +2427,25 @@ dependencies = [
  "rcgen",
  "rustls",
  "serde",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
+name = "offtray-testkit-graph"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.23.1",
+ "bytes",
+ "form_urlencoded",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "offtray-tls",
+ "rcgen",
+ "rustls",
  "serde_json",
  "tokio",
  "tokio-rustls",
