@@ -991,7 +991,10 @@ export const routes = {
     auth: 'session',
     response: AiSettings,
   }),
-  /** Rejects an endpoint that is not loopback (`validation_failed` on `endpoint`). */
+  /**
+   * Rejects an endpoint that is not loopback (`validation_failed` on `endpoint`).
+   * Changing the endpoint or turning AI on needs a recent sign-in (`forbidden`).
+   */
   updateAiSettings: route({
     method: 'PUT',
     path: '/ai/settings',

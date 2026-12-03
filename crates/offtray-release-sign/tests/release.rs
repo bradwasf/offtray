@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use offtray_release_sign::{
-    CONTEXT, Manifest, ReleaseError, build_manifest, check_artifact, fingerprint, parse_public_key,
-    public_key_text, sign_manifest, verify_manifest,
+    CONTEXT, Manifest, ReleaseError, build_manifest, check_artifact, check_release, fingerprint,
+    parse_public_key, public_key_text, sign_manifest, verify_manifest,
 };
 use offtray_security::crypto::armor::{self, labels};
 use offtray_security::crypto::hybrid_sig::{HybridSigningKeyPair, hybrid_sign};
@@ -62,6 +62,25 @@ fn a_signed_manifest_verifies_and_matches_the_artifacts() {
     assert_eq!(pk, kp.public_key);
     assert_eq!(fingerprint(&pk), fingerprint(&kp.public_key));
     assert_eq!(fingerprint(&pk).len(), 4 * 8 + 3);
+}
+
+#[test]
+fn only_the_expected_release_is_accepted() {
+    let dir = tempfile::tempdir().unwrap();
+    let (kp, manifest, sig, _) = signed(dir.path());
+    let m = verify_manifest(&kp.public_key, &manifest, &sig).unwrap();
+    check_release(&m, "v0.1.0").unwrap();
+    // Exact match only: another release, another spelling, a prefix.
+    for other in ["v0.2.0", "0.1.0", "v0.1.0-rc1", "V0.1.0", "v0.1"] {
+        assert!(
+            matches!(
+                check_release(&m, other),
+                Err(ReleaseError::WrongRelease { ref signed, ref expected })
+                    if signed == "v0.1.0" && expected == other
+            ),
+            "{other}"
+        );
+    }
 }
 
 #[test]
@@ -192,6 +211,7 @@ fn text(o: &Output) -> String {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // one end-to-end sequence
 fn the_command_line_signs_and_verifies() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
@@ -264,11 +284,36 @@ fn the_command_line_signs_and_verifies() {
             .output()
             .unwrap()
     };
-    let o = verify(&["--artifacts".as_ref(), dist.as_os_str()]);
+    let expect =
+        |tag: &str| -> Vec<std::ffi::OsString> { vec!["--expect-release".into(), tag.into()] };
+    let mut args = expect("v0.1.0");
+    args.extend(["--artifacts".into(), dist.clone().into_os_string()]);
+    let refs: Vec<&std::ffi::OsStr> = args.iter().map(std::ffi::OsString::as_os_str).collect();
+    let o = verify(&refs);
     assert!(o.status.success(), "{}", text(&o));
     assert!(text(&o).contains("Ed25519 and ML-DSA-65 both verify"));
+    assert!(text(&o).contains("release v0.1.0 manifest (as expected)"));
+    assert!(!text(&o).contains("warning"), "{}", text(&o));
+    // Without --expect-release: verified, with a warning to pass it.
     let o = verify(&[files[0].as_os_str()]);
     assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("no --expect-release"), "{}", text(&o));
+    // Another release than expected: refused (exit 1) before anything is OK.
+    let mut args = expect("v0.2.0");
+    args.push(files[0].clone().into_os_string());
+    let refs: Vec<&std::ffi::OsStr> = args.iter().map(std::ffi::OsString::as_os_str).collect();
+    let o = verify(&refs);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+    assert!(
+        text(&o).contains("is for release v0.1.0, not v0.2.0"),
+        "{}",
+        text(&o)
+    );
+    assert!(!text(&o).contains("Signature OK"), "{}", text(&o));
+    assert!(!text(&o).contains("  OK "), "{}", text(&o));
+    // A tag that is not a tag is a usage error.
+    let o = verify(&["--expect-release".as_ref(), "v0.1.0 ; x".as_ref()]);
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o));
 
     // A changed artifact fails verification (exit 1).
     std::fs::write(&files[0], b"synthetic server archivE").unwrap();

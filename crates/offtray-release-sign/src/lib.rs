@@ -64,6 +64,12 @@ pub enum ReleaseError {
     BadSignature,
     #[error("{name}: {problem}")]
     Artifact { name: String, problem: &'static str },
+    /// A validly signed manifest of another release (a downgrade or a
+    /// swapped download).
+    #[error(
+        "the signed manifest is for release {signed}, not {expected}: these are not the files you meant to download"
+    )]
+    WrongRelease { signed: String, expected: String },
     #[error("signing failed")]
     Sign,
     #[error("i/o error: {0}")]
@@ -96,6 +102,24 @@ fn allowed(s: &str, max: usize) -> bool {
 /// True for an acceptable artifact name.
 pub fn valid_name(name: &str) -> bool {
     allowed(name, 200) && !name.starts_with('.')
+}
+
+/// True for an acceptable release tag.
+pub fn valid_release(tag: &str) -> bool {
+    allowed(tag, 64)
+}
+
+/// Checks that a verified manifest is for exactly the release `expected`
+/// (byte-for-byte; `v0.1.0` and `0.1.0` differ).
+pub fn check_release(manifest: &Manifest, expected: &str) -> Result<(), ReleaseError> {
+    if manifest.release == expected {
+        Ok(())
+    } else {
+        Err(ReleaseError::WrongRelease {
+            signed: manifest.release.clone(),
+            expected: expected.to_owned(),
+        })
+    }
 }
 
 impl Manifest {
@@ -200,7 +224,7 @@ pub fn hash_file(path: &Path) -> io::Result<(u64, String)> {
 /// The manifest of `files` (named by their file names) for `release`.
 pub fn build_manifest(release: &str, files: &[&Path]) -> Result<Manifest, ReleaseError> {
     use ReleaseError::Manifest as M;
-    if !allowed(release, 64) {
+    if !valid_release(release) {
         return Err(M("bad release tag"));
     }
     let mut artifacts = Vec::with_capacity(files.len());

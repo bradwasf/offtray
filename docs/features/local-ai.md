@@ -31,6 +31,12 @@ model](#verifying-with-a-real-model)).
 5. Choose a **Model**. The AI buttons now appear in the reader and, when
    replying, in the composer.
 
+The address decides where conversation text is sent, so turning local AI on
+and changing the address need a recent sign-in on that device (within the
+last hour, or the desktop app), like other sensitive settings. Otherwise
+Offtray offers to sign you out so you can sign in again. Choosing a model
+and turning local AI off do not.
+
 Turn it off at any time with the same switch; the buttons disappear and no
 further requests are made.
 

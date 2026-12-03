@@ -35,9 +35,24 @@
 //! end     = 0x00 || BE64 number of entries
 //! ```
 //!
-//! Paths are the relative paths above (`/`-separated); anything else is
-//! refused, as are duplicates and data after `end`. Restoring unpacks into
-//! a new private directory and then checks it like a backup directory.
+//! Paths are the relative paths above (`/`-separated). `manifest.json`
+//! and `manifest.hmac` come first, in that order; the MAC is checked as
+//! soon as both are read, before any data is written. After them come
+//! exactly the files the authenticated manifest lists, in its order, each
+//! with its listed size; every file's SHA-512 is checked as it is written.
+//! Anything else (an unlisted, reordered, missing, larger or smaller entry,
+//! or data after `end`) is refused. Anyone holding the recipient public key
+//! can build a well-formed archive, so nothing in it is trusted before the
+//! manifest MAC verifies. Restoring unpacks into a new private directory
+//! and then checks it like a backup directory.
+//!
+//! # Reading backup directories
+//!
+//! Files of a backup directory are opened without following a final
+//! symbolic link (`O_NOFOLLOW`) and without blocking (`O_NONBLOCK`, so a
+//! FIFO cannot stall a restore), must be regular files, and are read only
+//! up to their listed size plus one byte: an oversize file is refused
+//! without being copied.
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
@@ -65,7 +80,9 @@ pub const MANIFEST_FILE: &str = "manifest.json";
 pub const MANIFEST_MAC_FILE: &str = "manifest.hmac";
 const FORMAT: &str = "offtray-backup";
 const FORMAT_VERSION: u32 = 1;
-const MAX_MANIFEST_BYTES: u64 = 256 * 1024 * 1024;
+/// About 280 bytes per listed file: room for some 60 000 blob files.
+const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_MAC_BYTES: u64 = 1024;
 const MAC_SALT: &[u8] = b"offtray-backup-manifest-v1";
 const MAC_INFO: &[u8] = b"manifest hmac-sha512";
 const ARCHIVE_MAGIC: &[u8; 4] = b"OTBA";
@@ -96,6 +113,10 @@ pub enum BackupError {
     Mismatch(String),
     #[error("the backup contains a file it does not list: {0}")]
     Unlisted(String),
+    /// A symbolic link, FIFO, device or other non-regular file where the
+    /// backup lists a file.
+    #[error("a file of the backup is not a regular file: {0}")]
+    NotRegular(String),
     #[error("the backup database is not encrypted")]
     PlaintextDatabase,
     #[error("the backup archive is malformed: {0}")]
@@ -329,26 +350,87 @@ pub(crate) fn manifest_entry(rel: String, size: u64, digest: &[u8; 64]) -> Manif
     }
 }
 
-fn read_bounded(path: &Path, max: u64) -> Result<Vec<u8>, BackupError> {
-    let f = match File::open(path) {
-        Ok(f) => f,
-        Err(e) if e.kind() == ErrorKind::NotFound => {
-            return Err(BackupError::NotABackup(
-                if path.ends_with(MANIFEST_MAC_FILE) {
-                    MANIFEST_MAC_FILE
-                } else {
-                    MANIFEST_FILE
-                },
-            ));
+/// Why [`open_regular`] refused a path.
+enum OpenError {
+    NotFound,
+    NotRegular,
+    Io(io::Error),
+}
+
+/// `O_NOFOLLOW | O_NONBLOCK` for [`OpenOptionsExt::custom_flags`].
+fn no_follow_flags() -> i32 {
+    let bits = (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits();
+    i32::try_from(bits).unwrap_or(0)
+}
+
+/// Opens `path` for reading if it is a regular file: a final symbolic
+/// link is not followed, a FIFO does not block, and a directory, FIFO,
+/// socket or device is refused. The parent directories inside `root` must
+/// be real directories, not links.
+fn open_regular(root: &Path, rel: &str) -> Result<File, OpenError> {
+    let mut dir = root.to_path_buf();
+    let parts: Vec<&str> = rel.split('/').collect();
+    if let Some((_, parents)) = parts.split_last() {
+        for part in parents {
+            dir.push(part);
+            match fs::symlink_metadata(&dir) {
+                Ok(m) if m.file_type().is_dir() => {}
+                Ok(_) => return Err(OpenError::NotRegular),
+                Err(e) if e.kind() == ErrorKind::NotFound => return Err(OpenError::NotFound),
+                Err(e) => return Err(OpenError::Io(e)),
+            }
         }
-        Err(e) => return Err(e.into()),
+    }
+    let path = rel_to_path(root, rel);
+    let file = match fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(no_follow_flags())
+        .open(&path)
+    {
+        Ok(f) => f,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Err(OpenError::NotFound),
+        Err(e) => {
+            // ELOOP from O_NOFOLLOW, or another refusal: a link is never
+            // read through.
+            return match fs::symlink_metadata(&path) {
+                Ok(m) if !m.file_type().is_file() => Err(OpenError::NotRegular),
+                _ => Err(OpenError::Io(e)),
+            };
+        }
     };
+    match file.metadata() {
+        Ok(m) if m.file_type().is_file() => Ok(file),
+        Ok(_) => Err(OpenError::NotRegular),
+        Err(e) => Err(OpenError::Io(e)),
+    }
+}
+
+/// [`open_regular`] for a file the manifest lists.
+fn open_listed(root: &Path, rel: &str) -> Result<File, BackupError> {
+    open_regular(root, rel).map_err(|e| match e {
+        OpenError::NotFound => BackupError::Missing(rel.to_owned()),
+        OpenError::NotRegular => BackupError::NotRegular(rel.to_owned()),
+        OpenError::Io(e) => BackupError::Io(e),
+    })
+}
+
+/// Reads at most `max` bytes from `input`; more is an error.
+fn read_capped(input: impl Read, max: u64) -> Result<Vec<u8>, BackupError> {
     let mut buf = Vec::new();
-    f.take(max + 1).read_to_end(&mut buf)?;
+    input.take(max + 1).read_to_end(&mut buf)?;
     if buf.len() as u64 > max {
         return Err(BackupError::ManifestInvalid("too large"));
     }
     Ok(buf)
+}
+
+fn read_bounded(dir: &Path, name: &'static str, max: u64) -> Result<Vec<u8>, BackupError> {
+    let f = open_regular(dir, name).map_err(|e| match e {
+        OpenError::NotFound => BackupError::NotABackup(name),
+        OpenError::NotRegular => BackupError::NotRegular(name.to_owned()),
+        OpenError::Io(e) => BackupError::Io(e),
+    })?;
+    read_capped(f, max)
 }
 
 /// Reads the manifest of the backup in `dir` and checks its MAC with
@@ -356,15 +438,24 @@ fn read_bounded(path: &Path, max: u64) -> Result<Vec<u8>, BackupError> {
 /// one database). The data files themselves are checked by
 /// [`copy_verified`] or [`verify_in_place`].
 pub fn read_manifest(dir: &Path, db_key: &Key256) -> Result<BackupManifest, BackupError> {
-    let bytes = read_bounded(&dir.join(MANIFEST_FILE), MAX_MANIFEST_BYTES)?;
-    let mac_text = read_bounded(&dir.join(MANIFEST_MAC_FILE), 1024)?;
-    let mac_text = std::str::from_utf8(&mac_text)
+    let bytes = read_bounded(dir, MANIFEST_FILE, MAX_MANIFEST_BYTES)?;
+    let mac_text = read_bounded(dir, MANIFEST_MAC_FILE, MAX_MAC_BYTES)?;
+    verify_manifest(&bytes, &mac_text, db_key)
+}
+
+/// Checks the MAC of `manifest.json` bytes, then parses and checks them.
+fn verify_manifest(
+    bytes: &[u8],
+    mac_text: &[u8],
+    db_key: &Key256,
+) -> Result<BackupManifest, BackupError> {
+    let mac_text = std::str::from_utf8(mac_text)
         .map_err(|_| BackupError::ManifestInvalid("manifest.hmac is not text"))?;
     let tag = unhex(mac_text.trim_end_matches('\n'))
         .filter(|t| t.len() == 64)
         .ok_or(BackupError::ManifestInvalid("manifest.hmac is malformed"))?;
-    hmac::verify(&mac_key(db_key)?, &bytes, &tag).map_err(|_| BackupError::ManifestRejected)?;
-    let manifest: BackupManifest = serde_json::from_slice(&bytes)
+    hmac::verify(&mac_key(db_key)?, bytes, &tag).map_err(|_| BackupError::ManifestRejected)?;
+    let manifest: BackupManifest = serde_json::from_slice(bytes)
         .map_err(|_| BackupError::ManifestInvalid("manifest.json does not parse"))?;
     if manifest.format != FORMAT {
         return Err(BackupError::ManifestInvalid("unknown format"));
@@ -444,18 +535,13 @@ pub fn copy_verified(
         ..CopyReport::default()
     };
     for entry in &manifest.files {
-        let src = rel_to_path(from, &entry.path);
-        let input = match File::open(&src) {
-            Ok(f) => f,
-            Err(e) if e.kind() == ErrorKind::NotFound => {
-                return Err(BackupError::Missing(entry.path.clone()));
-            }
-            Err(e) => return Err(e.into()),
-        };
+        let input = open_listed(from, &entry.path)?;
         let dst = rel_to_path(to, &entry.path);
         ensure_parent(to, &dst)?;
         let mut out = new_private_file(&dst)?;
-        let (n, digest) = copy_hashing(input, &mut out)?;
+        // One byte more than listed: an oversize file fails the size check
+        // without being copied whole.
+        let (n, digest) = copy_hashing(input.take(entry.size.saturating_add(1)), &mut out)?;
         out.sync_all()?;
         check(entry, n, &digest)?;
         report.files += 1;
@@ -487,14 +573,8 @@ pub fn check_in_place(
         }
     }
     for entry in &manifest.files {
-        let path = rel_to_path(dir, &entry.path);
-        let (n, digest) = match hash_file(&path) {
-            Ok(v) => v,
-            Err(e) if e.kind() == ErrorKind::NotFound => {
-                return Err(BackupError::Missing(entry.path.clone()));
-            }
-            Err(e) => return Err(e.into()),
-        };
+        let input = open_listed(dir, &entry.path)?;
+        let (n, digest) = copy_hashing(input.take(entry.size.saturating_add(1)), io::sink())?;
         check(entry, n, &digest)?;
         report.files += 1;
         report.bytes += n;
@@ -599,12 +679,93 @@ fn read_exact_or(
     })
 }
 
+/// One entry header of the archive: `None` at `end` (after checking its
+/// entry count against `entries`).
+fn next_entry(input: &mut impl Read, entries: u64) -> Result<Option<(String, u64)>, BackupError> {
+    let mut kind = [0u8; 1];
+    read_exact_or(input, &mut kind, "truncated")?;
+    match kind[0] {
+        0 => {
+            let mut n = [0u8; 8];
+            read_exact_or(input, &mut n, "truncated")?;
+            if u64::from_be_bytes(n) != entries {
+                return Err(archive_err("entry count does not match"));
+            }
+            return Ok(None);
+        }
+        1 => {}
+        _ => return Err(archive_err("unknown record")),
+    }
+    let mut len = [0u8; 2];
+    read_exact_or(input, &mut len, "truncated")?;
+    let len = usize::from(u16::from_be_bytes(len));
+    if len == 0 || len > MAX_PATH {
+        return Err(archive_err("bad path length"));
+    }
+    let mut raw = vec![0u8; len];
+    read_exact_or(input, &mut raw, "truncated")?;
+    let rel = String::from_utf8(raw).map_err(|_| archive_err("path is not UTF-8"))?;
+    let mut size = [0u8; 8];
+    read_exact_or(input, &mut size, "truncated")?;
+    Ok(Some((rel, u64::from_be_bytes(size))))
+}
+
+/// Reads the next entry, which must be `name` of at most `max` bytes,
+/// into memory.
+fn read_manifest_entry(
+    input: &mut impl Read,
+    entries: u64,
+    name: &'static str,
+    max: u64,
+) -> Result<Vec<u8>, BackupError> {
+    let Some((rel, size)) = next_entry(input, entries)? else {
+        return Err(archive_err("the manifest is missing"));
+    };
+    if rel != name {
+        return Err(archive_err("the manifest must come first"));
+    }
+    if size > max {
+        return Err(archive_err("manifest too large"));
+    }
+    let bytes = read_capped((&mut *input).take(size), size)?;
+    if bytes.len() as u64 != size {
+        return Err(archive_err("truncated"));
+    }
+    Ok(bytes)
+}
+
+/// An entry the manifest does not list. Its path is named only when it is
+/// one a backup may hold: the archive is not trusted, so its other text is
+/// never shown.
+fn unlisted(rel: String) -> BackupError {
+    if is_backup_data_path(&rel) || rel == MANIFEST_FILE || rel == MANIFEST_MAC_FILE {
+        BackupError::Unlisted(rel)
+    } else {
+        archive_err("path not allowed")
+    }
+}
+
+fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut f = new_private_file(path)?;
+    f.write_all(bytes)?;
+    f.sync_all()
+}
+
 /// Unpacks an archive stream into the new private directory `dir` (it must
-/// be empty). Then reads `input` to its end, so an authenticated stream
-/// verifies its final segment. Check the result with [`read_manifest`] and
-/// [`verify_in_place`]. On error, `dir` may hold a partial copy: the caller
-/// removes it.
-pub fn unpack(input: &mut impl Read, dir: &Path) -> Result<CopyReport, BackupError> {
+/// be empty) and returns its authenticated manifest.
+///
+/// `manifest.json` and `manifest.hmac` must come first and are checked
+/// with `db_key` before anything else is written; then exactly the files
+/// the manifest lists, in its order, each with its listed size and
+/// SHA-512. Then reads `input` to its end, so an authenticated stream
+/// verifies its final segment. The manifest files are written too: check
+/// the result with [`verify_in_place`]. On error, `dir` may hold a partial
+/// copy: the caller removes it.
+pub fn unpack(
+    input: &mut impl Read,
+    dir: &Path,
+    db_key: &Key256,
+) -> Result<(BackupManifest, CopyReport), BackupError> {
     db::ensure_private_dir(dir)?;
     if fs::read_dir(dir)?.next().is_some() {
         return Err(StorageError::Validation("restore staging directory must be empty").into());
@@ -617,56 +778,43 @@ pub fn unpack(input: &mut impl Read, dir: &Path) -> Result<CopyReport, BackupErr
     if head[4] != ARCHIVE_VERSION || head[5..] != [0, 0, 0] {
         return Err(archive_err("unsupported archive version"));
     }
-    let mut seen = BTreeSet::new();
+    let bytes = read_manifest_entry(input, 0, MANIFEST_FILE, MAX_MANIFEST_BYTES)?;
+    let mac_text = read_manifest_entry(input, 1, MANIFEST_MAC_FILE, MAX_MAC_BYTES)?;
+    let manifest = verify_manifest(&bytes, &mac_text, db_key)?;
+    write_private(&dir.join(MANIFEST_FILE), &bytes)?;
+    write_private(&dir.join(MANIFEST_MAC_FILE), &mac_text)?;
+
     let mut report = CopyReport::default();
-    loop {
-        let mut kind = [0u8; 1];
-        read_exact_or(input, &mut kind, "truncated")?;
-        match kind[0] {
-            0 => {
-                let mut n = [0u8; 8];
-                read_exact_or(input, &mut n, "truncated")?;
-                if u64::from_be_bytes(n) != report.files {
-                    return Err(archive_err("entry count does not match"));
-                }
-                break;
-            }
-            1 => {}
-            _ => return Err(archive_err("unknown record")),
+    let mut entries = 2u64;
+    for entry in &manifest.files {
+        let Some((rel, size)) = next_entry(input, entries)? else {
+            return Err(BackupError::Missing(entry.path.clone()));
+        };
+        if rel != entry.path {
+            return Err(if manifest.files.iter().any(|f| f.path == rel) {
+                archive_err("entries are not in the manifest's order")
+            } else {
+                unlisted(rel)
+            });
         }
-        let mut len = [0u8; 2];
-        read_exact_or(input, &mut len, "truncated")?;
-        let len = usize::from(u16::from_be_bytes(len));
-        if len == 0 || len > MAX_PATH {
-            return Err(archive_err("bad path length"));
-        }
-        let mut raw = vec![0u8; len];
-        read_exact_or(input, &mut raw, "truncated")?;
-        let rel = String::from_utf8(raw).map_err(|_| archive_err("path is not UTF-8"))?;
-        if !(is_backup_data_path(&rel) || rel == MANIFEST_FILE || rel == MANIFEST_MAC_FILE) {
-            return Err(archive_err("path not allowed"));
-        }
-        if !seen.insert(rel.clone()) {
-            return Err(archive_err("path repeated"));
-        }
-        let mut size = [0u8; 8];
-        read_exact_or(input, &mut size, "truncated")?;
-        let size = u64::from_be_bytes(size);
-        if (rel == MANIFEST_FILE && size > MAX_MANIFEST_BYTES)
-            || (rel == MANIFEST_MAC_FILE && size > 1024)
-        {
-            return Err(archive_err("manifest too large"));
+        if size != entry.size {
+            return Err(BackupError::Mismatch(rel));
         }
         let dst = rel_to_path(dir, &rel);
         ensure_parent(dir, &dst)?;
         let mut out = new_private_file(&dst)?;
-        let (n, _) = copy_hashing((&mut *input).take(size), &mut out)?;
+        let (n, digest) = copy_hashing((&mut *input).take(size), &mut out)?;
         if n != size {
             return Err(archive_err("truncated"));
         }
+        check(entry, n, &digest)?;
         out.sync_all()?;
+        entries += 1;
         report.files += 1;
         report.bytes += n;
+    }
+    if let Some((rel, _)) = next_entry(input, entries)? {
+        return Err(unlisted(rel));
     }
     let mut probe = [0u8; 1];
     loop {
@@ -677,9 +825,7 @@ pub fn unpack(input: &mut impl Read, dir: &Path) -> Result<CopyReport, BackupErr
             Err(e) => return Err(e.into()),
         }
     }
-    // The manifest files are not data files.
-    report.files = report.files.saturating_sub(2);
-    Ok(report)
+    Ok((manifest, report))
 }
 
 /// Sets 0700 on `dir` and 0600 on every file below it (after a restore).
