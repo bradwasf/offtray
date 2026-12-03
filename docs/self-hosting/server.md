@@ -395,7 +395,7 @@ Set `[backup]` in `offtray.toml` and `run` writes backups by itself:
 directory = "/Volumes/Backup/offtray"
 interval_hours = 24
 keep = 7
-# recipient = "/Users/me/.config/offtray/recipient.pub"   # optional
+# recipient = "/path/to/recipient.pub"   # optional
 ```
 
 - Each backup is a new entry `offtray-backup-YYYYMMDDTHHMMSSZ` (a directory),
