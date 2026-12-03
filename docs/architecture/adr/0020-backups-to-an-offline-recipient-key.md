@@ -22,7 +22,13 @@ producing build) and `manifest.hmac`, HMAC-SHA-512 of the manifest under
 make or check it. Restoring refuses a manifest that does not verify and any
 listed file that is missing or differs. It copies only listed files: an
 unlisted file in a backup directory is left behind and counted, one inside
-an encrypted archive is refused.
+an encrypted archive is refused. Anyone with the recipient public key can
+build a well-formed archive, so an archive must start with `manifest.json`
+and `manifest.hmac`; the MAC is checked before any data is written, and
+then only the listed files are accepted, in the manifest's order and at
+their listed sizes. Files of a backup directory must be regular files (no
+links, FIFOs or devices) and are read only up to their listed size plus one
+byte.
 
 **Recipient encryption.** `backup --recipient PUBLIC_KEY` packs the backup
 directory into one archive (a flat record format, `OTBA`) and encrypts it to

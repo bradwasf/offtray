@@ -281,13 +281,12 @@ async fn stage_archive(
             .map_err(|_| Failure::new("The private key cannot be used."))?;
         let mut reader = RecipientStreamReader::new(input, &header, &xkey)
             .map_err(|_| Failure::new("The backup could not be decrypted with this key."))?;
-        unpack(&mut reader, &staging).map_err(|e| match e {
+        let (manifest, _) = unpack(&mut reader, &staging, &key).map_err(|e| match e {
             offtray_storage::BackupError::Io(io) => Failure::new(format!(
                 "The encrypted backup is damaged, truncated or was modified ({io})."
             )),
             other => backup_failure(&other),
         })?;
-        let manifest = read_manifest(&staging, &key).map_err(|e| backup_failure(&e))?;
         let copy = verify_in_place(&staging, &manifest).map_err(|e| backup_failure(&e))?;
         let info =
             snapshot_info(&staging.join(MAIN_DB_FILE), &key).map_err(|e| backup_failure(&e))?;

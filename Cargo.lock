@@ -2474,6 +2474,7 @@ dependencies = [
  "aws-lc-rs",
  "offtray-contracts",
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

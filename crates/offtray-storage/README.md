@@ -10,7 +10,9 @@ messages and attachments sealed with AES-256-GCM (chunked, streaming) under a
 Depends on `offtray-contracts` only among workspace crates. Third-party:
 `rusqlite` (bundled SQLCipher), `aws-lc-rs` (AES-256-GCM, HKDF-SHA-512,
 CSPRNG), `tokio` (`rt`, `sync`), `serde`, `serde_json`, `thiserror`,
-`zeroize`, `async-trait`. All MIT / Apache-2.0 / ISC; see "Build matrix" for
+`zeroize`, `async-trait`, `rustix` (`fs`: `O_NOFOLLOW`/`O_NONBLOCK` for
+backup files; Apache-2.0 WITH LLVM-exception / MIT). All MIT / Apache-2.0 /
+ISC; see "Build matrix" for
 the SQLCipher sources' licenses.
 
 ```rust
@@ -96,7 +98,8 @@ store.backup(dir) -> BackupReport          // consistent encrypted snapshot + re
 backup::read_manifest(dir, &db_key) -> BackupManifest         // HMAC-SHA-512 checked
 backup::copy_verified(from, to, &manifest) -> CopyReport       // copies listed files, hashing as it goes
 backup::check_in_place(dir, &manifest, strict) / verify_in_place(dir, &manifest)
-backup::pack(dir, &manifest, &mut W) / unpack(&mut R, dir)    // the OTBA archive inside encrypted backups
+backup::pack(dir, &manifest, &mut W)                           // the OTBA archive inside encrypted backups
+backup::unpack(&mut R, dir, &db_key) -> (BackupManifest, CopyReport) // manifest first, MAC checked before any data
 backup::snapshot_info(db_path, &db_key) -> SnapshotInfo        // counts for a restore preview
 backup::tighten_tree(dir)                                      // 0700 directories, 0600 files
 store.release_memory()                     // return page caches (call when idle)
@@ -247,14 +250,23 @@ HMAC-SHA-512 under `HKDF-SHA-512(salt "offtray-backup-manifest-v1", IKM
 database key, info "manifest hmac-sha512", L 64)`. `read_manifest` refuses a
 manifest that does not verify (another installation's keys, any modified
 byte) or that lists anything outside `mail.db` and `blobs/`;
-`copy_verified` and `check_in_place` refuse a missing, truncated or modified
-file and a plaintext database. Encrypted backups carry the same files in a
-flat archive (`"OTBA" || 0x01 || 000 || (0x01 || BE16 len || path || BE64
-size || data)* || 0x00 || BE64 count`); `unpack` refuses unknown paths,
-duplicates, size mismatches and trailing data. `tests/backup_restore.rs`
+`copy_verified` and `check_in_place` refuse a missing, truncated, oversize or
+modified file and a plaintext database; they open files with `O_NOFOLLOW |
+O_NONBLOCK`, refuse anything but a regular file (a link, FIFO or device) and
+read at most the listed size plus one byte, so an oversize file is never
+copied whole. The manifest read is capped at 16 MiB. Encrypted backups carry
+the same files in a flat archive (`"OTBA" || 0x01 || 000 || (0x01 || BE16 len
+|| path || BE64 size || data)* || 0x00 || BE64 count`). Anyone with the
+recipient public key can build a well-formed archive, so `unpack` takes the
+database key: `manifest.json` and `manifest.hmac` must come first and the MAC
+is checked before any data is written; then it accepts exactly the listed
+files, in the manifest's order, each with its listed size and SHA-512, and
+refuses unlisted, reordered, missing or resized entries and trailing data. `tests/backup_restore.rs`
 restores into a fresh directory (data equal, canary scan of every restored
 file, modes) and covers other keys, a modified manifest, modified, truncated
-and missing files, archive round trips and malformed archives, and that a
+and missing files, archive round trips and malformed archives (unlisted,
+oversize, undersize and reordered entries, data before the manifest), links
+to `/dev/zero`, FIFOs and oversize files in a backup directory, and that a
 backup records a newer schema (read from the migrations' `schema_version`
 table) that this build then refuses to open.
 
