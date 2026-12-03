@@ -49,6 +49,7 @@ import {
   sameContent,
 } from './draftSync';
 import { liveDraftStore } from '../../state/unsent';
+import { OfflineDraftNote } from './OfflineDraftNote';
 import { RecipientField } from './RecipientField';
 
 const KIND_TITLE: Record<Draft['kind'], string> = {
@@ -581,6 +582,7 @@ export default function Composer({ intent }: { intent: ComposeIntent & { key: nu
           </IconButton>
         </div>
       </header>
+      <OfflineDraftNote unsaved={dirty || saveState.kind === 'error'} />
 
       {initError ? (
         <div className="composer__init-error">

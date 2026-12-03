@@ -1,12 +1,16 @@
 /*
  * Pane layout. Responsive by the app's own width (container queries), not by
- * user agent. Thresholds match `layoutFor()` in MailApp.tsx:
- * wide >= 980px: navigation | list | conversation
- * medium 700-979px: list | conversation, navigation as a drawer
- * narrow < 700px: one pane at a time
+ * user agent or device. Thresholds match `layoutFor()` in MailApp.tsx:
+ * wide >= 980px: navigation | list | conversation (tablet landscape, desktop)
+ * medium 600-979px: list | conversation, navigation as a drawer (tablet
+ *   portrait, an unfolded foldable, a narrow window)
+ * narrow < 600px: one pane at a time (phones, slide-over)
+ *
+ * The container is the body, so dialogs portalled to it (settings, menus)
+ * follow the same queries as the app.
  */
 
-#root {
+body {
   container: app / inline-size;
 }
 
@@ -135,12 +139,19 @@
 
 /* ---------------------------------------------------------------- narrow */
 
-@container app (max-width: 699px) {
+@container app (max-width: 599px) {
   .workspace {
     grid-template-columns: minmax(0, 1fr);
   }
+  /*
+   * The list stays laid out under an open conversation (invisible, out of the
+   * focus order and the accessibility tree), so it keeps its scroll position
+   * and row measurements for when the owner goes back.
+   */
   .app[data-reader='open'] .list-pane {
-    display: none;
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
   }
   .app[data-reader='closed'] .reader-pane {
     display: none;

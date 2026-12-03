@@ -33,6 +33,7 @@ import { useDevices, useHostConfig, usePasskeys, useRecoveryStatus } from '../se
 import { RecoveryCodesReveal } from '../setup/Recovery';
 import '../setup/setup.css';
 import { AddAccount, TlsLine } from './AddAccount';
+import { InstallSection } from './InstallSection';
 
 const SECTIONS: { id: Exclude<SettingsSection, 'add-account'>; label: string }[] = [
   { id: 'appearance', label: 'Appearance' },
@@ -40,6 +41,8 @@ const SECTIONS: { id: Exclude<SettingsSection, 'add-account'>; label: string }[]
   { id: 'accounts', label: 'Accounts' },
   { id: 'security', label: 'Devices & security' },
   { id: 'hosting', label: 'Hosting' },
+  // The desktop app is already an app; the section is for browsers.
+  ...(isMacShell() ? [] : [{ id: 'install' as const, label: 'Install on your devices' }]),
   { id: 'about', label: 'About and privacy' },
 ];
 
@@ -96,6 +99,7 @@ export default function Settings({ section }: { section: SettingsSection }) {
               {current === 'accounts' ? <Accounts adding={section === 'add-account'} /> : null}
               {current === 'security' ? <Security /> : null}
               {current === 'hosting' ? <Hosting /> : null}
+              {current === 'install' ? <InstallSection /> : null}
               {current === 'about' ? <About /> : null}
             </div>
           </div>

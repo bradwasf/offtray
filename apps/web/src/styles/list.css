@@ -471,14 +471,18 @@
   background: var(--bg-raised);
   box-shadow: var(--shadow-popover);
 }
-@media (hover: hover) and (pointer: fine) {
-  .row:hover .row__actions {
+/*
+ * Any fine pointer that can hover (a mouse, or a trackpad on a tablet), and
+ * not right after a touch: a tap leaves :hover behind on touch screens.
+ */
+@media (any-hover: hover) and (any-pointer: fine) {
+  :root:not([data-input='touch']) .row:hover .row__actions {
     display: flex;
   }
-  .row:hover .row__meta {
+  :root:not([data-input='touch']) .row:hover .row__meta {
     visibility: hidden;
   }
-  .row.is-selecting:hover .row__actions {
+  :root:not([data-input='touch']) .row.is-selecting:hover .row__actions {
     display: none;
   }
 }
