@@ -37,7 +37,8 @@ history.
 | CI                                                                                  | GitHub Actions workflows for Rust on macOS and Linux, TypeScript, both browser suites, desktop, contract, secret audit, dependency policy, CodeQL; turned off on GitHub during development (local `make check` instead). The release workflow has never run |
 | Independent security review                                                         | Done at `0e3a44c` (0 Critical, 0 High, 4 Medium, 5 Low); fixed; two verification passes by the reviewer (`bdfbe5e`, `07b6ce9`) found one more Medium and two Low issues, also fixed; nothing at Medium or above open at the last verified commit            | [`security/review-2026-12.md`](security/review-2026-12.md) |
 | Linux                                                                               | Builds and passes the test suite and both browser suites in CI (`ubuntu-latest`, x86-64); not yet run as a service by a person; no packages                                                                                                                 |
-| PWA, public website, container image, Microsoft Graph, local AI, push notifications | Planned, not built                                                                                                                                                                                                                                          |                                                            |
+| Installable web app (PWA), plus the phone, foldable and tablet layouts (`apps/web`) | Implemented: manifest, service worker (app shell only, never `/api`), offline shell, update prompt, push notices without content, 1/2/3-pane layouts by width, swipe, safe areas; not run on a real iPhone or iPad                                          | `docs/getting-started/pwa.md`; both browser suites         |
+| Public website, container image, Microsoft Graph, local AI, push notifications      | Planned, not built                                                                                                                                                                                                                                          |                                                            |
 
 Latest recorded runs (2026-12-01, on top of `e8306aa`, by the lead, locally
 since CI is off): `make check` (`cargo test --workspace` 1069 passed, 0
@@ -76,8 +77,8 @@ footprint), `crates/offtray-storage/README.md` (benchmark),
 | 7   | Public release of the source                                        | Public since 2026-12-01, after the secret and personal-data audit, the license review and the documentation pass; CI has run since then |
 
 Still open: live-provider tests, running on Linux outside CI, signed
-binaries, the PWA, the public website, Microsoft accounts, local AI features
-and push notifications.
+binaries, the PWA on real iPhones and iPads, the public website, Microsoft
+accounts, local AI features and push notifications.
 
 ## Decisions made by the owner
 

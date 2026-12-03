@@ -367,7 +367,17 @@ The app page (from `apps/web/README.md`):
 ```text
 default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
 img-src 'self' data: blob: https:; connect-src 'self'; font-src 'self';
-object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+object-src 'none'; worker-src 'self'; manifest-src 'self'; base-uri 'none';
+form-action 'none'; frame-ancestors 'none'
+```
+
+`worker-src` and `manifest-src` allow the installable web app's service worker
+and manifest, from this origin only. The service worker script (`/sw.js`) has
+its own policy, since a worker runs under the policy of its script:
+
+```text
+default-src 'none'; connect-src 'self'; img-src 'self'; frame-ancestors 'none';
+base-uri 'none'; form-action 'none'
 ```
 
 `style-src 'unsafe-inline'` and `img-src data: https:` exist because the
@@ -500,8 +510,10 @@ server` (`scripts/build-release.sh`, which remaps and verifies them).
 
 Serving: only `GET`/`HEAD`; files are looked up by exact path in the embedded
 table (path traversal impossible by construction); `assets/*` is cached
-immutably (Vite content-hashes it), `index.html` is `no-store`, everything
-else `no-cache`; navigations without a file extension (or accepting
+immutably (Vite content-hashes it), `index.html` and `sw.js` are `no-store`
+(so a new worker is found at once), everything else `no-cache`
+(`manifest.webmanifest` as `application/manifest+json`); no
+`Service-Worker-Allowed` header is ever sent, so the worker's scope is `/`; navigations without a file extension (or accepting
 `text/html`) fall back to `index.html`; missing assets are plain 404s.
 
 ### Development
