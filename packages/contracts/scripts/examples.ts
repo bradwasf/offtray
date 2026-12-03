@@ -883,7 +883,11 @@ export const examples: Record<string, ExampleGroup> = {
     },
     {
       name: 'microsoft',
-      value: { provider: 'microsoft-graph', authorizationId: 'auth-01JK3V7Q9Z', displayName: 'Work' },
+      value: {
+        provider: 'microsoft-graph',
+        authorizationId: 'auth-01JK3V7Q9Z',
+        displayName: 'Work',
+      },
     },
   ),
   AccountTestResult: group(
@@ -1187,7 +1191,11 @@ export const examples: Record<string, ExampleGroup> = {
     { name: 'minimal', value: { provider: 'microsoft-graph', authorizationId: 'auth-01JK3V7Q9Z' } },
     {
       name: 'named',
-      value: { provider: 'microsoft-graph', authorizationId: 'auth-01JK3V7Q9Z', displayName: 'Work' },
+      value: {
+        provider: 'microsoft-graph',
+        authorizationId: 'auth-01JK3V7Q9Z',
+        displayName: 'Work',
+      },
     },
   ),
   OAuthRedirect: group(c.OAuthRedirect, {

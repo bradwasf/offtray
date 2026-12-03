@@ -55,21 +55,21 @@ port 443 (the global cloud; national clouds are not supported).
 
 ## Capabilities
 
-| capability | value | why |
-| --- | --- | --- |
-| `mailbox_model` | `folders` | a message lives in one folder; a copy is another message |
-| `native_threads` | true | `conversationId` |
-| `archive` | true when the mailbox has an Archive folder | archive = move to Archive |
-| `trash`, `spam`, `move` | true | moves to Deleted Items, Junk Email, any folder |
-| `copy` | true | `add_mailbox` = `POST /messages/{id}/copy` |
-| `star` | true | `flag.flagStatus` |
-| `server_drafts` | true | MIME drafts in Drafts |
-| `server_search` | false | the adapter contract has no search call yet |
-| `push` | false | change notifications need a public HTTPS webhook [notifications] |
-| `automatic_sent_copy` | true | `sendMail` saves to Sent Items [sendMail] |
-| `create_mailbox` | false | not in the adapter contract yet |
-| `send_as` | false | needs `Mail.Send.Shared` and Exchange permissions, not requested |
-| `incremental_sync` | `delta` | per-folder message delta [delta] |
+| capability              | value                                       | why                                                              |
+| ----------------------- | ------------------------------------------- | ---------------------------------------------------------------- |
+| `mailbox_model`         | `folders`                                   | a message lives in one folder; a copy is another message         |
+| `native_threads`        | true                                        | `conversationId`                                                 |
+| `archive`               | true when the mailbox has an Archive folder | archive = move to Archive                                        |
+| `trash`, `spam`, `move` | true                                        | moves to Deleted Items, Junk Email, any folder                   |
+| `copy`                  | true                                        | `add_mailbox` = `POST /messages/{id}/copy`                       |
+| `star`                  | true                                        | `flag.flagStatus`                                                |
+| `server_drafts`         | true                                        | MIME drafts in Drafts                                            |
+| `server_search`         | false                                       | the adapter contract has no search call yet                      |
+| `push`                  | false                                       | change notifications need a public HTTPS webhook [notifications] |
+| `automatic_sent_copy`   | true                                        | `sendMail` saves to Sent Items [sendMail]                        |
+| `create_mailbox`        | false                                       | not in the adapter contract yet                                  |
+| `send_as`               | false                                       | needs `Mail.Send.Shared` and Exchange permissions, not requested |
+| `incremental_sync`      | `delta`                                     | per-folder message delta [delta]                                 |
 
 `remove_mailbox` is `unsupported`: removing a message from its only folder
 would delete it.
@@ -80,11 +80,11 @@ would delete it.
 https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/User.Read`
 (delegated) [permissions]:
 
-| scope | why |
-| --- | --- |
-| `Mail.ReadWrite` | read mail and folders, delta sync, flags, moves, copies, drafts |
-| `Mail.Send` | `sendMail` |
-| `User.Read` | `GET /me`: the mailbox address the account is keyed by |
+| scope            | why                                                              |
+| ---------------- | ---------------------------------------------------------------- |
+| `Mail.ReadWrite` | read mail and folders, delta sync, flags, moves, copies, drafts  |
+| `Mail.Send`      | `sendMail`                                                       |
+| `User.Read`      | `GET /me`: the mailbox address the account is keyed by           |
 | `offline_access` | a refresh token, so sync runs without the owner present [scopes] |
 
 Not requested: `openid`/`profile`/`email` (the address comes from `/me`),
@@ -192,21 +192,21 @@ verification always on); `tls_info()` reports the last Graph connection.
 Error mapping (diagnostic `http:<status>:<code>`; Graph's text is never
 copied) [errors]:
 
-| response | category |
-| --- | --- |
-| 401 (after one refresh and retry) | `auth` |
-| 403 `ErrorAccessDenied`, `AccessDenied`, `ErrorInsufficientPermissionsInAccessToken` | `auth` |
-| 403 `ErrorSendAsDenied` | `permanent` |
-| `MailboxNotEnabledForRESTAPI` (on-premises or unlicensed mailbox) | `permanent` |
-| 404, 410, 400 `ErrorInvalidIdMalformed` | `not_found` |
-| delta: 410, or 400 `SyncStateNotFound`/`SyncStateInvalid`/`resyncRequired` | `invalid_cursor` |
-| 409, 412 | `conflict` |
-| 413 | `permanent` |
-| 429; 503 with `Retry-After` | `rate_limited` (+ `retry_after`) |
-| 507 | `permanent` (mailbox full) |
-| other 5xx, network, timeouts, unreadable JSON | `transient` |
-| 3xx | `permanent` (never followed) |
-| certificate / negotiation failure | `tls` (no request sent) |
+| response                                                                             | category                         |
+| ------------------------------------------------------------------------------------ | -------------------------------- |
+| 401 (after one refresh and retry)                                                    | `auth`                           |
+| 403 `ErrorAccessDenied`, `AccessDenied`, `ErrorInsufficientPermissionsInAccessToken` | `auth`                           |
+| 403 `ErrorSendAsDenied`                                                              | `permanent`                      |
+| `MailboxNotEnabledForRESTAPI` (on-premises or unlicensed mailbox)                    | `permanent`                      |
+| 404, 410, 400 `ErrorInvalidIdMalformed`                                              | `not_found`                      |
+| delta: 410, or 400 `SyncStateNotFound`/`SyncStateInvalid`/`resyncRequired`           | `invalid_cursor`                 |
+| 409, 412                                                                             | `conflict`                       |
+| 413                                                                                  | `permanent`                      |
+| 429; 503 with `Retry-After`                                                          | `rate_limited` (+ `retry_after`) |
+| 507                                                                                  | `permanent` (mailbox full)       |
+| other 5xx, network, timeouts, unreadable JSON                                        | `transient`                      |
+| 3xx                                                                                  | `permanent` (never followed)     |
+| certificate / negotiation failure                                                    | `tls` (no request sent)          |
 
 ### Mailboxes (`list_mailboxes`)
 
@@ -215,14 +215,14 @@ included, one fresh listing per call) [mailFolder-delta]. Roles come from
 the ids of the well-known folders, looked up once per connection
 (`GET /me/mailFolders/{name}`) [mailFolder]:
 
-| well-known name | role |
-| --- | --- |
-| `inbox` | inbox |
-| `archive` | archive |
-| `sentitems` | sent |
-| `drafts` | drafts |
-| `deleteditems` | trash |
-| `junkemail` | junk |
+| well-known name                                                      | role      |
+| -------------------------------------------------------------------- | --------- |
+| `inbox`                                                              | inbox     |
+| `archive`                                                            | archive   |
+| `sentitems`                                                          | sent      |
+| `drafts`                                                             | drafts    |
+| `deleteditems`                                                       | trash     |
+| `junkemail`                                                          | junk      |
 | `outbox`, `syncissues` and their subfolders, folders with `isHidden` | not shown |
 
 Every other folder (Conversation History, user folders) has no role.
@@ -264,16 +264,16 @@ it does not mark the message read.
 
 ### Mutations
 
-| mutation | Graph call |
-| --- | --- |
-| `set_flags` seen / flagged | `PATCH /me/messages/{id}` `isRead` / `flag.flagStatus` [update] |
-| `archive` | `POST .../move` to Archive (`unsupported` without one) [move] |
-| `restore_to_inbox` | move to Inbox |
-| `trash` | move to Deleted Items (never `DELETE`, never `permanentDelete`) |
-| `spam` | move to Junk Email |
-| `move` | move to the target folder (unknown target: per-item `not_found`) |
-| `add_mailbox` | `POST .../copy` to the target folder [copy] |
-| `remove_mailbox` | `unsupported` |
+| mutation                   | Graph call                                                       |
+| -------------------------- | ---------------------------------------------------------------- |
+| `set_flags` seen / flagged | `PATCH /me/messages/{id}` `isRead` / `flag.flagStatus` [update]  |
+| `archive`                  | `POST .../move` to Archive (`unsupported` without one) [move]    |
+| `restore_to_inbox`         | move to Inbox                                                    |
+| `trash`                    | move to Deleted Items (never `DELETE`, never `permanentDelete`)  |
+| `spam`                     | move to Junk Email                                               |
+| `move`                     | move to the target folder (unknown target: per-item `not_found`) |
+| `add_mailbox`              | `POST .../copy` to the target folder [copy]                      |
+| `remove_mailbox`           | `unsupported`                                                    |
 
 Each message is read first (`$select=id,parentFolderId,isRead,isDraft,flag`):
 `not_found` when it is gone, `noop` when nothing would change, otherwise
@@ -326,13 +326,13 @@ everything at TRACE (with `log` bridged) and checks for canaries.
 
 ## Dependencies
 
-| crate | license | why |
-| --- | --- | --- |
-| `hyper` 1 (`client`, `http1`), `hyper-util` (`tokio`), `http-body-util` | MIT | HTTP/1.1 over our own streams |
-| `aws-lc-rs` | ISC AND (Apache-2.0 OR ISC) | RNG for state/verifier, SHA-256 for PKCE and fingerprints (already in the tree via Rustls) |
-| `mail-parser` | Apache-2.0 OR MIT | headers of messages being sent |
-| `url`, `form_urlencoded`, `httpdate` | MIT OR Apache-2.0 | URL checks, query/form encoding, `Retry-After` dates |
-| `base64`, `bytes`, `serde(_json)`, `tokio`, `tracing`, `async-trait` | MIT / Apache-2.0 | |
+| crate                                                                   | license                     | why                                                                                        |
+| ----------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------ |
+| `hyper` 1 (`client`, `http1`), `hyper-util` (`tokio`), `http-body-util` | MIT                         | HTTP/1.1 over our own streams                                                              |
+| `aws-lc-rs`                                                             | ISC AND (Apache-2.0 OR ISC) | RNG for state/verifier, SHA-256 for PKCE and fingerprints (already in the tree via Rustls) |
+| `mail-parser`                                                           | Apache-2.0 OR MIT           | headers of messages being sent                                                             |
+| `url`, `form_urlencoded`, `httpdate`                                    | MIT OR Apache-2.0           | URL checks, query/form encoding, `Retry-After` dates                                       |
+| `base64`, `bytes`, `serde(_json)`, `tokio`, `tracing`, `async-trait`    | MIT / Apache-2.0            |                                                                                            |
 
 No Microsoft SDK or MSAL, no OpenSSL, no `native-tls`, no `ring`.
 
