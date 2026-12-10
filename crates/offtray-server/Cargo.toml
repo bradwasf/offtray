@@ -89,7 +89,7 @@ offtray-push = { path = "../offtray-push", features = ["test-support"] }
 # Tests only: point the Microsoft Graph provider at the in-process fake.
 offtray-provider-graph = { path = "../offtray-provider-graph", features = ["test-endpoints"] }
 offtray-testkit-graph = { path = "../offtray-testkit-graph" }
-jsonschema = { version = "0.63.2", default-features = false }
+jsonschema = { version = "0.65.0", default-features = false }
 # Certificates generated at test time for the built-in HTTPS listener test.
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 tempfile = "3.27.0"
