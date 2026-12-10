@@ -129,3 +129,41 @@ test('recipient suggestions come from the server, debounced and keyboard navigab
   await expect(box).toHaveCount(0);
   await expect(composer).toBeVisible();
 });
+
+test('provider draft sync: saved, failing, conflict and deleted elsewhere are announced', async ({
+  page,
+}) => {
+  await openApp(page);
+  await page.keyboard.press('c');
+  const composer = page.getByTestId('composer');
+  const status = composer.getByTestId('save-state');
+  await expect(status).toHaveAttribute('role', 'status');
+  await expect(status).toHaveAttribute('aria-live', 'polite');
+  const subject = composer.getByLabel('Subject');
+  await subject.fill('Provider sync');
+  await expect(status).toHaveText(/^Saved to /, { timeout: 5000 });
+  const id = await page.evaluate(() => window.__FAKE_API__?.latestDraftId() ?? null);
+  expect(id).not.toBeNull();
+
+  // The provider fails: the text is safe here and the save is retried.
+  await page.evaluate(() => window.__FAKE_API__?.providerDrafts('fail'));
+  await subject.fill('Provider sync, second try');
+  await expect(status).toHaveText('Couldn’t save to provider (retrying)', { timeout: 5000 });
+  await page.evaluate(() => window.__FAKE_API__?.providerDrafts('recover'));
+  await expect(status).toHaveText(/^Saved to /, { timeout: 5000 });
+
+  // An edit in another mail app met ours: both versions are kept.
+  await page.evaluate((d) => window.__FAKE_API__?.providerDrafts('conflict', d ?? ''), id);
+  await expect(status).toHaveText('Conflict: kept both versions', { timeout: 5000 });
+
+  // Deleted in another mail app while open: the text becomes a new draft.
+  await page.evaluate((d) => window.__FAKE_API__?.providerDrafts('delete-elsewhere', d ?? ''), id);
+  await subject.fill('Provider sync, kept');
+  await expect(page.getByTestId('toast').filter({ hasText: 'removed elsewhere' })).toBeVisible({
+    timeout: 5000,
+  });
+  await expect(subject).toHaveValue('Provider sync, kept');
+  await expect(status).toHaveText(/^Saved to /, { timeout: 5000 });
+  const latest = await page.evaluate(() => window.__FAKE_API__?.latestDraftId() ?? null);
+  expect(latest).not.toBe(id);
+});

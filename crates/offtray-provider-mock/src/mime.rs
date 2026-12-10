@@ -103,6 +103,15 @@ fn first<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
+/// Records the topic signal headers (ADR 0025) of a raw message's
+/// top-level header block in `out`.
+pub(crate) fn apply_signals(raw: &[u8], out: &mut ProviderMessageHeaders) {
+    let (block, _) = split_entity(raw);
+    for (name, value) in headers_of(block).iter().take(500) {
+        out.apply_signal(name, value);
+    }
+}
+
 /// True when the message's top-level header block has a header `name`.
 pub(crate) fn has_header(raw: &[u8], name: &str) -> bool {
     let (block, _) = split_entity(raw);
@@ -609,7 +618,7 @@ pub(crate) fn parse_metadata(raw: &[u8]) -> ParsedMeta {
         .and_then(|ms| Instant::from_millis(ms).ok());
     let mut acc = Walk::default();
     walk(raw, 0, &mut acc);
-    ParsedMeta {
+    let mut meta = ParsedMeta {
         headers: ProviderMessageHeaders {
             message_id,
             in_reply_to: first(&headers, "in-reply-to")
@@ -622,10 +631,15 @@ pub(crate) fn parse_metadata(raw: &[u8]) -> ParsedMeta {
             cc: addresses("cc"),
             bcc: addresses("bcc"),
             reply_to: addresses("reply-to"),
+            ..ProviderMessageHeaders::default()
         },
         snippet: acc.text.as_deref().and_then(make_snippet),
         has_attachments: acc.attachments,
+    };
+    for (name, value) in headers.iter().take(500) {
+        meta.headers.apply_signal(name, value);
     }
+    meta
 }
 
 /* -------------------------------------------------------------- compose */
@@ -732,6 +746,21 @@ mod tests {
         assert_eq!(m.headers.date.unwrap().as_millis(), 1_794_311_936_000);
         assert_eq!(m.snippet.as_deref(), Some("Hi there"));
         assert!(m.has_attachments);
+    }
+
+    #[test]
+    fn topic_signals_come_from_the_top_level_headers_only() {
+        let raw = b"From: news@lists.example.org\r\nList-Id: Weekly\r\n <weekly.example.org>\r\nList-Post: <mailto:p@lists.example.org>\r\nPrecedence: bulk\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain\r\nAuto-Submitted: auto-generated\r\nList-Unsubscribe: <mailto:x@example.org>\r\n\r\nbody\r\n--b--\r\n";
+        let m = parse_metadata(raw);
+        assert_eq!(
+            m.headers.list_id.as_deref(),
+            Some("Weekly <weekly.example.org>")
+        );
+        assert!(m.headers.list_post);
+        assert_eq!(m.headers.precedence.as_deref(), Some("bulk"));
+        // Fields inside a body part are not the message's headers.
+        assert_eq!(m.headers.auto_submitted, None);
+        assert!(!m.headers.list_unsubscribe);
     }
 
     #[test]

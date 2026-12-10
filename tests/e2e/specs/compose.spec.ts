@@ -6,6 +6,9 @@ import { expect, secondDevice, test } from '../support/fixtures';
 import { FIXTURES_DIR } from '../support/paths';
 import { openConversation, openView, sidebar } from '../support/ui';
 
+/** Stored on this server; with provider drafts also at the provider (ADR 0023). */
+const SAVED = /^(Saved to |Draft saved on this server)/;
+
 const composer = (page: Page): Locator =>
   page.locator('[role="dialog"].composer, [role="dialog"]:has(.composer__head)').first();
 
@@ -19,7 +22,7 @@ async function newMessage(page: Page, to: string, subject: string, body: string)
   await c.getByRole('combobox', { name: 'To' }).press('Enter');
   await c.getByLabel('Subject').fill(subject);
   await c.getByRole('textbox', { name: 'Message' }).fill(body);
-  await expect(c.getByRole('status')).toHaveText('Saved', { timeout: 15_000 });
+  await expect(c.getByRole('status')).toHaveText(SAVED, { timeout: 15_000 });
   return c;
 }
 
@@ -101,7 +104,7 @@ test.describe('compose and send through the real engine', () => {
       const c = composer(app);
       await expect(c.getByLabel('Subject')).toHaveValue(/^Re: /);
       await c.getByRole('textbox', { name: 'Message' }).fill(extra);
-      await expect(c.getByRole('status')).toHaveText('Saved', { timeout: 15_000 });
+      await expect(c.getByRole('status')).toHaveText(SAVED, { timeout: 15_000 });
       const d = (await owner.api.call('listDrafts')).items.find((x) =>
         x.bodyText.startsWith(extra),
       );
@@ -121,7 +124,7 @@ test.describe('compose and send through the real engine', () => {
     await f.getByRole('combobox', { name: 'To' }).fill('colleague@example.org');
     await f.getByRole('combobox', { name: 'To' }).press('Enter');
     const subject = await f.getByLabel('Subject').inputValue();
-    await expect(f.getByRole('status')).toHaveText('Saved', { timeout: 15_000 });
+    await expect(f.getByRole('status')).toHaveText(SAVED, { timeout: 15_000 });
     await f.getByRole('button', { name: /^Send/ }).click();
     await inSent(owner.api, subject);
   });

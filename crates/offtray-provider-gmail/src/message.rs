@@ -168,7 +168,7 @@ pub(crate) fn headers_of(headers: &[Header]) -> ProviderMessageHeaders {
             Vec::new(),
         ),
     };
-    ProviderMessageHeaders {
+    let mut out = ProviderMessageHeaders {
         message_id,
         in_reply_to,
         references,
@@ -179,7 +179,13 @@ pub(crate) fn headers_of(headers: &[Header]) -> ProviderMessageHeaders {
         cc,
         bcc,
         reply_to,
+        ..ProviderMessageHeaders::default()
+    };
+    // Topic signals (ADR 0025). Bounded and untrusted; first occurrence wins.
+    for h in headers.iter().take(200) {
+        out.apply_signal(&h.name, &h.value);
     }
+    out
 }
 
 /// Decodes the HTML entities Gmail uses in snippets.

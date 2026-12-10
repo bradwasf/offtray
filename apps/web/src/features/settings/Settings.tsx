@@ -32,14 +32,23 @@ import { PasskeyCreate, PasskeyRow } from '../setup/Passkeys';
 import { useDevices, useHostConfig, usePasskeys, useRecoveryStatus } from '../setup/queries';
 import { RecoveryCodesReveal } from '../setup/Recovery';
 import '../setup/setup.css';
+import { AiSettingsSection } from '../ai/AiSettings';
+import { FoldersSettings } from '../folders/FoldersSettings';
 import { AddAccount, TlsLine } from './AddAccount';
+import { InstallSection } from './InstallSection';
+import NotificationsSection from '../notifications/NotificationsSection';
 
 const SECTIONS: { id: Exclude<SettingsSection, 'add-account'>; label: string }[] = [
   { id: 'appearance', label: 'Appearance' },
   { id: 'behaviour', label: 'Behaviour' },
+  { id: 'notifications', label: 'Notifications' },
   { id: 'accounts', label: 'Accounts' },
+  { id: 'folders', label: 'Folders' },
   { id: 'security', label: 'Devices & security' },
   { id: 'hosting', label: 'Hosting' },
+  { id: 'ai', label: 'Local AI' },
+  // The desktop app is already an app; the section is for browsers.
+  ...(isMacShell() ? [] : [{ id: 'install' as const, label: 'Install on your devices' }]),
   { id: 'about', label: 'About and privacy' },
 ];
 
@@ -93,9 +102,13 @@ export default function Settings({ section }: { section: SettingsSection }) {
             <div className="settings__scroll">
               {current === 'appearance' ? <Appearance /> : null}
               {current === 'behaviour' ? <Behaviour /> : null}
+              {current === 'notifications' ? <NotificationsSection /> : null}
               {current === 'accounts' ? <Accounts adding={section === 'add-account'} /> : null}
+              {current === 'folders' ? <FoldersSettings /> : null}
               {current === 'security' ? <Security /> : null}
               {current === 'hosting' ? <Hosting /> : null}
+              {current === 'ai' ? <AiSettingsSection /> : null}
+              {current === 'install' ? <InstallSection /> : null}
               {current === 'about' ? <About /> : null}
             </div>
           </div>

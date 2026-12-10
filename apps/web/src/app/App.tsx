@@ -23,6 +23,9 @@ import {
 import { CommandsProvider } from '../features/commands/CommandsProvider';
 import { MailApp } from '../features/layout/MailApp';
 import { postToShell } from '../lib/shell';
+import { clearSessionCaches } from '../pwa/caches';
+import { UpdateBanner } from '../pwa/UpdateBanner';
+import { noteServerVersion } from '../pwa/updates';
 import { useStore } from '../lib/store';
 import { closeCompose, setUi } from '../state/app';
 import { preserveLiveDraft } from '../state/unsent';
@@ -67,6 +70,7 @@ function Bootstrap() {
 
   const enter = useCallback(
     (next: BootState) => {
+      if ('meta' in next) noteServerVersion(next.meta.serverVersion);
       if (next.kind === 'signed-in') {
         setCsrfToken(next.session.csrfToken);
         qc.setQueryData(qk.session, next.session);
@@ -101,11 +105,19 @@ function Bootstrap() {
     // Keep what's being typed, then leave everything that shows mail.
     preserveLiveDraft();
     closeCompose();
-    setUi({ settings: null, palette: false, shortcuts: false, picker: null });
+    setUi({
+      settings: null,
+      palette: false,
+      shortcuts: false,
+      picker: null,
+      folderEdit: null,
+      routeRule: null,
+    });
     setCsrfToken(null);
     setState({ kind: 'sign-in', meta: s.meta, sessionEnded: true });
-    // Mail must not linger in memory once the session is gone.
+    // Mail must not linger in memory once the session is gone, nor in any cache.
     queueMicrotask(() => qc.clear());
+    void clearSessionCaches();
     // Sign-in methods may have changed (e.g. a passkey removed elsewhere).
     void fetchMeta().then((m) => {
       if (m.kind !== 'ok') return;
@@ -141,6 +153,7 @@ function Bootstrap() {
       return (
         <Lazy onRetry={() => void load()}>
           <Setup meta={state.meta} session={null} onSignedIn={(s) => signedIn(s, state.meta)} />
+          <UpdateBanner />
         </Lazy>
       );
     case 'sign-in':
@@ -151,6 +164,7 @@ function Bootstrap() {
             sessionEnded={state.sessionEnded}
             onSignedIn={(s) => signedIn(s, state.meta)}
           />
+          <UpdateBanner />
         </Lazy>
       );
     case 'signed-in':
@@ -198,7 +212,12 @@ function SignedIn({ meta, session }: { meta: ServerMeta; session: SessionInfo })
 
   useEffect(() => {
     const client = startEventClient({
-      onEvent: (ev) => applyServerEvent(qc, ev),
+      onEvent: (ev) => {
+        // Every (re)connection says which server version answers: after the
+        // server was updated, this window offers to reload.
+        if (ev.type === 'hello') noteServerVersion(ev.serverVersion);
+        applyServerEvent(qc, ev);
+      },
       onResync: () => resyncAll(qc),
       probeSession: async () => {
         try {

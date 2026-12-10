@@ -4,9 +4,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::capabilities::{ProviderCapabilities, ProviderKind, TlsInfo};
 use crate::errors::ErrorCategory;
+use crate::folders::Topic;
 use crate::ids::{
-    AccountId, AttachmentId, ConversationId, DraftId, IdentityId, Instant, MailboxId, MessageId,
-    OutboxId,
+    AccountId, AttachmentId, ConversationId, DraftId, FolderId, IdentityId, Instant, MailboxId,
+    MessageId, OutboxId,
 };
 use crate::validate::{Validate, Validator};
 
@@ -193,6 +194,9 @@ pub struct ConversationSummary {
     /// App-only snooze. `None` when not snoozed.
     #[serde(deserialize_with = "crate::wire::nullable")]
     pub snoozed_until: Option<Instant>,
+    /// App-only folder (ADR 0025). `None` when the conversation is in no folder.
+    #[serde(deserialize_with = "crate::wire::nullable")]
+    pub folder_id: Option<FolderId>,
     /// Roles of the mailboxes holding at least one message of the conversation.
     pub roles: Vec<MailboxRole>,
     pub mailbox_ids: Vec<MailboxId>,
@@ -266,6 +270,10 @@ pub struct MessageSummary {
     pub mailbox_ids: Vec<MailboxId>,
     pub attachments: Vec<AttachmentMeta>,
     pub body_state: BodyState,
+    /// Detected locally from headers when first stored (ADR 0025). `None`:
+    /// none, or stored before detection existed.
+    #[serde(deserialize_with = "crate::wire::nullable")]
+    pub topic: Option<Topic>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -405,9 +413,11 @@ pub struct DraftContentPatch {
 pub enum DraftSyncState {
     /// Only on this server.
     Local,
+    /// A provider save is pending or running.
     Syncing,
     /// Also saved as a provider draft.
     Synced,
+    /// The provider save failed and is retried.
     Error,
 }
 
@@ -436,6 +446,9 @@ pub struct Draft {
     pub attachments: Vec<DraftAttachment>,
     pub updated_at: Instant,
     pub sync_state: DraftSyncState,
+    /// A provider-side edit met unsaved local edits: both versions were
+    /// kept as separate drafts. Cleared when the draft is next edited.
+    pub sync_conflict: bool,
 }
 
 impl Draft {

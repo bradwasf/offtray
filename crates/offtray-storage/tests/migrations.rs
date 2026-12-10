@@ -87,7 +87,10 @@ async fn migrates_a_synthetic_version_1_database_to_head_preserving_data() {
     let head = Store::open(options(&data, &k, &bk, &clock)).await.unwrap();
     assert_eq!(head.migration().from, 1);
     assert_eq!(head.migration().to, SCHEMA_VERSION);
-    assert_eq!(head.migration().applied, vec![2, 3, 4, 5]);
+    assert_eq!(
+        head.migration().applied,
+        (2..=SCHEMA_VERSION).collect::<Vec<_>>()
+    );
     assert_eq!(head.info().schema_version, SCHEMA_VERSION);
     let acct = AccountId::new("ACCT1").unwrap();
     let a = acct.clone();
@@ -148,6 +151,24 @@ async fn migrates_a_synthetic_version_1_database_to_head_preserving_data() {
     // Re-opening at head applies nothing.
     let again = Store::open(options(&data, &k, &bk, &clock)).await.unwrap();
     assert!(again.migration().applied.is_empty());
+    again.close().await.unwrap();
+    // Migration 9 backfilled the structured From values; topics stay unknown.
+    let raw = raw_conn(&data.join("mail.db"), &k);
+    let row: (Option<String>, Option<String>, Option<String>) = raw
+        .query_row(
+            "SELECT from_address, from_domain, topic FROM messages WHERE id = 'MSG1'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        row,
+        (
+            Some("ada@example.com".to_owned()),
+            Some("example.com".to_owned()),
+            None
+        )
+    );
 }
 
 #[tokio::test]
@@ -218,5 +239,8 @@ async fn a_failing_migration_rolls_back_completely() {
     raw.execute_batch("DROP TABLE correspondents;").unwrap();
     drop(raw);
     let fixed = Store::open(options(&data, &k, &bk, &clock)).await.unwrap();
-    assert_eq!(fixed.migration().applied, vec![2, 3, 4, 5]);
+    assert_eq!(
+        fixed.migration().applied,
+        (2..=SCHEMA_VERSION).collect::<Vec<_>>()
+    );
 }

@@ -26,6 +26,7 @@ import { cx } from '../../lib/cx';
 import { isLoopbackHost } from '../../lib/origins';
 import { openExternal, safeExternalUrl } from '../../lib/shell';
 import { CopyButton } from '../setup/shared';
+import { MicrosoftOAuth } from './MicrosoftOAuth';
 import { STEP_FAILURE, buildAuth, deriveUsernames, firstFailure, guidanceFor } from './usernames';
 
 const STATUS_TEXT: Record<ProviderPreset['status'], string> = {
@@ -67,6 +68,7 @@ export function TlsLine({ tls }: { tls: TlsInfo }) {
 type Choice =
   | { kind: 'preset'; preset: ProviderPreset }
   | { kind: 'gmail'; preset: ProviderPreset }
+  | { kind: 'microsoft'; preset: ProviderPreset }
   | { kind: 'custom' }
   | null;
 
@@ -105,6 +107,8 @@ export function AddAccount({
 
   if (choice?.kind === 'gmail')
     return <GmailOAuth preset={choice.preset} onBack={() => setChoice(null)} onDone={onDone} />;
+  if (choice?.kind === 'microsoft')
+    return <MicrosoftOAuth preset={choice.preset} onBack={() => setChoice(null)} onDone={onDone} />;
   if (choice) return <AccountForm choice={choice} onBack={() => setChoice(null)} onDone={onDone} />;
 
   return (
@@ -119,10 +123,10 @@ export function AddAccount({
       {catalog.isError ? <Banner tone="danger">{errorMessage(catalog.error)}</Banner> : null}
       <ul className="provider-list">
         {catalog.data?.presets.map((p) => {
-          const usable =
-            available(p) &&
-            (p.provider === 'imap-smtp' ||
-              (p.provider === 'gmail' && p.authMethods.includes('oauth2')));
+          const oauth =
+            (p.provider === 'gmail' || p.provider === 'microsoft-graph') &&
+            p.authMethods.includes('oauth2');
+          const usable = available(p) && (p.provider === 'imap-smtp' || oauth);
           return (
             <li key={p.id}>
               <button
@@ -133,14 +137,16 @@ export function AddAccount({
                   setChoice(
                     p.provider === 'gmail'
                       ? { kind: 'gmail', preset: p }
-                      : { kind: 'preset', preset: p },
+                      : p.provider === 'microsoft-graph'
+                        ? { kind: 'microsoft', preset: p }
+                        : { kind: 'preset', preset: p },
                   )
                 }
               >
                 <span className="provider__name">{p.name}</span>
-                {p.provider === 'gmail' && usable ? (
+                {oauth && usable ? (
                   <span className="provider__hint provider__hint--inline">
-                    Your own OAuth client
+                    {p.provider === 'gmail' ? 'Your own OAuth client' : 'Your own app registration'}
                   </span>
                 ) : null}
                 <span className={cx('status-pill', `status-pill--${p.status}`)}>
@@ -188,7 +194,7 @@ function AccountForm({
   onBack,
   onDone,
 }: {
-  choice: Exclude<Choice, null | { kind: 'gmail' }>;
+  choice: Exclude<Choice, null | { kind: 'gmail' } | { kind: 'microsoft' }>;
   onBack: () => void;
   onDone: () => void;
 }) {

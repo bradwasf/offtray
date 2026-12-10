@@ -1,6 +1,6 @@
 # @offtray/web
 
-The React UI shared by the macOS shell (WKWebView) and, later, the PWA. It
+The React UI shared by the desktop app and the installable web app (PWA). It
 talks only to the HTTP route table in `@offtray/contracts` (same-origin
 `/api/v1`) and never imports server packages.
 
@@ -52,11 +52,14 @@ binary is `tests/e2e` (`corepack pnpm --filter @offtray/e2e test`).
 | `src/features/list`     | Virtualized, cursor-paginated conversation list, search, filters, bulk bar, Mark all done                                                                                                                                                                                     |
 | `src/features/commands` | One command registry for shortcuts, the palette, menus and native `shell-command` events                                                                                                                                                                                      |
 | `src/features/compose`  | Composer (lazy chunk)                                                                                                                                                                                                                                                         |
+| `src/features/folders`  | App-only folders and routing rules (ADR 0025): folder queries and mutations, “Move to folder…” picker (`Shift V`), create/edit dialog, “Always move mail from …” rule dialog, folder view options, Settings › Folders                                                         |
 | `src/app/boot.ts`       | Boot and sign-in state machine: `getMeta` + `getSession` decide between the error screens, first-run setup, sign-in and the app (`resolveBoot` is pure and unit-tested)                                                                                                       |
 | `src/app/BootScreens`   | Unreachable / offline / not-Offtray / incompatible screens, the wordmark and the full-window frame. Main bundle on purpose: lazy chunks can't load when the server is gone                                                                                                    |
 | `src/features/auth`     | Sign in: passkey, pairing code, recovery code (lazy chunk)                                                                                                                                                                                                                    |
 | `src/features/setup`    | First-run setup and the building blocks it shares with Settings: passkeys, recovery codes, pairing codes, host configuration, remote-access guide (lazy chunk)                                                                                                                |
 | `src/features/settings` | Settings (incl. Devices & security, Hosting) and the add-account flow with bring-your-own Gmail OAuth (lazy chunk)                                                                                                                                                            |
+| `src/pwa`               | Service worker registration and updates, cache clean-up at a session's end, install state (see "Installable web app")                                                                                                                                                         |
+| `src/sw`                | The service worker (built separately into `sw.js`): shell precache, routing, push notices                                                                                                                                                                                     |
 | `src/lib/shell.ts`      | The only seam to the desktop app (see below)                                                                                                                                                                                                                                  |
 | `src/dev`               | Fake API harness and fabricated dataset. Compiled in only when `VITE_FAKE_API=1`                                                                                                                                                                                              |
 
@@ -102,10 +105,15 @@ events. URL parameters configure only the fake: `fake.scenario=default|empty|hos
 `fake.theme`, `fake.density`, `fake.latency` (ms), `fake.undoSend` (s),
 `fake.auth=signed-in|signed-out|needs-owner`, `fake.mode=desktop-host|headless`,
 `fake.passkeys` (count), `fake.recovery=0|1`, `fake.lockout` (s), `fake.pairing` (s),
-`fake.oauthPolls`, `fake.meta=ok|down|html|foreign|old|v2|error`.
+`fake.oauthPolls`, `fake.meta=ok|down|html|foreign|old|v2|error`, `fake.sw=1` (register the
+service worker, which fake builds otherwise skip).
 Test controls are on `window.__FAKE_API__` (`failNext(route, 'http'|'result')`,
 `setEventsDown`, `deliverNewMail`, `touchDraft`, `setupCode`, `recoveryCodes`,
-`issuePairingCode`, `redeemPairing`, `endSession`, `setMeta`, `setOAuthOutcome`, …).
+`issuePairingCode`, `redeemPairing`, `endSession`, `setMeta`, `setOAuthOutcome`,
+`setServerVersion` (the version the next `hello` event reports), …). The default scenario
+seeds two app-only folders, “Travel” (beside the Inbox) and “Receipts” (hides its mail from
+the Inbox), with one rule each, and gives some messages a detected `topic`; `deliverNewMail`
+runs the routing rules like the server's sync batch.
 Passkeys: the fake checks the browser's real client data (type, challenge,
 origin) but no signatures; Chromium e2e runs WebAuthn against a CDP virtual
 authenticator on `http://localhost`, WebKit takes the no-passkey path on
@@ -125,6 +133,51 @@ contains none of it.
 
 Never mail content, addresses, codes or provider credentials. Recent
 searches are kept in memory only.
+
+The service worker's cache (`offtray-shell-<build id>`) holds only the page,
+the manifest and the build's hashed assets. Signing out, a 401 and
+`session_ended` delete every other cache and anything in the shell cache that
+is not one of those files (`src/pwa/caches.ts`).
+
+## Installable web app (PWA)
+
+User guide and limits: [`docs/getting-started/pwa.md`](../../docs/getting-started/pwa.md).
+
+- **Manifest.** `vite.config.ts` writes `manifest.webmanifest` at build time:
+  name from `project.config.json`, colours from `packages/ui/src/tokens.css`,
+  icons under `public/icons/` (`icon-192.png`, `icon-512.png`,
+  `icon-maskable-512.png`, `apple-touch-icon.png`, `favicon-32.png`).
+  `index.html` carries the iOS meta tags, `viewport-fit=cover` and
+  `interactive-widget=resizes-content`; zoom is never disabled.
+- **Service worker.** `src/sw/` is built by a nested Vite build into one
+  classic `sw.js` (own `tsconfig.json` with the WebWorker library), no
+  third-party library. It precaches `/`, the manifest and every emitted
+  asset under a cache named after a hash of all of them; navigations go
+  network first (the cached page after 6 s or on a network error); `/api/`
+  and anything not precached pass straight through. A new worker waits;
+  `src/pwa/register.ts` shows "Reload" (`UpdateBanner`) when one is waiting,
+  or when the server's version (`/api/v1/meta`, the `hello` event) differs
+  from the page's. The worker registers only in production builds on a
+  secure origin, never inside the desktop app. Push: `src/sw/push.ts` turns
+  `{"v":1,"kind":"new_mail","count":n}` or `{"v":1,"kind":"test"}` into a
+  notice titled with the app name ("New email", "n new emails", "Test
+  notification"; anything else is "New email"), tag `offtray-new-mail`, no
+  content ever; a click focuses an open window or opens `/`.
+- **Layouts.** `features/layout/MailApp.tsx` picks by the window's width:
+  below 600 px one pane (full-screen reader with Back and a bottom toolbar),
+  600 to 979 px list and conversation with the navigation in a drawer, 980 px
+  and wider three panes. Container queries on `body` (`app`) and the reader
+  pane (`reader`) do the rest. Nothing reads the user agent or a device size.
+- **Touch** (`styles/touch.css`): safe-area insets, 44 px targets for
+  `(pointer: coarse)`, hover actions only with `(any-hover: hover) and
+(any-pointer: fine)` and not after a tap (`lib/inputMode.ts` sets
+  `data-input`), `--keyboard-inset` from `visualViewport`
+  (`lib/viewport.ts`). Swipe on rows: `features/list/swipe.ts` (pure,
+  unit-tested thresholds) and `useRowSwipe.ts` (touch and pen pointers only;
+  vertical drags and the left screen edge are left to the browser).
+- **Tests.** `test/push.test.ts`, `test/swShell.test.ts`, `test/swipe.test.ts`,
+  `test/pwa.test.ts`; Playwright `e2e/pwa.spec.ts` and
+  `e2e/responsive.spec.ts`; the real-server suite's `tests/e2e/specs/pwa.spec.ts`.
 
 ## Session token
 
@@ -149,7 +202,7 @@ origin (an `__Host-` cookie shared with no other service).
 - The document CSP the server sends for the app must allow what the reader
   frame needs, because `srcdoc` frames inherit the parent's policy in
   addition to their own:
-  `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.
+  `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; font-src 'self'; object-src 'none'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.
   `https:` in `img-src` is only exercised after “Load images”; the frame's own
   CSP still blocks remote images otherwise. `blob:` is used for attachment
   previews and downloads.

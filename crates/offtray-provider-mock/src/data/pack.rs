@@ -323,7 +323,7 @@ impl DemoPack {
             return ProviderMessageHeaders::default();
         };
         let h = &m.headers;
-        ProviderMessageHeaders {
+        let mut out = ProviderMessageHeaders {
             message_id: h.message_id.clone(),
             in_reply_to: h.in_reply_to.clone(),
             references: h.references.clone(),
@@ -336,7 +336,13 @@ impl DemoPack {
             cc: h.cc.clone(),
             bcc: h.bcc.clone(),
             reply_to: h.reply_to.clone(),
+            ..ProviderMessageHeaders::default()
+        };
+        // Topic signals come from the raw message itself, like a real server.
+        if let Some(raw) = self.raw.get(m.raw.clone()) {
+            crate::mime::apply_signals(raw, &mut out);
         }
+        out
     }
 
     /// The raw message with its `Date:` header rewritten for `shift_ms`

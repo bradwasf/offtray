@@ -152,6 +152,10 @@ opaque_ids! {
     AttachmentId;
     DraftId;
     OutboxId;
+    /// An app-only folder (ADR 0025).
+    FolderId;
+    /// A routing rule of an app-only folder (ADR 0025).
+    FolderRuleId;
     /// Client-generated idempotency key for a mutation.
     OperationId;
     SessionId;

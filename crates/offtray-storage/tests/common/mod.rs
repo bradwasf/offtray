@@ -329,6 +329,7 @@ pub fn msg(key: &str) -> M {
             cc: Vec::new(),
             bcc: Vec::new(),
             reply_to: Vec::new(),
+            ..ProviderMessageHeaders::default()
         },
         snippet: Some(format!("Snippet {key}")),
         has_attachments: Some(false),

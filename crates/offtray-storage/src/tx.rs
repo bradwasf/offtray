@@ -18,8 +18,8 @@ use rusqlite::Connection;
 use crate::blobs::BlobId;
 use crate::error::{Result, StorageError};
 use crate::repos::{
-    accounts, auth, blobs as blob_repo, conversations, correspondents, drafts, mailboxes, messages,
-    queues, search, settings, snoozes, sync,
+    accounts, ai_settings, auth, blobs as blob_repo, conversations, correspondents, drafts,
+    folders, mailboxes, messages, push, queues, search, settings, snoozes, sync,
 };
 use crate::util;
 
@@ -62,6 +62,9 @@ impl<'c> Rx<'c> {
     pub fn drafts(&self) -> drafts::Drafts<'_> {
         drafts::Drafts { rx: self }
     }
+    pub fn folders(&self) -> folders::Folders<'_> {
+        folders::Folders { rx: self }
+    }
     pub fn mutations(&self) -> queues::Mutations<'_> {
         queues::Mutations { rx: self }
     }
@@ -95,6 +98,9 @@ impl<'c> Rx<'c> {
     pub fn host_config(&self) -> settings::HostConfigRepo<'_> {
         settings::HostConfigRepo { rx: self }
     }
+    pub fn ai_settings(&self) -> ai_settings::AiSettingsRepo<'_> {
+        ai_settings::AiSettingsRepo { rx: self }
+    }
     pub fn adapter_state(&self) -> settings::AdapterState<'_> {
         settings::AdapterState { rx: self }
     }
@@ -109,6 +115,12 @@ impl<'c> Rx<'c> {
     }
     pub fn one_time_codes(&self) -> auth::OneTimeCodes<'_> {
         auth::OneTimeCodes { rx: self }
+    }
+    pub fn push_subscriptions(&self) -> push::PushSubscriptions<'_> {
+        push::PushSubscriptions { rx: self }
+    }
+    pub fn push_settings(&self) -> push::PushSettings<'_> {
+        push::PushSettings { rx: self }
     }
     pub fn owner(&self) -> auth::Owner<'_> {
         auth::Owner { rx: self }
@@ -226,6 +238,9 @@ impl<'c> Tx<'c> {
     pub fn drafts(&self) -> drafts::DraftsMut<'_> {
         drafts::DraftsMut::new(self)
     }
+    pub fn folders(&self) -> folders::FoldersMut<'_> {
+        folders::FoldersMut::new(self)
+    }
     pub fn mutations(&self) -> queues::MutationsMut<'_> {
         queues::MutationsMut::new(self)
     }
@@ -256,6 +271,9 @@ impl<'c> Tx<'c> {
     pub fn host_config(&self) -> settings::HostConfigMut<'_> {
         settings::HostConfigMut::new(self)
     }
+    pub fn ai_settings(&self) -> ai_settings::AiSettingsMut<'_> {
+        ai_settings::AiSettingsMut::new(self)
+    }
     pub fn adapter_state(&self) -> settings::AdapterStateMut<'_> {
         settings::AdapterStateMut::new(self)
     }
@@ -270,5 +288,11 @@ impl<'c> Tx<'c> {
     }
     pub fn one_time_codes(&self) -> auth::OneTimeCodesMut<'_> {
         auth::OneTimeCodesMut::new(self)
+    }
+    pub fn push_subscriptions(&self) -> push::PushSubscriptionsMut<'_> {
+        push::PushSubscriptionsMut::new(self)
+    }
+    pub fn push_settings(&self) -> push::PushSettingsMut<'_> {
+        push::PushSettingsMut::new(self)
     }
 }

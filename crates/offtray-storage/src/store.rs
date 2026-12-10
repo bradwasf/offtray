@@ -43,6 +43,7 @@ use offtray_contracts::provider::{Clock, SystemClock};
 use rusqlite::{Connection, TransactionBehavior};
 use tokio::sync::Semaphore;
 
+use crate::backup;
 use crate::blobs::{BlobId, BlobInfo, BlobKind, BlobStore, SyncBlobReader, SyncBlobWriter};
 use crate::db::{self, EncryptionInfo, MAIN_DB_FILE, Role};
 use crate::error::{Result, StorageError};
@@ -167,9 +168,12 @@ pub struct CheckpointResult {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackupReport {
     pub directory: PathBuf,
+    /// The data files (the database and the blob files; not the manifest).
     pub files: Vec<PathBuf>,
     pub bytes: u64,
     pub blob_count: u64,
+    /// What `manifest.json` records.
+    pub manifest: crate::backup::BackupManifest,
 }
 
 /// What an orphan sweep removed.
@@ -762,7 +766,8 @@ impl Store {
     /// and cipher (an online, transactional snapshot; never a raw copy of
     /// the live WAL database), then every blob file the snapshot references
     /// (blob files are immutable; deletions are held back until the copy is
-    /// done). Opens with the same keys.
+    /// done), then `manifest.json` and its HMAC (see [`crate::backup`]).
+    /// Opens with the same keys.
     pub async fn backup(&self, directory: impl Into<PathBuf>) -> Result<BackupReport> {
         let dir = directory.into();
         let inner = Arc::clone(&self.inner);
@@ -856,6 +861,7 @@ fn backup_blocking(inner: &Inner, dir: &Path) -> Result<BackupReport> {
     // Hold blob deletions first: every file the snapshot references must
     // still exist when it is copied.
     let _hold = inner.blobs.hold_deletions();
+    let created_at = inner.clock.now();
     let target = dir.join(MAIN_DB_FILE);
     create_private_file(&target)?;
     {
@@ -881,8 +887,8 @@ fn backup_blocking(inner: &Inner, dir: &Path) -> Result<BackupReport> {
             "backup snapshot is not encrypted",
         ));
     }
-    // Blobs referenced by the snapshot.
-    let ids: BTreeSet<String> = {
+    // Blobs referenced by the snapshot, and its schema version.
+    let (ids, schema_version): (BTreeSet<String>, i64) = {
         let check = db::open_connection(
             &target,
             &inner.db_key,
@@ -890,13 +896,21 @@ fn backup_blocking(inner: &Inner, dir: &Path) -> Result<BackupReport> {
             inner.busy_timeout,
             256,
         )?;
+        let version = check.query_row(crate::backup::SCHEMA_SQL, [], |r| r.get::<_, i64>(0))?;
         let mut stmt = check.prepare("SELECT id FROM blobs")?;
         let it = stmt.query_map([], |r| r.get::<_, String>(0))?;
-        it.collect::<rusqlite::Result<_>>()?
+        (it.collect::<rusqlite::Result<_>>()?, version)
     };
+    db::tighten_sidecars(&target)?;
     fs::File::open(&target)?.sync_all()?;
+    let (db_size, db_digest) = backup::hash_file(&target)?;
+    let mut entries = vec![backup::manifest_entry(
+        MAIN_DB_FILE.to_owned(),
+        db_size,
+        &db_digest,
+    )];
     let mut files = vec![target.clone()];
-    let mut bytes = fs::metadata(&target)?.len();
+    let mut bytes = db_size;
     let blob_root = dir.join("blobs");
     db::ensure_private_dir(&blob_root)?;
     let mut blob_count = 0u64;
@@ -910,7 +924,7 @@ fn backup_blocking(inner: &Inner, dir: &Path) -> Result<BackupReport> {
         if let Some(parent) = dst.parent() {
             db::ensure_private_dir(parent)?;
         }
-        let mut input = match fs::File::open(&src) {
+        let input = match fs::File::open(&src) {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Err(StorageError::NotFound(
@@ -924,11 +938,16 @@ fn backup_blocking(inner: &Inner, dir: &Path) -> Result<BackupReport> {
             .create_new(true)
             .mode(0o600)
             .open(&dst)?;
-        bytes += std::io::copy(&mut input, &mut out)?;
+        let (n, digest) = backup::copy_hashing(input, &mut out)?;
         out.sync_all()?;
+        bytes += n;
+        let rel = backup::slash_path(rel);
+        entries.push(backup::manifest_entry(format!("blobs/{rel}"), n, &digest));
         files.push(dst);
         blob_count += 1;
     }
+    let manifest = backup::new_manifest(created_at, schema_version, entries);
+    backup::write_manifest(dir, &manifest, &inner.db_key)?;
     if let Ok(d) = fs::File::open(dir) {
         let _ = d.sync_all();
     }
@@ -937,6 +956,7 @@ fn backup_blocking(inner: &Inner, dir: &Path) -> Result<BackupReport> {
         files,
         bytes,
         blob_count,
+        manifest,
     })
 }
 

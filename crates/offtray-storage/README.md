@@ -10,7 +10,9 @@ messages and attachments sealed with AES-256-GCM (chunked, streaming) under a
 Depends on `offtray-contracts` only among workspace crates. Third-party:
 `rusqlite` (bundled SQLCipher), `aws-lc-rs` (AES-256-GCM, HKDF-SHA-512,
 CSPRNG), `tokio` (`rt`, `sync`), `serde`, `serde_json`, `thiserror`,
-`zeroize`, `async-trait`. All MIT / Apache-2.0 / ISC; see "Build matrix" for
+`zeroize`, `async-trait`, `rustix` (`fs`: `O_NOFOLLOW`/`O_NONBLOCK` for
+backup files; Apache-2.0 WITH LLVM-exception / MIT). All MIT / Apache-2.0 /
+ISC; see "Build matrix" for
 the SQLCipher sources' licenses.
 
 ```rust
@@ -91,7 +93,15 @@ store.sweep_orphan_blobs(older_than: Duration) -> SweepReport
 // maintenance
 store.checkpoint(CheckpointMode) / vacuum() / integrity_check() -> Vec<String>
 store.rebuild_search_index(batch) -> u64
-store.backup(dir) -> BackupReport          // consistent encrypted snapshot + referenced blob files
+store.backup(dir) -> BackupReport          // consistent encrypted snapshot + referenced blob files + manifest
+// backup module (restore side; blocking, call off the runtime)
+backup::read_manifest(dir, &db_key) -> BackupManifest         // HMAC-SHA-512 checked
+backup::copy_verified(from, to, &manifest) -> CopyReport       // copies listed files, hashing as it goes
+backup::check_in_place(dir, &manifest, strict) / verify_in_place(dir, &manifest)
+backup::pack(dir, &manifest, &mut W)                           // the OTBA archive inside encrypted backups
+backup::unpack(&mut R, dir, &db_key) -> (BackupManifest, CopyReport) // manifest first, MAC checked before any data
+backup::snapshot_info(db_path, &db_key) -> SnapshotInfo        // counts for a restore preview
+backup::tighten_tree(dir)                                      // 0700 directories, 0600 files
 store.release_memory()                     // return page caches (call when idle)
 store.disk_usage() -> DiskUsage
 store.close()
@@ -129,6 +139,44 @@ missing one. Timestamps come from the injected `Clock` (`rx.now()`).
 | `recovery_codes`  | `status` -> `RecoveryStatus`                                                                                                                                                               | `replace(&[hash])` -> generation, `consume(hash)` (true exactly once)                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `one_time_codes`  | `active_count(purpose)`                                                                                                                                                                    | `insert(&NewOneTimeCode)` (the caller's id; duplicate id or hash refused), `take(hash, purposes)` -> `Option<OneTimeCodeRecord>` (atomically consumes an unused code, expired ones included: the caller reports them), `delete_purpose(purpose)` (cancel / replace), `delete_inactive`. Wrong guesses change nothing: redemption logic and policies are `offtray-security`'s `CodeManager`                                                                                                                            |
 | `owner`           | `enrolled()`, `enrolled_at()` (set once any session or passkey is created; never reset)                                                                                                    |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+
+Web Push tables (migration 7):
+
+- `push_subscriptions`: read `list`, `get`, `for_session`, `count`; write
+  `register(&NewPushSubscription, max_total)` ->
+  `Registered::{Stored { record, replaced }, Full}` (the session must be
+  active; one subscription per session; a known endpoint moves to the
+  registering session), `delete`, `delete_all`, `move_session(old, new)`
+  (session rotation), `record_delivery(id, ok)`.
+- `push_settings`: read `preferences` (defaults merged), `vapid_public_key`;
+  write `patch_preferences(PushPreferencesPatch)` (validated as a whole),
+  `set_vapid_public_key` (the public key only; the private key lives in the
+  secret store).
+
+Folders (ADR 0025, migration 9): `folders()` reads `list` (by position,
+with rules and counts), `get`, `exists`, `count`, `membership(conv)` ->
+`Option<Membership::{Folder(id), OptedOut}>`, `skips_inbox(conv)`; writes
+`create(name, colour, skip_inbox)` (trimmed; `Conflict` for a name taken
+ignoring case or the 100-folder limit), `update(id, &FolderPatch)` (moves and
+renumbers on `position`), `delete(id)` -> the conversations it held,
+`create_rule(folder, &NewFolderRule)` -> `CreatedRule { rule, filed }`
+(`NotFound` for an unknown folder or account, `Conflict` for a duplicate or
+the 1,000-rule limit; `apply_to_existing` files at most 5,000 inbox
+conversations, newest first), `delete_rule(folder, rule)`,
+`set_folder(conv, Option<&FolderId>, scope)` (`None` records an opt-out),
+`restore_membership` (undo), and `route_new_message(message)` ->
+`Option<Routed>`, which the engine calls in the sync batch transaction for
+each newly created message. Rule values must already be normalized
+(`offtray_mail::folders::normalize_rule_value`). `StorageError::Conflict`
+carries a display-safe sentence (API code `conflict`).
+
+Draft sync (ADR 0023) adds to `drafts`: reads `sync_info(s)`, `due_pushes`,
+`next_push_at`, `provider_draft_messages`, `due_provider_deletes`,
+`next_provider_delete_at`, `provider_delete_marks`; writes `discard`,
+`schedule_push`, `begin_push`, `finish_push`, `fail_push`, `stop_push`,
+`link_copy`, `confirm_synced`, `detach_provider`, `adopt_provider`, `import`,
+`enqueue_provider_delete`, `finish_provider_delete`, `retry_provider_delete`,
+`prune_provider_deletes`.
 
 **Authentication tables.** Session tokens, recovery codes and one-time codes
 arrive as hashes computed by the security layer (32-64 bytes; anything else is
@@ -213,6 +261,32 @@ same keys (tested; the canary scan covers it). The online backup API also
 works with SQLCipher when the destination is keyed with the same key (tested),
 but it copies free pages as they are, so the store uses `VACUUM INTO`.
 
+Every backup also gets `manifest.json` (each file's path, size and SHA-512,
+the schema version, the time, the producer) and `manifest.hmac`, an
+HMAC-SHA-512 under `HKDF-SHA-512(salt "offtray-backup-manifest-v1", IKM
+database key, info "manifest hmac-sha512", L 64)`. `read_manifest` refuses a
+manifest that does not verify (another installation's keys, any modified
+byte) or that lists anything outside `mail.db` and `blobs/`;
+`copy_verified` and `check_in_place` refuse a missing, truncated, oversize or
+modified file and a plaintext database; they open files with `O_NOFOLLOW |
+O_NONBLOCK`, refuse anything but a regular file (a link, FIFO or device) and
+read at most the listed size plus one byte, so an oversize file is never
+copied whole. The manifest read is capped at 16 MiB. Encrypted backups carry
+the same files in a flat archive (`"OTBA" || 0x01 || 000 || (0x01 || BE16 len
+|| path || BE64 size || data)* || 0x00 || BE64 count`). Anyone with the
+recipient public key can build a well-formed archive, so `unpack` takes the
+database key: `manifest.json` and `manifest.hmac` must come first and the MAC
+is checked before any data is written; then it accepts exactly the listed
+files, in the manifest's order, each with its listed size and SHA-512, and
+refuses unlisted, reordered, missing or resized entries and trailing data. `tests/backup_restore.rs`
+restores into a fresh directory (data equal, canary scan of every restored
+file, modes) and covers other keys, a modified manifest, modified, truncated
+and missing files, archive round trips and malformed archives (unlisted,
+oversize, undersize and reordered entries, data before the manifest), links
+to `/dev/zero`, FIFOs and oversize files in a backup directory, and that a
+backup records a newer schema (read from the migrations' `schema_version`
+table) that this build then refuses to open.
+
 ## SQLCipher build matrix
 
 `rusqlite` `bundled-sqlcipher` compiles SQLCipher 4.20.0 (crate
@@ -253,7 +327,7 @@ Notes and findings:
 
 ## Migrations
 
-`MIGRATIONS` is a numbered, forward-only list; `SCHEMA_VERSION` = 5. Each
+`MIGRATIONS` is a numbered, forward-only list; `SCHEMA_VERSION` = 9. Each
 migration runs in one `BEGIN IMMEDIATE` transaction with its `schema_version`
 row (mirrored to `PRAGMA user_version`); a failure rolls back completely
 (`StorageError::Migration`, tested by sabotaging migration 2); preflight
@@ -281,6 +355,28 @@ migration: append one.
 - 5: `render_blocks`: messages whose body exceeded the engine's work budget,
   per sanitizer version (`messages().render_block(id)`,
   `set_render_block(id, version, stage)`; removed with the message).
+- 6: `ai_settings`: one row holding the local AI settings as validated JSON
+  (`ai_settings().get()` returns the off-by-default settings when the row is
+  missing or unreadable; `ai_settings().set(&AiSettings)`). Nothing the
+  model produces is stored.
+- 7: Web Push: `push_subscriptions` (endpoint, receiver keys, delivery
+  bookkeeping; tied to a device session: `ON DELETE CASCADE`, and a trigger
+  deletes them when the session is revoked) and `push_settings` (one row:
+  push preferences and the VAPID public key).
+
+- 8: provider draft synchronization (ADR 0023): `drafts` gains the copy's
+  token, sequence and Message-ID, the linked provider key, the pushed
+  revision, the push schedule and attempts, and `sync_conflict`;
+  `draft_provider_deletes` is the once-per-key delete queue (pending, done,
+  failed; finished rows are suppression marks, pruned after 30 days).
+- 9: app-only folders and routing rules (ADR 0025): `folders` (unique by a
+  lowercased name key), `folder_rules` (unique by kind, value and account;
+  `ON DELETE CASCADE` from folders and accounts), `conversation_folders`
+  (one row per conversation: a folder, or `NULL` for an owner's opt-out;
+  cascades with the conversation and the folder), and on `messages` the
+  detected `topic` plus the lowercased first From address and domain used
+  for matching. The address columns are backfilled for stored messages;
+  topics are not (older mail is never routed by a topic rule).
 
 ## Model, placement, views
 
@@ -296,15 +392,25 @@ Ported from the TypeScript store that preceded this crate.
   conversation before the waker runs), `done` (archive-placed, nothing in the
   inbox, not snoozed), `sent`/`drafts`/`trash`/`junk`, `all` (outside
   trash/junk); `scheduled` is always an empty page (serve it from `outbox`);
-  `mailbox_id` lists one mailbox (`NotFound` outside the account scope).
+  `mailbox_id` lists one mailbox (`NotFound` outside the account scope);
+  `folder_id` lists one app-only folder (in the folder, not snoozed, not only
+  in trash or junk; `NotFound` for an unknown folder). Conversations in a
+  `skipInbox` folder are left out of `inbox`, `unread` and `priority` and
+  their counts. `ConversationSummary.folder_id` and `MessageSummary.topic`
+  are filled from the folder tables.
   Keyset pagination only on `(last_message_at DESC, id DESC)`, limit 1..=200;
   tampered cursors are `InvalidCursor`.
 - `ViewCounts.unified[view]`: conversations with unread mail in each view
   (`unread` = `inbox`; `scheduled` = outbox items in `undo_window` or
   `scheduled`). `accounts[id]`: unread inbox conversations, every account
-  listed. `totals`: `drafts` = drafts-view conversations + app drafts never
-  stored at the provider (`provider_draft_key IS NULL`), `snoozed`, `pinned`,
-  `scheduled`.
+  listed. `folders[id]`: unread conversations in each folder by the folder
+  view's own predicate, every folder listed. `totals`: `drafts` = drafts-view conversations + local drafts not
+  queued for sending, where a provider draft held by a local draft (linked,
+  keyed, carrying its token, or queued for deletion) is not counted again
+  (ADR 0023), `snoozed`, `pinned`, `scheduled`.
+- Folder membership follows merges (the survivor's folder wins, else the
+  other's, else an opt-out of either) and does not keep an empty
+  conversation alive.
 - Aggregates are recomputed for every touched conversation before COMMIT.
   Conversations that become empty are deleted unless they hold app-local data
   (pin, non-normal priority, active snooze, a draft, an unapplied mutation).
@@ -360,9 +466,19 @@ against real encrypted files in temp directories (no SQLite mocks):
   reset, re-keying), `search` (incl. hostile input), `queues` (drafts,
   idempotent operations, mutation outbox, send jobs incl. **4 OS processes
   racing for 60 jobs** and **a process that aborts right after claiming**),
-  `auth`, `correspondents`, `accounts` (purge), `fixtures` (fixture packs),
+  `draft_sync` (push schedule, revision-guarded save records, the provider
+  delete queue and its marks, drafts counted once), `auth`,
+  `correspondents`, `accounts` (purge), `fixtures` (fixture packs),
   `concurrency` (long write vs. readers and the runtime, dropped futures,
   panics, closed store).
+- `folders`: unique, ordered and bounded folders and rules, routing
+  precedence by specificity, membership, opt-out and placement conditions,
+  topics, `skipInbox` views and counts, merges and cascades, the
+  apply-to-existing bound.
+- `push`: one subscription per session, the total limit, endpoint moves,
+  removal on revocation, revoke-all, pruning and rotation, refused inactive
+  sessions and malformed keys, delivery bookkeeping, `Debug` redaction,
+  push preferences and the VAPID public key.
 
 The multi-process tests re-execute the test binary; the role is named by an
 environment variable and the keys travel on stdin, never in argv or the

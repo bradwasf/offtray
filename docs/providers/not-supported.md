@@ -30,10 +30,11 @@ and bridges typically present a locally generated certificate that you would
 have to trust explicitly (Offtray never skips certificate verification). This
 is not a supported configuration.
 
-## Microsoft accounts (for now)
+## Microsoft accounts through IMAP
 
-Outlook.com and Microsoft 365 are planned through a Microsoft Graph adapter,
-which is not built. Offtray ships no Microsoft IMAP preset by design.
+Outlook.com and Microsoft 365 are supported through the Microsoft Graph
+adapter ([microsoft.md](microsoft.md)). Offtray ships no Microsoft IMAP preset
+by design.
 
 ## On-premises Exchange
 

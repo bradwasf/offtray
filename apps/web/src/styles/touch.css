@@ -1,0 +1,393 @@
+/*
+ * Phones, tablets and the installed web app: safe areas, touch targets, the
+ * on-screen keyboard, swipe actions, and the controls that only appear when
+ * the navigation is a drawer. Everything is decided by width, container
+ * queries and input capabilities (pointer, hover), never by device.
+ */
+
+/* ------------------------------------------------------------ safe areas */
+
+/*
+ * `viewport-fit=cover`: the app draws to the screen edges and keeps its
+ * content out of the notch, rounded corners and home indicator. The insets
+ * are 0 where there are none.
+ */
+.app {
+  padding-top: env(safe-area-inset-top);
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
+}
+.list-scroll {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.reader-scroll {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.app[data-layout='narrow'][data-reader='open'] .reader-scroll {
+  padding-bottom: 0;
+}
+@container app (max-width: 979px) {
+  .app > .sidebar {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+  }
+}
+@container app (max-width: 699px) {
+  .composer,
+  .composer[data-full] {
+    padding-top: env(safe-area-inset-top);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+  }
+  .settings {
+    padding-top: env(safe-area-inset-top);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+  }
+}
+
+/* Toasts and banners stay above the bottom toolbar, the compose button and the home indicator. */
+.app {
+  --bottom-ui: 0px;
+}
+.app[data-layout='narrow'][data-reader='open'] {
+  --bottom-ui: 56px;
+}
+.app[data-fab='true'][data-reader='closed'],
+.app[data-fab='true']:not([data-layout='narrow']) {
+  --bottom-ui: 72px;
+}
+.toasts {
+  bottom: calc(16px + var(--bottom-ui, 0px) + env(safe-area-inset-bottom));
+}
+
+/* ------------------------------------------------------ on-screen keyboard */
+
+/*
+ * `--keyboard-inset` is how much of the layout viewport the on-screen
+ * keyboard covers (set from visualViewport in lib/viewport.ts; 0 without a
+ * keyboard, and in Chromium, where the layout itself shrinks). A full-window
+ * composer ends above it, so Send is never hidden.
+ */
+@container app (max-width: 699px) {
+  .composer,
+  .composer[data-full] {
+    bottom: var(--keyboard-inset, 0px);
+  }
+  :root[data-keyboard='open'] .composer,
+  :root[data-keyboard='open'] .composer[data-full] {
+    padding-bottom: 0;
+  }
+}
+
+/* ---------------------------------------------------------- touch targets */
+
+@media (pointer: coarse) {
+  .ui-icon-btn,
+  .ui-icon-btn--sm {
+    width: 44px;
+    height: 44px;
+  }
+  .ui-icon-btn svg {
+    width: 20px;
+    height: 20px;
+  }
+  .ui-btn {
+    min-height: 44px;
+  }
+  .nav-item,
+  .account-row {
+    min-height: 44px;
+  }
+  .chip {
+    min-height: 36px;
+  }
+  .pane-separator::before {
+    inset: 0 -12px;
+  }
+  /* 16px text keeps Safari from zooming into a field on focus (zoom stays available). */
+  input,
+  select,
+  textarea {
+    font-size: max(16px, 1em);
+  }
+  .reader-toolbar {
+    gap: 0;
+  }
+}
+
+/* ------------------------------------------------- compose button (drawer) */
+
+.list-pane {
+  position: relative;
+}
+.compose-fab {
+  position: absolute;
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-popover);
+}
+.compose-fab:hover {
+  background: var(--accent-hover);
+}
+.compose-fab:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+.compose-fab svg {
+  width: 22px;
+  height: 22px;
+}
+.list-pane[data-fab='true'] .list-scroll {
+  padding-bottom: calc(88px + env(safe-area-inset-bottom));
+}
+
+/* ------------------------------------------------- phone reader toolbars */
+
+.reader-bottombar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-around;
+  min-height: 56px;
+  padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+.reader-bottombar .ui-icon-btn {
+  width: 44px;
+  height: 44px;
+}
+.reader-bottombar .ui-icon-btn svg {
+  width: 20px;
+  height: 20px;
+}
+.reader-bottombar .is-starred {
+  color: var(--warning);
+}
+.reader-bottombar .is-starred svg {
+  fill: currentColor;
+}
+/* A narrow conversation pane drops what it has no room for: previous / next stay on J / K. */
+@container reader (max-width: 479px) {
+  .reader-toolbar__nav {
+    display: none;
+  }
+}
+
+/* --------------------------------------------------- connection (drawer) */
+
+.connection-bar {
+  position: absolute;
+  top: calc(var(--layout-toolbar) + 6px);
+  left: 50%;
+  z-index: 7;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 32px);
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.connection-bar svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--warning);
+}
+.connection-bar span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace {
+  position: relative;
+}
+
+/* ----------------------------------------------------------- swipe actions */
+
+.list-item .row {
+  z-index: 1;
+  /* Vertical scrolling and pinch zoom stay with the browser; sideways drags are swipes. */
+  touch-action: pan-y pinch-zoom;
+}
+.row[data-swipe]:not(.is-open, .is-checked) {
+  background: var(--bg);
+}
+.row[data-swipe] {
+  box-shadow: var(--shadow-popover);
+}
+.swipe-hint,
+.swipe-tray {
+  position: absolute;
+  inset: 0 6px 1px;
+  z-index: 0;
+  display: flex;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+}
+.swipe-hint {
+  visibility: hidden;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  color: var(--on-accent);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.swipe-hint > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  visibility: hidden;
+}
+.swipe-hint svg,
+.swipe-tray svg {
+  width: 18px;
+  height: 18px;
+}
+.row[data-swipe='leading'] + .swipe-hint {
+  visibility: visible;
+  background: var(--accent);
+}
+.row[data-swipe='leading'] + .swipe-hint .swipe-hint__leading,
+.row[data-swipe='trailing'] + .swipe-hint .swipe-hint__trailing {
+  visibility: visible;
+}
+.row[data-swipe='trailing'] + .swipe-hint {
+  justify-content: flex-end;
+  background: var(--success);
+}
+.row[data-swipe='trailing'] + .swipe-hint .swipe-hint__leading {
+  display: none;
+}
+.swipe-tray--trailing {
+  justify-content: flex-end;
+}
+.swipe-tray__btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 84px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  color: var(--on-accent);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+.swipe-tray--leading .swipe-tray__btn {
+  width: 88px;
+}
+.swipe-tray__btn--read {
+  background: var(--accent);
+}
+.swipe-tray__btn--snooze {
+  background: var(--warning);
+}
+.swipe-tray__btn--done {
+  background: var(--success);
+}
+
+/* --------------------------------------------------------------- update */
+
+.update-banner {
+  position: fixed;
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(16px + var(--bottom-ui, 0px) + env(safe-area-inset-bottom));
+  z-index: 85;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+.update-banner svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row[data-swipe] {
+    transition: none !important;
+  }
+}
+
+/* ------------------------------------------------------- settings: install */
+
+.install-status {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  margin-bottom: 18px;
+}
+.install-status .note {
+  justify-self: stretch;
+}
+
+/* ---------------------------------------------------- composer: offline */
+
+.composer__offline {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--warning-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-base);
+}
+.composer__offline svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin-top: 2px;
+  color: var(--warning);
+}
+
+/* ------------------------------------------------------------ odds and ends */
+
+/*
+ * Focusing a settings tab in the scrolling tab strip of a narrow screen must
+ * not scroll the dialog itself sideways (overflow: hidden still scrolls
+ * programmatically; clip doesn't).
+ */
+.settings {
+  overflow: clip;
+}
+
+/* Hover tooltips stay hidden after a touch: a tap leaves :hover behind. */
+:root[data-input='touch'] .ui-icon-btn[data-tip]::after {
+  display: none;
+}

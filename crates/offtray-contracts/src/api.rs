@@ -23,8 +23,8 @@ use crate::domain::{
 };
 use crate::errors::ErrorCategory;
 use crate::ids::{
-    AccountId, AttachmentId, ConversationId, Cursor, DraftId, Instant, MailboxId, MessageId,
-    OperationId, OutboxId, SessionId,
+    AccountId, AttachmentId, ConversationId, Cursor, DraftId, FolderId, Instant, MailboxId,
+    MessageId, OperationId, OutboxId, SessionId,
 };
 use crate::validate::{Validate, Validator};
 
@@ -532,6 +532,7 @@ pub enum CreateAccountRequest {
     Mock(MockAccountRequest),
     ImapSmtp(ImapSmtpAccountRequest),
     Gmail(GmailAccountRequest),
+    MicrosoftGraph(crate::microsoft::MicrosoftAccountRequest),
 }
 
 impl CreateAccountRequest {
@@ -541,6 +542,17 @@ impl CreateAccountRequest {
             Self::Mock(_) => ProviderKind::Mock,
             Self::ImapSmtp(_) => ProviderKind::ImapSmtp,
             Self::Gmail(_) => ProviderKind::Gmail,
+            Self::MicrosoftGraph(_) => ProviderKind::MicrosoftGraph,
+        }
+    }
+
+    /// The completed OAuth authorization this request refers to, for
+    /// providers that sign in with OAuth.
+    pub fn authorization_id(&self) -> Option<&str> {
+        match self {
+            Self::Gmail(g) => Some(&g.authorization_id),
+            Self::MicrosoftGraph(m) => Some(&m.authorization_id),
+            Self::Mock(_) | Self::ImapSmtp(_) => None,
         }
     }
 }
@@ -664,9 +676,9 @@ const fn default_list_limit() -> u32 {
     50
 }
 
-/// Query of `GET /conversations`. Exactly one of `view` or `mailbox_id`
-/// selects the list (enforced by `validate()`); `account_id` narrows a
-/// unified view to one account. Boolean filters travel as the strings
+/// Query of `GET /conversations`. Exactly one of `view`, `mailbox_id` or
+/// `folder_id` selects the list (enforced by `validate()`); `account_id`
+/// narrows a unified view or a folder to one account. Boolean filters travel as the strings
 /// `"true"`/`"false"`; `limit` (1-200, default 50) as a decimal string or number.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -683,6 +695,14 @@ pub struct ConversationListQuery {
         skip_serializing_if = "Option::is_none"
     )]
     pub mailbox_id: Option<MailboxId>,
+    /// An app-only folder: its conversations not snoozed and not only in
+    /// trash or junk (ADR 0025).
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub folder_id: Option<FolderId>,
     #[serde(
         default,
         deserialize_with = "crate::wire::present",
@@ -743,6 +763,7 @@ impl Default for ConversationListQuery {
         Self {
             view: None,
             mailbox_id: None,
+            folder_id: None,
             account_id: None,
             unread: None,
             starred: None,
@@ -761,14 +782,18 @@ impl Default for ConversationListQuery {
 pub enum ListSelector<'a> {
     View(ViewId),
     Mailbox(&'a MailboxId),
+    /// An app-only folder (ADR 0025).
+    Folder(&'a FolderId),
 }
 
 impl ConversationListQuery {
-    /// The selected list, or `None` when the query is invalid (neither or both given).
+    /// The selected list, or `None` when the query is invalid (none or
+    /// several of `view`, `mailboxId` and `folderId` given).
     pub fn selector(&self) -> Option<ListSelector<'_>> {
-        match (self.view, &self.mailbox_id) {
-            (Some(view), None) => Some(ListSelector::View(view)),
-            (None, Some(mailbox)) => Some(ListSelector::Mailbox(mailbox)),
+        match (self.view, &self.mailbox_id, &self.folder_id) {
+            (Some(view), None, None) => Some(ListSelector::View(view)),
+            (None, Some(mailbox), None) => Some(ListSelector::Mailbox(mailbox)),
+            (None, None, Some(folder)) => Some(ListSelector::Folder(folder)),
             _ => None,
         }
     }
@@ -791,6 +816,9 @@ pub struct ViewCounts {
     pub accounts: BTreeMap<String, u64>,
     /// Total items for views where a total is more useful than an unread count.
     pub totals: BTreeMap<ViewId, u64>,
+    /// Unread conversations per app-only folder (keyed by folder id string),
+    /// as its folder view lists them; every folder listed.
+    pub folders: BTreeMap<String, u64>,
 }
 
 /// Query of `GET /messages/{messageId}/body`.
@@ -850,10 +878,13 @@ pub enum ActionType {
     Snooze,
     Unsnooze,
     SetPriority,
+    /// App-only: file in `folder_id`, or take out of its folder with
+    /// `folder_id: Some(None)` (ADR 0025).
+    SetFolder,
 }
 
 impl ActionType {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Done,
         Self::Restore,
         Self::MarkRead,
@@ -871,6 +902,7 @@ impl ActionType {
         Self::Snooze,
         Self::Unsnooze,
         Self::SetPriority,
+        Self::SetFolder,
     ];
 }
 
@@ -907,6 +939,16 @@ pub struct ActionRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub priority: Option<Priority>,
+    /// For `set_folder`: `Some(Some(id))` files in the folder, `Some(None)`
+    /// takes the conversations out of their folder. Required for `set_folder`
+    /// (enforced by `validate()`).
+    #[allow(clippy::option_option)]
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub folder_id: Option<Option<FolderId>>,
 }
 
 /// `queued`: accepted and applied locally, provider confirmation pending.
@@ -1105,12 +1147,13 @@ pub struct RecipientSuggestQuery {
 
 /* -------------------------------------------------------------------- oauth */
 
-/// The literal `"gmail"` (the only bring-your-own OAuth provider so far).
+/// The bring-your-own OAuth providers: `"gmail"` or `"microsoft-graph"`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "kebab-case")]
 pub enum OAuthProvider {
     #[default]
     Gmail,
+    MicrosoftGraph,
 }
 
 /// Bring-your-own OAuth client. Nothing is brokered by the project.
@@ -1127,6 +1170,15 @@ pub struct StartOAuthRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub client_secret: Option<String>,
+    /// Microsoft only: the Entra tenant (`common`, `consumers`,
+    /// `organizations`, a tenant ID or domain). See
+    /// [`crate::microsoft::MicrosoftTenant`].
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tenant: Option<crate::microsoft::MicrosoftTenant>,
 }
 
 impl fmt::Debug for StartOAuthRequest {
@@ -1135,6 +1187,7 @@ impl fmt::Debug for StartOAuthRequest {
             .field("provider", &self.provider)
             .field("client_id", &self.client_id)
             .field("client_secret", &redact_opt(self.client_secret.as_ref()))
+            .field("tenant", &self.tenant)
             .finish()
     }
 }
@@ -1450,6 +1503,7 @@ impl Validate for CreateAccountRequest {
             Self::Mock(r) => r.validate_into(v),
             Self::ImapSmtp(r) => r.validate_into(v),
             Self::Gmail(r) => r.validate_into(v),
+            Self::MicrosoftGraph(r) => r.validate_into(v),
         }
     }
 }
@@ -1476,7 +1530,7 @@ impl Validate for UpdateAccountRequest {
 impl Validate for ConversationListQuery {
     fn validate_into(&self, v: &mut Validator) {
         if self.selector().is_none() {
-            v.error("exactly one of view or mailboxId is required");
+            v.error("exactly one of view, mailboxId or folderId is required");
         }
         v.uint("limit", u64::from(self.limit), 1, 200);
     }
@@ -1498,11 +1552,13 @@ impl Validate for ViewCounts {
                 }
             });
         }
-        v.at("accounts", |v| {
-            for count in self.accounts.values() {
-                v.check_uint(*count, 0, u64::MAX);
-            }
-        });
+        for (name, map) in [("accounts", &self.accounts), ("folders", &self.folders)] {
+            v.at(name, |v| {
+                for count in map.values() {
+                    v.check_uint(*count, 0, u64::MAX);
+                }
+            });
+        }
     }
 }
 
@@ -1512,6 +1568,11 @@ impl Validate for ActionRequest {
         v.max_items("messageIds", self.message_ids.len(), 500);
         if self.conversation_ids.is_empty() && self.message_ids.is_empty() {
             v.error("at least one conversation or message is required");
+        }
+        if self.action == ActionType::SetFolder && self.folder_id.is_none() {
+            v.at("folderId", |v| {
+                v.error("set_folder requires folderId (a folder id or null)");
+            });
         }
     }
 }

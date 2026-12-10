@@ -4,6 +4,7 @@ import type {
   ConversationDetail,
   ConversationId,
   ConversationSummary,
+  FolderId,
   Mailbox,
   MailboxId,
   MailboxRole,
@@ -23,6 +24,10 @@ export interface TriageRequest {
   mailboxId?: MailboxId;
   snoozeUntil?: string;
   priority?: Priority;
+  /** For `set_folder`: the app-only folder, or null to take the conversations out of theirs. */
+  folderId?: FolderId | null;
+  /** For `set_folder`: whether the target folder hides its conversations from the Inbox. */
+  skipInbox?: boolean;
   /** Overrides the default toast text, e.g. "Snoozed until Tomorrow 8:00 AM". */
   message?: string;
 }
@@ -31,13 +36,39 @@ export interface TriageRequest {
 type Place =
   | { kind: 'view'; view: ViewId }
   | { kind: 'mailbox'; role: MailboxRole | null; id: MailboxId }
+  | { kind: 'folder'; id: FolderId }
   | { kind: 'search' };
+
+/** Where `set_folder` files conversations, for deciding which lists they leave. */
+export interface FolderTarget {
+  id: FolderId | null;
+  skipInbox: boolean;
+}
 
 const INBOXISH: readonly ViewId[] = ['inbox', 'unread', 'priority'];
 
 /** Whether an action takes a conversation out of a list (the server reconciles later). */
-export function leavesList(type: ActionType, place: Place, target?: MailboxId): boolean {
+export function leavesList(
+  type: ActionType,
+  place: Place,
+  target?: MailboxId,
+  folder?: FolderTarget,
+): boolean {
   if (place.kind === 'search') return false;
+  if (place.kind === 'folder') {
+    // A folder lists its conversations that are not snoozed and not only in trash or junk;
+    // Done (archived) conversations stay in it (ADR 0025).
+    switch (type) {
+      case 'snooze':
+      case 'trash':
+      case 'spam':
+        return true;
+      case 'set_folder':
+        return folder !== undefined && folder.id !== place.id;
+      default:
+        return false;
+    }
+  }
   const view = place.kind === 'view' ? place.view : null;
   const role = place.kind === 'mailbox' ? place.role : null;
   switch (type) {
@@ -67,6 +98,9 @@ export function leavesList(type: ActionType, place: Place, target?: MailboxId): 
         (view !== null && INBOXISH.includes(view)) ||
         (place.kind === 'mailbox' && place.id !== target)
       );
+    case 'set_folder':
+      // Only a folder that skips the Inbox takes mail out of the Inbox-cut views.
+      return view !== null && INBOXISH.includes(view) && !!folder?.id && folder.skipInbox;
     default:
       return false;
   }
@@ -104,6 +138,8 @@ export function applyFields(c: ConversationSummary, r: TriageRequest): Conversat
       return { ...c, roles: ['inbox'] };
     case 'move':
       return r.mailboxId ? { ...c, mailboxIds: [r.mailboxId] } : c;
+    case 'set_folder':
+      return { ...c, folderId: r.folderId ?? null };
     default:
       return c;
   }
@@ -112,6 +148,7 @@ export function applyFields(c: ConversationSummary, r: TriageRequest): Conversat
 function placeOf(key: readonly unknown[], mailboxes: Mailbox[] | undefined): Place {
   if (key[0] === 'search') return { kind: 'search' };
   const spec = (key[1] ?? {}) as ListSpec;
+  if (spec.folderId) return { kind: 'folder', id: spec.folderId };
   if (spec.mailboxId) {
     const mb = mailboxes?.find((m) => m.id === spec.mailboxId);
     return { kind: 'mailbox', role: mb?.role ?? null, id: spec.mailboxId };
@@ -129,7 +166,12 @@ export function applyOptimistic(qc: QueryClient, r: TriageRequest): Snapshot {
   forEachListCache(qc, (key, data) => {
     if (!data.pages.some((p) => p.items.some((c) => ids.has(c.id)))) return undefined;
     snapshot.push([key, data]);
-    const remove = leavesList(r.type, placeOf(key, mailboxes), r.mailboxId);
+    const remove = leavesList(
+      r.type,
+      placeOf(key, mailboxes),
+      r.mailboxId,
+      r.type === 'set_folder' ? { id: r.folderId ?? null, skipInbox: !!r.skipInbox } : undefined,
+    );
     const next: ListData = {
       ...data,
       pages: data.pages.map((p) => ({
@@ -172,7 +214,9 @@ export function restore(qc: QueryClient, snapshot: Snapshot): void {
 /** Past this many targets, every cached conversation is refreshed in one sweep instead of one by one. */
 const INVALIDATE_EACH_LIMIT = 50;
 
-function invalidateAfter(qc: QueryClient, ids: ConversationId[]): void {
+function invalidateAfter(qc: QueryClient, ids: ConversationId[], type?: ActionType): void {
+  // Folder totals change with membership; the sidebar's unread badges come from the counts.
+  if (type === 'set_folder') void qc.invalidateQueries({ queryKey: qk.folders });
   void qc.invalidateQueries({ queryKey: qk.lists });
   void qc.invalidateQueries({ queryKey: qk.searches });
   void qc.invalidateQueries({ queryKey: qk.counts });
@@ -193,6 +237,7 @@ const PAST: Partial<Record<ActionType, string>> = {
   snooze: 'Snoozed',
   unsnooze: 'Unsnoozed',
   move: 'Moved',
+  set_folder: 'Moved to folder',
   mark_read: 'Marked read',
   mark_unread: 'Marked unread',
 };
@@ -207,6 +252,7 @@ const TOASTED = new Set<ActionType>([
   'snooze',
   'unsnooze',
   'move',
+  'set_folder',
 ]);
 
 export function toastText(r: TriageRequest): string {
@@ -278,6 +324,7 @@ export async function runTriage(qc: QueryClient, r: TriageRequest): Promise<Tria
             mailboxId: r.mailboxId,
             snoozeUntil: r.snoozeUntil,
             priority: r.priority,
+            folderId: r.type === 'set_folder' ? (r.folderId ?? null) : undefined,
           },
         }),
       );
@@ -315,7 +362,7 @@ export async function runTriage(qc: QueryClient, r: TriageRequest): Promise<Tria
             } catch (e) {
               showToast({ tone: 'danger', message: `Couldn’t undo. ${errorMessage(e)}` });
             } finally {
-              invalidateAfter(qc, r.ids);
+              invalidateAfter(qc, r.ids, r.type);
             }
           },
         }
@@ -323,7 +370,7 @@ export async function runTriage(qc: QueryClient, r: TriageRequest): Promise<Tria
 
   if (operations.length === 0) {
     restore(qc, snapshot);
-    invalidateAfter(qc, r.ids);
+    invalidateAfter(qc, r.ids, r.type);
     showToast({
       tone: 'danger',
       message:
@@ -336,7 +383,7 @@ export async function runTriage(qc: QueryClient, r: TriageRequest): Promise<Tria
     return outcome;
   }
 
-  invalidateAfter(qc, r.ids);
+  invalidateAfter(qc, r.ids, r.type);
   if (failed > 0) {
     showToast({
       tone: 'danger',

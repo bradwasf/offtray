@@ -210,6 +210,7 @@ impl MailEngine for Engine {
         request.validate().map_err(|e| error::validation(&e))?;
         let kind = match request.provider {
             OAuthProvider::Gmail => ProviderKind::Gmail,
+            OAuthProvider::MicrosoftGraph => ProviderKind::MicrosoftGraph,
         };
         let factory = self
             .shared
@@ -223,6 +224,11 @@ impl MailEngine for Engine {
                 client_id: request.client_id.clone(),
                 client_secret: request.client_secret.clone(),
                 redirect_uri: redirect_uri.clone(),
+                // Only Microsoft has tenants; any other provider ignores one.
+                tenant: match kind {
+                    ProviderKind::MicrosoftGraph => request.tenant.clone().map(String::from),
+                    _ => None,
+                },
             })
             .map_err(|e| error::provider_error(&e))?;
         let id = offtray_security::tokens::random_id()
@@ -272,7 +278,7 @@ impl MailEngine for Engine {
                 status,
                 None,
                 None,
-                Some("The provider did not grant access.".to_owned()),
+                Some(callback_error_message(err).to_owned()),
             );
             return false;
         }
@@ -502,5 +508,27 @@ impl MailEngine for Engine {
         action: offtray_contracts::domain::OutboxAction,
     ) -> Result<OutboxItem, EngineError> {
         crate::outbox::resolve_outbox_item(&self.shared, outbox, action).await
+    }
+}
+
+/// A user-facing message for an OAuth error returned to the redirect URI
+/// (RFC 6749 section 4.1.2.1 and the `OpenID` Connect prompt errors). The
+/// provider's free-text `error_description` is never shown or logged.
+fn callback_error_message(error: &str) -> &'static str {
+    match error {
+        "consent_required" | "interaction_required" | "login_required" => {
+            "The sign-in needs approval that was not given. Your organization may require an administrator to approve the app first."
+        }
+        "invalid_request"
+        | "unauthorized_client"
+        | "unsupported_response_type"
+        | "invalid_scope"
+        | "invalid_client" => {
+            "The provider refused the app registration. Check the client ID, the tenant and the redirect URI."
+        }
+        "server_error" | "temporarily_unavailable" => {
+            "The provider could not complete the sign-in. Try again in a few minutes."
+        }
+        _ => "The provider did not grant access.",
     }
 }

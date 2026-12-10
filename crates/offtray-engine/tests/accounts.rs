@@ -241,6 +241,7 @@ async fn oauth_with_a_bring_your_own_client() {
         provider: OAuthProvider::Gmail,
         client_id: "client-id-1234.apps.example.test".to_owned(),
         client_secret: Some(secret.to_owned()),
+        tenant: None,
     };
     let auth = h
         .engine

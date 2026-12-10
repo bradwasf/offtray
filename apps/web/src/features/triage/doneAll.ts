@@ -13,6 +13,7 @@ export function listSpecFor(location: Location, filters: Filters): ListSpec | nu
     hasAttachment: filters.hasAttachment || undefined,
   };
   if (location.kind === 'mailbox') return { mailboxId: location.mailboxId, ...f };
+  if (location.kind === 'folder') return { folderId: location.folderId, ...f };
   if (location.kind === 'view') return { view: location.view, accountId: location.accountId, ...f };
   return null;
 }

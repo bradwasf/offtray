@@ -15,6 +15,8 @@ pub enum ChangeScope {
     Drafts,
     Outbox,
     Preferences,
+    /// App-only folders and their rules (ADR 0025).
+    Folders,
 }
 
 /// Events on `GET /api/v1/events`, discriminated by `type`. Events are hints

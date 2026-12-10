@@ -30,6 +30,7 @@ function conv(id: string, patch: Partial<ConversationSummary> = {}): Conversatio
     pinned: false,
     priority: 'normal',
     snoozedUntil: null,
+    folderId: null,
     roles: ['inbox'],
     mailboxIds: [],
     pending: false,

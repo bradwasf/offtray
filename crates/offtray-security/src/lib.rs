@@ -25,6 +25,7 @@ pub mod host_config;
 pub mod keys;
 #[cfg(feature = "passkeys")]
 pub mod passkeys;
+pub mod passphrase;
 pub mod rate_limit;
 pub mod recovery;
 pub mod redact;

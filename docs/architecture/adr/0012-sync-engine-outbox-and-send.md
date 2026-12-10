@@ -51,7 +51,8 @@ network failures and other clients changing the same mailbox.
   decision if sync never finds it, and the UI makes that decision explicit.
 - Held and `unknown` jobs keep their sealed message until decided; other
   finished jobs release it.
-- Drafts are local in this version (no provider drafts yet).
+- Drafts were local in this version; ADR 0023 adds provider draft
+  synchronization.
 - Idle accounts hold no timers: measured zero adapter calls and zero timer
   wake-ups over a virtual week in tests.
 

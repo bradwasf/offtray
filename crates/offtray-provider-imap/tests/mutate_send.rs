@@ -505,13 +505,142 @@ async fn drafts_save_with_draft_flag_replace_and_delete() {
 }
 
 #[tokio::test]
-async fn drafts_without_uidplus_are_located_by_message_id_and_moved_to_trash() {
+async fn drafts_are_appended_as_seen_drafts() {
+    let h = harness!(Profile::full());
+    let adapter = h.connected().await;
+    assert!(adapter.capabilities().server_drafts);
+    adapter
+        .save_draft(
+            SaveDraftRequest {
+                raw: draft("flags"),
+                replace_key: None,
+            },
+            &cancel(),
+        )
+        .await
+        .unwrap();
+    let stored = h.messages("Drafts").await;
+    assert_eq!(stored.len(), 1);
+    assert!(stored[0].has_flag("\\Draft") && stored[0].has_flag("\\Seen"));
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn replacing_a_draft_expunges_only_its_own_uid() {
+    let h = harness!(Profile::full());
+    // Another client left a message marked \Deleted in Drafts: a plain
+    // EXPUNGE would remove it too.
+    let other = SyntheticMessage::new("other client").message_id("<other@example.test>");
+    let other_uid = h.deliver("Drafts", &other, &["\\Draft", "\\Deleted"]).await;
+    let adapter = h.connected().await;
+    let first = adapter
+        .save_draft(
+            SaveDraftRequest {
+                raw: draft("own one"),
+                replace_key: None,
+            },
+            &cancel(),
+        )
+        .await
+        .unwrap();
+    let second = adapter
+        .save_draft(
+            SaveDraftRequest {
+                raw: draft("own two"),
+                replace_key: Some(first.key.clone()),
+            },
+            &cancel(),
+        )
+        .await
+        .unwrap();
+    let uids: Vec<u32> = h.messages("Drafts").await.iter().map(|m| m.uid).collect();
+    assert_eq!(uids.len(), 2);
+    assert!(uids.contains(&other_uid));
+    let expunges: Vec<String> = h
+        .commands("UID EXPUNGE")
+        .await
+        .into_iter()
+        .map(|c| c.args)
+        .collect();
+    assert_eq!(expunges.len(), 1, "exactly one UID EXPUNGE");
+    assert!(!expunges[0].contains(&other_uid.to_string()));
+    adapter.delete_draft(&second.key, &cancel()).await.unwrap();
+    let left: Vec<u32> = h.messages("Drafts").await.iter().map(|m| m.uid).collect();
+    assert_eq!(left, [other_uid]);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn a_failed_removal_of_the_replaced_copy_is_finished_by_a_retry() {
+    let h = harness!(Profile::full());
+    let adapter = h.connected().await;
+    let first = adapter
+        .save_draft(
+            SaveDraftRequest {
+                raw: draft("before crash"),
+                replace_key: None,
+            },
+            &cancel(),
+        )
+        .await
+        .unwrap();
+    // The new copy is stored, then removing the old one fails (as if the
+    // connection died between APPEND and UID EXPUNGE).
+    h.fakes
+        .imap_inject_fault(
+            &h.imap,
+            &offtray_testkit_protocols::Fault::new(
+                "UID EXPUNGE",
+                offtray_testkit_protocols::FaultAction::no("UNAVAILABLE"),
+            ),
+        )
+        .await
+        .unwrap();
+    let second = adapter
+        .save_draft(
+            SaveDraftRequest {
+                raw: draft("after crash"),
+                replace_key: Some(first.key.clone()),
+            },
+            &cancel(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(h.messages("Drafts").await.len(), 2, "nothing was lost");
+    // The engine's delete queue retries the old key; a second retry is a no-op.
+    adapter.delete_draft(&first.key, &cancel()).await.unwrap();
+    adapter.delete_draft(&first.key, &cancel()).await.unwrap();
+    let left = h.messages("Drafts").await;
+    assert_eq!(left.len(), 1);
+    assert_eq!(
+        second.key,
+        message_key("Drafts", drafts_uid_validity(&h).await, left[0].uid)
+    );
+    h.finish().await;
+}
+
+async fn drafts_uid_validity(h: &Harness) -> u32 {
+    h.fakes
+        .imap_folders(&h.imap)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|f| f.path == "Drafts")
+        .unwrap()
+        .uid_validity
+}
+
+#[tokio::test]
+async fn without_uidplus_drafts_stay_local_and_nothing_is_removed() {
     let h = harness!(Profile {
         capabilities: Some(vec!["IMAP4rev1", "AUTH=PLAIN", "MOVE", "SPECIAL-USE"]),
         ..Profile::full()
     });
+    let existing = SyntheticMessage::new("made elsewhere").message_id("<elsewhere@example.test>");
+    let uid = h.deliver("Drafts", &existing, &["\\Draft"]).await;
     let adapter = h.connected().await;
-    let saved = adapter
+    assert!(!adapter.capabilities().server_drafts);
+    let err = adapter
         .save_draft(
             SaveDraftRequest {
                 raw: draft("no uidplus"),
@@ -520,20 +649,23 @@ async fn drafts_without_uidplus_are_located_by_message_id_and_moved_to_trash() {
             &cancel(),
         )
         .await
-        .unwrap();
-    let drafts_uv = h
-        .fakes
-        .imap_folders(&h.imap)
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|f| f.path == "Drafts")
-        .unwrap()
-        .uid_validity;
-    assert_eq!(saved.key, message_key("Drafts", drafts_uv, 1));
-    adapter.delete_draft(&saved.key, &cancel()).await.unwrap();
-    assert!(h.messages("Drafts").await.is_empty());
-    assert_eq!(h.messages("Trash").await.len(), 1);
+        .unwrap_err();
+    assert_eq!(err.category, ErrorCategory::Unsupported);
+    assert!(h.commands("APPEND").await.is_empty());
+    // A delete is refused rather than replaced by a MOVE or a plain EXPUNGE.
+    let key = message_key("Drafts", drafts_uid_validity(&h).await, uid);
+    let err = adapter.delete_draft(&key, &cancel()).await.unwrap_err();
+    assert_eq!(err.category, ErrorCategory::Unsupported);
+    assert_eq!(h.messages("Drafts").await.len(), 1);
+    assert!(h.messages("Trash").await.is_empty());
+    assert!(h.commands("UID MOVE").await.is_empty());
+    assert!(h.commands("UID EXPUNGE").await.is_empty());
+    assert!(
+        h.commands("UID STORE")
+            .await
+            .iter()
+            .all(|c| !c.args.contains("Deleted"))
+    );
     h.finish().await;
 }
 

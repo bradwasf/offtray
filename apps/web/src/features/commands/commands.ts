@@ -58,6 +58,8 @@ export type CommandId =
   | 'toggle_pin'
   | 'snooze'
   | 'move'
+  | 'move_folder'
+  | 'remove_folder'
   | 'undo'
   | 'next'
   | 'previous'
@@ -170,12 +172,23 @@ export function step(dir: 1 | -1): void {
   else setActive(next);
 }
 
+/** Whether filing in (or taking out of) a folder takes the conversation out of the list on screen. */
+function folderLeaves(req: TriageRequest): boolean {
+  const { location } = navStore.get();
+  if (location.kind === 'folder') return req.folderId !== location.folderId;
+  if (location.kind === 'view')
+    return (
+      ['inbox', 'unread', 'priority'].includes(location.view) && !!req.folderId && !!req.skipInbox
+    );
+  return false;
+}
+
 /** Runs a triage action; when it removes the open conversation, follows the afterTriage preference. */
 export async function triage(ctx: CommandContext, req: TriageRequest): Promise<void> {
   const { openId } = navStore.get();
-  const leaving = ['done', 'trash', 'spam', 'snooze', 'move', 'restore', 'not_spam'].includes(
-    req.type,
-  );
+  const leaving =
+    ['done', 'trash', 'spam', 'snooze', 'move', 'restore', 'not_spam'].includes(req.type) ||
+    (req.type === 'set_folder' && folderLeaves(req));
   let after: ConversationId | null | undefined;
   if (leaving && openId && req.ids.includes(openId)) {
     const order = listOrderStore.get().filter((x) => x === openId || !req.ids.includes(x));
@@ -386,6 +399,35 @@ export function buildCommands(ctx: CommandContext): Command[] {
       run: () => {
         const ids = capable(ctx, triageTargets(), 'move');
         if (ids.length) setUi({ picker: { type: 'move', ids } });
+      },
+    },
+    {
+      id: 'move_folder',
+      label: 'Move to folder…',
+      section: 'Conversation',
+      keys: ['shift+v'],
+      aliases: 'folder app-only file route sort',
+      available: has,
+      run: () => setUi({ picker: { type: 'folder', ids: triageTargets() } }),
+    },
+    {
+      id: 'remove_folder',
+      label: 'Remove from folder',
+      section: 'Conversation',
+      keys: [],
+      aliases: 'folder unfile inbox',
+      available: () => summaries().some((s) => !!s.folderId),
+      run: () => {
+        const ids = summaries()
+          .filter((s) => !!s.folderId)
+          .map((s) => s.id);
+        if (ids.length)
+          void triage(ctx, {
+            type: 'set_folder',
+            ids,
+            folderId: null,
+            message: 'Removed from folder',
+          });
       },
     },
     {

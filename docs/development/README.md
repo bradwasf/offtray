@@ -33,6 +33,8 @@ Offtray make targets:
   e2e              Playwright end-to-end tests of the web UI (Chromium and WebKit)
   contracts        Verify the generated API contract files are up to date
   web              Build the web UI into apps/web/dist
+  website          Build and check the static product website into apps/website/dist (WEBSITE_BASE=/repo/ for a project site)
+  website-e2e      Playwright smoke test of the website (Chromium and WebKit, phone and desktop, both themes)
   server           Build the web UI, then offtray-server (release, build paths remapped and verified)
   demo             Run the server on synthetic demo data in a throwaway directory (Ctrl-C stops it)
   clean-demo       Delete the demo directory

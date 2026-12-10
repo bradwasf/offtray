@@ -53,6 +53,10 @@ const MESSAGE_2 = '01JK3V7Q9ZMESG000000000002';
 const ATTACHMENT = '01JK3V7Q9ZATCH000000000001';
 const DRAFT = '01JK3V7Q9ZDRFT000000000001';
 const OUTBOX = '01JK3V7Q9ZOUTB000000000001';
+const FOLDER = '01JK3V7Q9ZFLDR000000000001';
+const FOLDER_2 = '01JK3V7Q9ZFLDR000000000002';
+const FOLDER_RULE = '01JK3V7Q9ZFRUL000000000001';
+const FOLDER_RULE_2 = '01JK3V7Q9ZFRUL000000000002';
 const OPERATION = 'op_7f3c9a1e-5b2d-4c8e-9f10-2a3b4c5d6e7f';
 const SESSION = '01JK3V7Q9ZSESN000000000001';
 const CURSOR = 'eyJrIjoiMjAyNi0wMS0zMVQwOTozMDowMC4wMDBaIiwiaSI6IjAxSkszVjdRIn0';
@@ -174,6 +178,50 @@ const account: In<typeof c.Account> = {
   createdAt: T3,
 };
 
+const folderRuleSender: In<typeof c.FolderRule> = {
+  id: FOLDER_RULE,
+  folderId: FOLDER,
+  kind: 'sender',
+  value: 'news@example.org',
+  accountId: ACCOUNT,
+  createdAt: T3,
+};
+
+const folderRuleTopic: In<typeof c.FolderRule> = {
+  id: FOLDER_RULE_2,
+  folderId: FOLDER,
+  kind: 'topic',
+  value: 'newsletter',
+  accountId: null,
+  createdAt: T0,
+};
+
+const folder: In<typeof c.Folder> = {
+  id: FOLDER,
+  name: 'Newsletters',
+  colorIndex: 4,
+  skipInbox: true,
+  position: 0,
+  unreadCount: 5,
+  totalCount: 41,
+  rules: [folderRuleSender, folderRuleTopic],
+  createdAt: T3,
+  updatedAt: T0,
+};
+
+const folderEmpty: In<typeof c.Folder> = {
+  id: FOLDER_2,
+  name: 'Receipts',
+  colorIndex: 0,
+  skipInbox: false,
+  position: 1,
+  unreadCount: 0,
+  totalCount: 0,
+  rules: [],
+  createdAt: T0,
+  updatedAt: T0,
+};
+
 const conversation: In<typeof c.ConversationSummary> = {
   id: CONVERSATION,
   accountId: ACCOUNT,
@@ -189,6 +237,7 @@ const conversation: In<typeof c.ConversationSummary> = {
   pinned: true,
   priority: 'high',
   snoozedUntil: null,
+  folderId: FOLDER,
   roles: ['inbox', 'important'],
   mailboxIds: [MAILBOX_INBOX],
   pending: false,
@@ -207,6 +256,7 @@ const conversationSnoozed: In<typeof c.ConversationSummary> = {
   pinned: false,
   priority: 'normal',
   snoozedUntil: T2,
+  folderId: null,
   roles: [],
   mailboxIds: [],
   pending: true,
@@ -246,6 +296,7 @@ const message: In<typeof c.MessageSummary> = {
   mailboxIds: [MAILBOX_INBOX],
   attachments: [attachment],
   bodyState: 'ready',
+  topic: 'newsletter',
 };
 
 const messageSparse: In<typeof c.MessageSummary> = {
@@ -263,6 +314,7 @@ const messageSparse: In<typeof c.MessageSummary> = {
   answered: true,
   hasAttachments: false,
   attachments: [],
+  topic: null,
   bodyState: 'too_large',
 };
 
@@ -294,6 +346,7 @@ const draft: In<typeof c.Draft> = {
   attachments: [draftAttachment],
   updatedAt: T1,
   syncState: 'synced',
+  syncConflict: false,
 };
 
 const draftNew: In<typeof c.Draft> = {
@@ -312,6 +365,7 @@ const draftNew: In<typeof c.Draft> = {
   attachments: [],
   updatedAt: T0,
   syncState: 'local',
+  syncConflict: false,
 };
 
 const outboxItem: In<typeof c.OutboxItem> = {
@@ -439,6 +493,29 @@ const passkey: In<typeof c.Passkey> = {
   name: 'Laptop passkey',
   createdAt: T3,
   lastUsedAt: T1,
+};
+
+const PUSH_SUB = '01JK3V7Q9ZPUSH000000000001';
+/** The public key of the RFC 8291 example (synthetic). */
+const VAPID_PUBLIC =
+  'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8';
+
+const pushPreferencesCustom: In<typeof c.PushPreferences> = {
+  enabled: true,
+  includeCount: true,
+  quietHours: { start: 22, end: 7 },
+  mutedAccountIds: [ACCOUNT_2],
+};
+
+const pushDevice: In<typeof c.PushDevice> = {
+  id: PUSH_SUB,
+  service: 'apple',
+  sessionId: SESSION,
+  deviceName: 'Safari on iPhone',
+  current: true,
+  createdAt: T0,
+  lastSuccessAt: null,
+  lastFailureAt: null,
 };
 
 const deviceSession: In<typeof c.DeviceSession> = {
@@ -881,6 +958,14 @@ export const examples: Record<string, ExampleGroup> = {
       name: 'gmail named',
       value: { provider: 'gmail', authorizationId: 'auth-01JK3V7Q9Z', displayName: 'Personal' },
     },
+    {
+      name: 'microsoft',
+      value: {
+        provider: 'microsoft-graph',
+        authorizationId: 'auth-01JK3V7Q9Z',
+        displayName: 'Work',
+      },
+    },
   ),
   AccountTestResult: group(
     c.AccountTestResult,
@@ -953,6 +1038,10 @@ export const examples: Record<string, ExampleGroup> = {
       canonical: { mailboxId: MAILBOX_PROJECTS, limit: 25 },
     },
     { name: 'default limit', value: { view: 'unread' }, canonical: { view: 'unread', limit: 50 } },
+    {
+      name: 'folder',
+      value: { folderId: FOLDER, accountId: ACCOUNT, limit: 50 },
+    },
   ),
   ConversationPage: group(
     c.ConversationPage,
@@ -965,6 +1054,7 @@ export const examples: Record<string, ExampleGroup> = {
       unified: { inbox: 12, unread: 30, priority: 2 },
       accounts: { [ACCOUNT]: 9, [ACCOUNT_2]: 3 },
       totals: { drafts: 1, snoozed: 4, scheduled: 0, pinned: 2 },
+      folders: { [FOLDER]: 5, [FOLDER_2]: 0 },
     },
   }),
   MessageBodyQuery: group(
@@ -1037,6 +1127,26 @@ export const examples: Record<string, ExampleGroup> = {
         conversationIds: [CONVERSATION],
         messageIds: [MESSAGE],
         priority: 'low',
+      },
+    },
+    {
+      name: 'file in folder',
+      value: {
+        operationId: OPERATION,
+        type: 'set_folder',
+        conversationIds: [CONVERSATION],
+        messageIds: [],
+        folderId: FOLDER,
+      },
+    },
+    {
+      name: 'take out of folder',
+      value: {
+        operationId: OPERATION,
+        type: 'set_folder',
+        conversationIds: [CONVERSATION],
+        messageIds: [],
+        folderId: null,
       },
     },
   ),
@@ -1163,6 +1273,32 @@ export const examples: Record<string, ExampleGroup> = {
       },
     },
     { name: 'public client', value: { provider: 'gmail', clientId: 'synthetic-client-id' } },
+    {
+      name: 'microsoft tenant',
+      value: {
+        provider: 'microsoft-graph',
+        clientId: '00000000-0000-4000-8000-00000000c1d0',
+        tenant: 'consumers',
+      },
+    },
+  ),
+  MicrosoftTenant: group(
+    c.MicrosoftTenant,
+    { name: 'any account', value: 'common' },
+    { name: 'tenant id', value: '00000000-0000-4000-8000-0000000000aa' },
+    { name: 'tenant domain', value: 'contoso.example.com' },
+  ),
+  MicrosoftAccountRequest: group(
+    c.MicrosoftAccountRequest,
+    { name: 'minimal', value: { provider: 'microsoft-graph', authorizationId: 'auth-01JK3V7Q9Z' } },
+    {
+      name: 'named',
+      value: {
+        provider: 'microsoft-graph',
+        authorizationId: 'auth-01JK3V7Q9Z',
+        displayName: 'Work',
+      },
+    },
   ),
   OAuthRedirect: group(c.OAuthRedirect, {
     name: 'loopback',
@@ -1212,9 +1348,270 @@ export const examples: Record<string, ExampleGroup> = {
       name: 'changed global',
       value: { type: 'changed', scope: 'preferences', accountId: null, conversationIds: null },
     },
+    {
+      name: 'folders changed',
+      value: { type: 'changed', scope: 'folders', accountId: null, conversationIds: null },
+    },
     { name: 'new mail', value: { type: 'new_mail', accountId: ACCOUNT, count: 3 } },
     { name: 'outbox', value: { type: 'outbox', item: outboxItem } },
     { name: 'session ended', value: { type: 'session_ended' } },
+  ),
+
+  // ai
+  AiSettings: group(
+    c.AiSettings,
+    { name: 'default off', value: c.DEFAULT_AI_SETTINGS },
+    {
+      name: 'enabled',
+      value: { enabled: true, endpoint: 'http://[::1]:11434', model: 'synthetic-model:8b' },
+    },
+  ),
+  AiModel: group(
+    c.AiModel,
+    {
+      name: 'described',
+      value: {
+        name: 'synthetic-model:8b',
+        sizeBytes: 4920753328,
+        parameterSize: '8B',
+        family: 'synthetic',
+      },
+    },
+    {
+      name: 'bare',
+      value: { name: 'other-model:latest', sizeBytes: null, parameterSize: null, family: null },
+    },
+  ),
+  AiModelList: group(
+    c.AiModelList,
+    {
+      name: 'one',
+      value: {
+        items: [{ name: 'synthetic-model:8b', sizeBytes: 1024, parameterSize: '8B', family: null }],
+      },
+    },
+    { name: 'none', value: { items: [] } },
+  ),
+  AiTask: group(c.AiTask, { name: 'summarize', value: 'summarize' }),
+  AiTaskRequest: group(
+    c.AiTaskRequest,
+    {
+      name: 'summary',
+      value: { taskId: OPERATION, task: 'summarize', conversationId: CONVERSATION },
+    },
+    {
+      name: 'folder',
+      value: { taskId: OPERATION, task: 'suggest_folder', conversationId: CONVERSATION },
+    },
+  ),
+  AiFolderSuggestion: group(c.AiFolderSuggestion, {
+    name: 'folder',
+    value: { folderId: FOLDER, name: 'Newsletters' },
+  }),
+  AiActionItem: group(
+    c.AiActionItem,
+    { name: 'with due', value: { text: 'Send the revised floor plan', due: 'Friday noon' } },
+    { name: 'no due', value: { text: 'Confirm the venue', due: null } },
+  ),
+  AiLabelSuggestion: group(c.AiLabelSuggestion, {
+    name: 'nested',
+    value: { mailboxId: MAILBOX_PROJECTS, name: 'Projects / Harbor' },
+  }),
+  AiTaskResult: group(
+    c.AiTaskResult,
+    {
+      name: 'summary',
+      value: {
+        task: 'summarize',
+        model: 'synthetic-model:8b',
+        inputTruncated: false,
+        summary: 'Alice asks for the revised floor plan before Friday.',
+      },
+    },
+    {
+      name: 'action items',
+      value: {
+        task: 'action_items',
+        model: 'synthetic-model:8b',
+        inputTruncated: true,
+        items: [
+          { text: 'Send the revised floor plan', due: 'Friday noon' },
+          { text: 'Confirm the venue', due: null },
+        ],
+      },
+    },
+    {
+      name: 'labels',
+      value: {
+        task: 'suggest_labels',
+        model: 'synthetic-model:8b',
+        inputTruncated: false,
+        labels: [{ mailboxId: MAILBOX_PROJECTS, name: 'Projects / Harbor' }],
+        dropped: 1,
+      },
+    },
+    {
+      name: 'reply',
+      value: {
+        task: 'draft_reply',
+        model: 'synthetic-model:8b',
+        inputTruncated: false,
+        body: 'Hi Alice,\n\nThanks, I will send the plan by Friday.\n',
+      },
+    },
+    {
+      name: 'folder',
+      value: {
+        task: 'suggest_folder',
+        model: 'synthetic-model:8b',
+        inputTruncated: false,
+        folder: { folderId: FOLDER, name: 'Newsletters' },
+        dropped: 0,
+      },
+    },
+    {
+      name: 'no folder',
+      value: {
+        task: 'suggest_folder',
+        model: 'synthetic-model:8b',
+        inputTruncated: false,
+        folder: null,
+        dropped: 1,
+      },
+    },
+  ),
+
+  // app-only folders (ADR 0025)
+  FolderId: group(c.FolderId, { name: 'ulid', value: FOLDER }),
+  FolderRuleId: group(c.FolderRuleId, { name: 'ulid', value: FOLDER_RULE }),
+  Topic: group(c.Topic, { name: 'one', value: 'mailing_list' }),
+  FolderName: group(c.FolderName, { name: 'one', value: 'Receipts' }),
+  FolderRuleKind: group(c.FolderRuleKind, { name: 'one', value: 'domain' }),
+  FolderRule: group(
+    c.FolderRule,
+    { name: 'sender, one account', value: folderRuleSender },
+    { name: 'topic, every account', value: folderRuleTopic },
+  ),
+  Folder: group(
+    c.Folder,
+    { name: 'with rules', value: folder },
+    { name: 'empty', value: folderEmpty },
+  ),
+  FolderList: group(c.FolderList, { name: 'two', value: { items: [folder, folderEmpty] } }),
+  CreateFolderRequest: group(
+    c.CreateFolderRequest,
+    {
+      name: 'default colour',
+      value: { name: 'Receipts', skipInbox: false },
+      canonical: { name: 'Receipts', colorIndex: 0, skipInbox: false },
+    },
+    { name: 'everything', value: { name: 'Newsletters', colorIndex: 4, skipInbox: true } },
+  ),
+  UpdateFolderRequest: group(
+    c.UpdateFolderRequest,
+    { name: 'rename', value: { name: 'Reading' } },
+    { name: 'skip inbox', value: { skipInbox: true } },
+    {
+      name: 'everything',
+      value: { name: 'Reading', colorIndex: 2, skipInbox: false, position: 0 },
+    },
+  ),
+  CreateFolderRuleRequest: group(
+    c.CreateFolderRuleRequest,
+    {
+      name: 'domain, default',
+      value: { kind: 'domain', value: 'shop.example.com', accountId: null },
+      canonical: {
+        kind: 'domain',
+        value: 'shop.example.com',
+        accountId: null,
+        applyToExisting: false,
+      },
+    },
+    {
+      name: 'sender, apply',
+      value: {
+        kind: 'sender',
+        value: 'news@example.org',
+        accountId: ACCOUNT,
+        applyToExisting: true,
+      },
+    },
+  ),
+  CreateFolderRuleResult: group(c.CreateFolderRuleResult, {
+    name: 'filed',
+    value: { rule: folderRuleSender, filedConversations: 12 },
+  }),
+  // push notifications
+  PushSubscriptionId: group(c.PushSubscriptionId, { name: 'ulid', value: PUSH_SUB }),
+  PushServiceName: group(
+    c.PushServiceName,
+    { name: 'apple', value: 'apple' },
+    { name: 'google', value: 'google' },
+    { name: 'mozilla', value: 'mozilla' },
+    { name: 'microsoft', value: 'microsoft' },
+  ),
+  PushQuietHours: group(
+    c.PushQuietHours,
+    { name: 'overnight', value: { start: 22, end: 7 } },
+    { name: 'none', value: { start: 0, end: 0 } },
+  ),
+  PushPreferences: group(
+    c.PushPreferences,
+    { name: 'defaults', value: c.DEFAULT_PUSH_PREFERENCES },
+    { name: 'custom', value: pushPreferencesCustom },
+  ),
+  PushSubscribeRequest: group(c.PushSubscribeRequest, {
+    name: 'chrome',
+    value: {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/synthetic-endpoint-token',
+      keys: {
+        p256dh:
+          'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',
+        auth: 'BTBZMqHH6r4Tts7J_aSIgg',
+      },
+    },
+  }),
+  PushDevice: group(
+    c.PushDevice,
+    { name: 'new', value: pushDevice },
+    {
+      name: 'delivered and failed',
+      value: { ...pushDevice, current: false, lastSuccessAt: T1, lastFailureAt: T2 },
+    },
+  ),
+  PushState: group(
+    c.PushState,
+    {
+      name: 'never enabled',
+      value: {
+        vapidPublicKey: null,
+        preferences: c.DEFAULT_PUSH_PREFERENCES,
+        devices: [],
+        maxDevices: 20,
+      },
+    },
+    {
+      name: 'one device',
+      value: {
+        vapidPublicKey: VAPID_PUBLIC,
+        preferences: pushPreferencesCustom,
+        devices: [pushDevice],
+        maxDevices: 20,
+      },
+    },
+  ),
+  PushKey: group(c.PushKey, { name: 'key', value: { vapidPublicKey: VAPID_PUBLIC } }),
+  PushTestOutcome: group(
+    c.PushTestOutcome,
+    { name: 'delivered', value: 'delivered' },
+    { name: 'removed', value: 'removed' },
+    { name: 'failed', value: 'failed' },
+  ),
+  PushTestResult: group(
+    c.PushTestResult,
+    { name: 'none', value: { results: [] } },
+    { name: 'one', value: { results: [{ subscriptionId: PUSH_SUB, outcome: 'delivered' }] } },
   ),
 
   // inline route schemas (synthesized names)
@@ -1266,6 +1663,12 @@ export const examples: Record<string, ExampleGroup> = {
     defined(c.routes.getAttachment.query),
     { name: 'download', value: {} },
     { name: 'inline', value: { inline: 'false' } },
+  ),
+  UpdatePushPreferencesBody: group(
+    defined(c.routes.updatePushPreferences.body),
+    { name: 'empty', value: {} },
+    { name: 'everything', value: pushPreferencesCustom },
+    { name: 'clear quiet hours', value: { quietHours: null } },
   ),
   ListDraftsQuery: group(
     defined(c.routes.listDrafts.query),

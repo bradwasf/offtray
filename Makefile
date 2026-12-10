@@ -37,9 +37,13 @@ $(PNPM_SHIM)/pnpm:
 DEMO_DIR = $(TARGET_DIR)/demo
 DEMO_PORT ?= 8484
 
+# Path prefix for `make website`: `/` for a domain root, `/<repo>/` for a
+# GitHub Pages project site.
+WEBSITE_BASE ?= /
+
 .PHONY: help setup check check-rust check-ts check-desktop test test-rust test-ts \
 	fmt web server demo desktop desktop-dev audit secrets deny pnpm-audit notices notices-check \
-	links e2e e2e-server contracts clean-demo
+	links e2e e2e-server contracts clean-demo website website-e2e
 
 help: ## List the targets
 	@echo "Offtray make targets:"
@@ -90,6 +94,12 @@ contracts: $(PNPM_SHIM)/pnpm ## Verify the generated API contract files are up t
 
 web: $(PNPM_SHIM)/pnpm ## Build the web UI into apps/web/dist
 	$(PNPM) build:web
+
+website: $(PNPM_SHIM)/pnpm ## Build and check the static product website into apps/website/dist (WEBSITE_BASE=/repo/ for a project site)
+	$(PNPM) --filter @offtray/website build --base "$(WEBSITE_BASE)"
+
+website-e2e: $(PNPM_SHIM)/pnpm ## Playwright smoke test of the website (Chromium and WebKit, phone and desktop, both themes)
+	$(PNPM) --filter @offtray/website test:e2e
 
 server: $(PNPM_SHIM)/pnpm ## Build the web UI, then offtray-server (release, build paths remapped and verified)
 	scripts/build-release.sh

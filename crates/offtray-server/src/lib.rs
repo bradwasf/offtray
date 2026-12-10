@@ -1,7 +1,8 @@
 //! `offtray-server`: the single standalone executable of Offtray.
 //!
 //! - [`cli`]: argument parsing and help text; [`commands`]: `init`, `run`,
-//!   `desktop-host`, `setup-code`, `doctor`, `backup`, `version`.
+//!   `desktop-host`, `setup-code`, `doctor`, `backup`, `healthcheck`,
+//!   `version`.
 //! - [`http`]: the HTTP API (exactly the contract's route table), the event
 //!   stream and the embedded web UI, behind the request guards of
 //!   `offtray-security`.
@@ -25,6 +26,7 @@ pub mod http;
 pub mod logging;
 pub mod meta;
 pub mod notifier;
+pub mod push;
 #[allow(unsafe_code)]
 pub mod qos;
 pub mod runtime;

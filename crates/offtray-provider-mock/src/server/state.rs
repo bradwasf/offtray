@@ -26,6 +26,8 @@ use crate::util::stable_hex;
 #[serde(rename_all = "snake_case")]
 pub enum SystemFolder {
     Archive,
+    /// A server without a Drafts folder (no server drafts).
+    Drafts,
     Junk,
     Trash,
 }
@@ -34,6 +36,7 @@ impl SystemFolder {
     pub(crate) const fn id(self) -> &'static str {
         match self {
             Self::Archive => "archive",
+            Self::Drafts => "drafts",
             Self::Junk => "junk",
             Self::Trash => "trash",
         }

@@ -11,11 +11,13 @@
 
 mod common;
 
+use offtray_contracts::ai::{AiSettings, AiTaskRequest, AiTaskResult};
 use offtray_contracts::api::*;
 use offtray_contracts::domain::*;
 use offtray_contracts::events::ServerEvent;
 use offtray_contracts::ids::*;
 use offtray_contracts::provider::{ProviderMutation, SecretKey, SyncChange};
+use offtray_contracts::push::*;
 use offtray_contracts::validate::{Validate, parse_json, utf16_len};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -82,6 +84,9 @@ fn unknown_fields_are_rejected_everywhere() {
         "PasskeyLoginVerify" => PasskeyLoginVerify,
         "RecoverySignIn" => RecoverySignIn,
         "UpdateHostConfig" => UpdateHostConfig,
+        "AiSettings" => AiSettings,
+        "AiTaskRequest" => AiTaskRequest,
+        "AiTaskResult" => AiTaskResult,
         "ImapSmtpSettings" => ImapSmtpSettings,
         "CreateAccountRequest" => CreateAccountRequest,
         "ConversationListQuery" => ConversationListQuery,
@@ -94,6 +99,10 @@ fn unknown_fields_are_rejected_everywhere() {
         "RecipientSuggestQuery" => RecipientSuggestQuery,
         "StartOAuthRequest" => StartOAuthRequest,
         "UpdatePreferencesBody" => PreferencesPatch,
+        "UpdatePushPreferencesBody" => PushPreferencesPatch,
+        "PushSubscribeRequest" => PushSubscribeRequest,
+        "PushPreferences" => PushPreferences,
+        "PushState" => PushState,
         "UpdateAccountBody" => UpdateAccountRequest,
         "ListMailboxesQuery" => AccountFilterQuery,
         "OauthCallbackQuery" => OAuthCallbackQuery,
@@ -452,6 +461,27 @@ fn discriminated_unions_reject_bad_tags() {
     rejects::<ServerEvent>(json!({"type": 1}));
     rejects::<CreateAccountRequest>(json!({"provider": "outlook"}));
     rejects::<CreateAccountRequest>(json!({"provider": "microsoft-graph"}));
+    rejects::<CreateAccountRequest>(
+        json!({"provider": "microsoft-graph", "authorizationId": "a", "clientSecret": "s"}),
+    );
+    for bad in [
+        "",
+        "Common",
+        "bad tenant",
+        "example",
+        "-x.example.com",
+        "x..test",
+    ] {
+        rejects::<StartOAuthRequest>(json!({
+            "provider": "microsoft-graph",
+            "clientId": "00000000-0000-4000-8000-00000000c1d0",
+            "tenant": bad,
+        }));
+        assert!(schema_rejects(
+            &component_pointer("MicrosoftTenant"),
+            &json!(bad)
+        ));
+    }
     rejects::<CreateAccountRequest>(json!({"dataset": "demo"}));
     // a valid tag with another variant's fields
     rejects::<CreateAccountRequest>(json!({"provider": "gmail", "dataset": "demo"}));

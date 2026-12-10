@@ -1,0 +1,28 @@
+[package]
+name = "offtray-release-sign"
+description = "Release manifests (artifact names, sizes, SHA-512) signed with Ed25519 AND ML-DSA-65, and their verification."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "offtray-release-sign"
+path = "src/main.rs"
+
+[dependencies]
+# The hybrid signature, sealed key files, armour and passphrase input. No
+# passkeys (webauthn) in this tool.
+offtray-security = { path = "../offtray-security", default-features = false }
+# SHA-512 of the artifacts; the same AWS-LC build as everything else.
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "alloc"] }
+lexopt = "0.3.2"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+tempfile = "3.27.0"

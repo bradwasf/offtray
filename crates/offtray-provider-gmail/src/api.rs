@@ -43,7 +43,8 @@ pub(crate) mod cost {
 }
 
 /// Headers requested with `format=metadata`.
-pub(crate) const METADATA_HEADERS: [&str; 10] = [
+/// The last five are the topic signals of ADR 0025 (`SIGNAL_HEADERS`).
+pub(crate) const METADATA_HEADERS: [&str; 15] = [
     "Message-ID",
     "In-Reply-To",
     "References",
@@ -54,6 +55,11 @@ pub(crate) const METADATA_HEADERS: [&str; 10] = [
     "Cc",
     "Bcc",
     "Reply-To",
+    "List-Id",
+    "List-Unsubscribe",
+    "List-Post",
+    "Precedence",
+    "Auto-Submitted",
 ];
 
 /// Largest raw message accepted from `format=raw` (base64url in JSON).

@@ -20,6 +20,7 @@ use authenticator::{Alg, SoftAuthenticator};
 use common::http::Resp;
 use common::routes::{OP_ID, sample};
 use common::{BOOTSTRAP, Client, Options, REMOTE_ORIGIN, TestServer};
+use offtray_ai::fake::{FakeOllama, FakeResponse};
 use offtray_contracts::api::ServerMode;
 use offtray_contracts::routes::{ROUTES, RouteName};
 use serde_json::{Value, json};
@@ -235,6 +236,30 @@ async fn every_route_answers_per_the_contract() {
         .await;
     k.check(RouteName::RevokeDevice, &r);
 
+    // Local AI, against a fake Ollama bound to loopback in this test.
+    let ollama = FakeOllama::start().await;
+    ollama.set_models(json!([{ "name": "synthetic-model:8b", "size": 1_000_000 }]));
+    let r = app
+        .send(&app.req("PUT", "/api/v1/ai/settings").json(&json!({
+            "enabled": true,
+            "endpoint": ollama.endpoint(),
+            "model": "synthetic-model:8b",
+        })))
+        .await;
+    k.check(RouteName::UpdateAiSettings, &r);
+    k.check(
+        RouteName::GetAiSettings,
+        &app.get("/api/v1/ai/settings").await,
+    );
+    k.check(RouteName::ListAiModels, &app.get("/api/v1/ai/models").await);
+    ollama.push(FakeResponse::Chat(
+        json!({ "summary": "A synthetic summary." }).to_string(),
+    ));
+    let r = call(&app, &server, RouteName::RunAiTask).await;
+    k.check(RouteName::RunAiTask, &r);
+    let r = call(&app, &server, RouteName::CancelAiTask).await;
+    k.check(RouteName::CancelAiTask, &r);
+
     // Everything with a sample request, as the app.
     let simple = [
         RouteName::GetStatus,
@@ -297,6 +322,68 @@ async fn every_route_answers_per_the_contract() {
     let ev = stream.next_event(Duration::from_secs(5)).await.unwrap();
     validate("#/components/schemas/ServerEvent", &ev, "new_mail");
     k.covered.insert(RouteName::Events);
+
+    // Web Push, against the local fake push service.
+    let _fake = common::push::install_fake(&server, common::push::fast_config()).await;
+    let r = app.send(&app.req("POST", "/api/v1/push/key")).await;
+    k.check(RouteName::EnablePush, &r);
+    let sub = offtray_push::testing::Subscriber::generate();
+    let r = app
+        .post(
+            "/api/v1/push/subscriptions",
+            &common::push::subscription(&sub, "contract"),
+        )
+        .await;
+    k.check(RouteName::CreatePushSubscription, &r);
+    let sub_id = r.json()["id"].as_str().unwrap().to_owned();
+    k.check(RouteName::GetPushState, &app.get("/api/v1/push").await);
+    let r = app.send(&app.req("POST", "/api/v1/push/test")).await;
+    k.check(RouteName::TestPush, &r);
+    let r = app
+        .send(
+            &app.req("PATCH", "/api/v1/push/preferences")
+                .json(&json!({ "includeCount": true, "quietHours": { "start": 22, "end": 7 } })),
+        )
+        .await;
+    k.check(RouteName::UpdatePushPreferences, &r);
+    let r = app
+        .send(&app.req("DELETE", &format!("/api/v1/push/subscriptions/{sub_id}")))
+        .await;
+    k.check(RouteName::DeletePushSubscription, &r);
+
+    // App-only folders (ADR 0025): a real folder, a rule, then their removal.
+    let r = call(&app, &server, RouteName::CreateFolder).await;
+    k.check(RouteName::CreateFolder, &r);
+    let folder_id = r.json()["id"].as_str().unwrap().to_owned();
+    let folders = format!("/api/v1/folders/{folder_id}");
+    let r = app
+        .send(
+            &app.req("PATCH", &folders)
+                .json(&json!({ "name": "Paperwork", "position": 0 })),
+        )
+        .await;
+    k.check(RouteName::UpdateFolder, &r);
+    let r = app
+        .post(
+            &format!("{folders}/rules"),
+            &json!({
+                "kind": "sender",
+                "value": "Sender@Example.org",
+                "accountId": server.seed.account_a.to_string(),
+                "applyToExisting": true,
+            }),
+        )
+        .await;
+    k.check(RouteName::CreateFolderRule, &r);
+    let rule_id = r.json()["rule"]["id"].as_str().unwrap().to_owned();
+    let r = call(&app, &server, RouteName::ListFolders).await;
+    k.check(RouteName::ListFolders, &r);
+    let r = app
+        .send(&app.req("DELETE", &format!("{folders}/rules/{rule_id}")))
+        .await;
+    k.check(RouteName::DeleteFolderRule, &r);
+    let r = app.send(&app.req("DELETE", &folders)).await;
+    k.check(RouteName::DeleteFolder, &r);
 
     // Deletions and sign-out last.
     let r = app

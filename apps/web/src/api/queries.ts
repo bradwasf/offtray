@@ -4,6 +4,7 @@ import {
   type ConversationId,
   type ConversationPage,
   DEFAULT_PREFERENCES,
+  type FolderId,
   type MailboxId,
   type MessageId,
   type Preferences,
@@ -23,6 +24,8 @@ import { call, isApiError } from './client';
 export interface ListSpec {
   view?: ViewId;
   mailboxId?: MailboxId;
+  /** An app-only folder (ADR 0025). */
+  folderId?: FolderId;
   accountId?: AccountId;
   unread?: boolean;
   starred?: boolean;
@@ -34,6 +37,8 @@ export const qk = {
   preferences: ['preferences'] as const,
   accounts: ['accounts'] as const,
   mailboxes: ['mailboxes'] as const,
+  /** App-only folders with their rules (ADR 0025). */
+  folders: ['folders'] as const,
   counts: ['counts'] as const,
   lists: ['conversations'] as const,
   list: (spec: ListSpec) => ['conversations', spec] as const,
@@ -274,8 +279,22 @@ export function applyServerEvent(qc: QueryClient, ev: ServerEvent): void {
           void qc.invalidateQueries({ queryKey: qk.outbox });
           void qc.invalidateQueries({ queryKey: qk.counts });
           return;
+        case 'folders':
+          // Folder changes can file or return conversations (rules, deletion): lists and counts too.
+          void qc.invalidateQueries({ queryKey: qk.folders });
+          void qc.invalidateQueries({ queryKey: qk.lists });
+          void qc.invalidateQueries({ queryKey: qk.searches });
+          void qc.invalidateQueries({ queryKey: qk.counts });
+          if (ev.conversationIds) {
+            for (const id of ev.conversationIds)
+              void qc.invalidateQueries({ queryKey: qk.conversation(id) });
+          } else {
+            void qc.invalidateQueries({ queryKey: qk.conversations });
+          }
+          return;
         case 'preferences':
           void qc.invalidateQueries({ queryKey: qk.preferences });
+          void qc.invalidateQueries({ queryKey: ['ai', 'settings'] });
           return;
       }
   }

@@ -1,9 +1,11 @@
 import { call, isApiError, setCsrfToken } from '../../api/client';
+import { clearSessionCaches } from '../../pwa/caches';
 import { confirmAction } from './Confirm';
 
 /**
  * Sensitive changes (recovery codes, passkeys, pairing codes, host
- * configuration, removing accounts) need a recent sign-in on this device;
+ * configuration, removing accounts, pointing local AI at another address or
+ * turning it on) need a recent sign-in on this device;
  * the server answers `403 forbidden` otherwise. Offers the way through:
  * sign out now and sign in again. Returns true when `e` was that refusal.
  */
@@ -18,6 +20,7 @@ export function offerReauth(e: unknown): boolean {
     if (!ok) return;
     await call('logout').catch(() => undefined);
     setCsrfToken(null);
+    await clearSessionCaches();
     window.location.reload();
   });
   return true;

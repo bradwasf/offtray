@@ -555,9 +555,37 @@ impl Harness {
     pub async fn synced(&self, id: &AccountId, server: &MockMailServer) {
         let id2 = id.clone();
         eventually("local state equals provider state", || async {
-            self.phase(&id2).await == SyncPhase::Idle && self.diff(&id2, server).await.is_empty()
+            self.phase(&id2).await == SyncPhase::Idle
+                && self.diff(&id2, server).await.is_empty()
+                && self.drafts_held(&id2, server).await
         })
         .await;
+    }
+
+    /// Every provider draft (within the size limit) is held as a local draft.
+    pub async fn drafts_held(&self, id: &AccountId, server: &MockMailServer) -> bool {
+        let Some(drafts_key) = server.role_key(offtray_contracts::domain::MailboxRole::Drafts)
+        else {
+            return true;
+        };
+        let max = self.options.max_message_bytes;
+        let want: Vec<String> = server
+            .all_messages()
+            .into_iter()
+            .filter(|m| m.mailbox_keys.contains(&drafts_key) && m.size_bytes <= max)
+            .map(|m| m.key)
+            .collect();
+        let a = id.clone();
+        let held: std::collections::HashSet<String> = self
+            .store
+            .read(move |rx| rx.drafts().sync_infos(&a))
+            .await
+            .unwrap()
+            .into_iter()
+            .flat_map(|d| [d.provider_linked_key, d.provider_draft_key])
+            .flatten()
+            .collect();
+        want.iter().all(|k| held.contains(k))
     }
 
     /// Differences between provider truth and the local mirror (empty when equal).
@@ -805,6 +833,7 @@ pub fn request(action: ActionType, conversations: &[ConversationId]) -> ActionRe
         mailbox_id: None,
         snooze_until: None,
         priority: None,
+        folder_id: None,
     }
 }
 

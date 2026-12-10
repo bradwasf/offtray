@@ -17,6 +17,8 @@ pub struct SyntheticMessage {
     pub references: Vec<String>,
     pub body: String,
     pub attachment_name: Option<String>,
+    /// Extra header fields `(name, value)`, written before `MIME-Version`.
+    pub extra_headers: Vec<(String, String)>,
 }
 
 impl Default for SyntheticMessage {
@@ -33,6 +35,7 @@ impl Default for SyntheticMessage {
             references: Vec::new(),
             body: "Synthetic body text.".to_owned(),
             attachment_name: None,
+            extra_headers: Vec::new(),
         }
     }
 }
@@ -85,6 +88,13 @@ impl SyntheticMessage {
         self
     }
 
+    /// Adds a header field (for example `List-Id`).
+    #[must_use]
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        self.extra_headers.push((name.to_owned(), value.to_owned()));
+        self
+    }
+
     /// The message as CRLF-terminated bytes.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = String::new();
@@ -105,6 +115,9 @@ impl SyntheticMessage {
         }
         if !self.references.is_empty() {
             let _ = write!(out, "References: {}\r\n", self.references.join(" "));
+        }
+        for (name, value) in &self.extra_headers {
+            let _ = write!(out, "{name}: {value}\r\n");
         }
         out.push_str("MIME-Version: 1.0\r\n");
         match &self.attachment_name {

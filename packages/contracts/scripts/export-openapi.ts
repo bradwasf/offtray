@@ -32,13 +32,17 @@ import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as prettier from 'prettier';
 import { z } from 'zod';
+import * as aiModule from '../src/ai';
 import * as apiModule from '../src/api';
 import { API_PREFIX, CSRF_HEADER, routes, SESSION_COOKIE, type RouteDef } from '../src/api';
 import * as capabilitiesModule from '../src/capabilities';
 import * as domainModule from '../src/domain';
 import * as errorsModule from '../src/errors';
 import * as eventsModule from '../src/events';
+import * as foldersModule from '../src/folders';
+import * as microsoftModule from '../src/microsoft';
 import * as idsModule from '../src/ids';
+import * as pushModule from '../src/push';
 import { examples, type ExampleEntry } from './examples';
 
 export const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -56,6 +60,10 @@ const SOURCE_MODULES: Record<string, Record<string, unknown>> = {
   domain: domainModule,
   api: apiModule,
   events: eventsModule,
+  ai: aiModule,
+  folders: foldersModule,
+  push: pushModule,
+  microsoft: microsoftModule,
 };
 
 /** Routes whose response is not JSON. Everything else without a response schema is 204. */

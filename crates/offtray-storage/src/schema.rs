@@ -543,3 +543,151 @@ CREATE TABLE render_blocks (
   recorded_at INTEGER NOT NULL
 ) STRICT;
 ";
+
+/// Migration 6: the owner's local AI settings (single row, JSON validated by
+/// the contracts rules on every read and write). Off by default: no row
+/// means the defaults. Derived AI results are never stored.
+pub(crate) const MIGRATION_AI: &str = r"
+CREATE TABLE ai_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  json TEXT NOT NULL CHECK (json_valid(json)),
+  updated_at INTEGER NOT NULL
+) STRICT;
+";
+
+/// Migration 7: Web Push (self-contained; see `repos::push`).
+///
+/// - `push_subscriptions`: one browser push subscription per device session.
+///   The endpoint is a capability URL and the keys are the browser's; all of
+///   it stays in this encrypted database. Removed with its session: deleted
+///   sessions cascade, and the trigger removes them the moment a session is
+///   revoked (logout, device removal, revoke-all). Session rotation moves
+///   them to the new session before revoking the old one.
+/// - `push_settings`: single row with the owner's push preferences and the
+///   VAPID public key. The private key is in the secret store, never here.
+pub(crate) const MIGRATION_PUSH: &str = r"
+CREATE TABLE push_subscriptions (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+  endpoint TEXT NOT NULL UNIQUE,
+  service TEXT NOT NULL CHECK (service IN ('apple','google','mozilla','microsoft')),
+  p256dh BLOB NOT NULL CHECK (length(p256dh) = 65),
+  auth BLOB NOT NULL CHECK (length(auth) = 16),
+  created_at INTEGER NOT NULL,
+  last_success_at INTEGER,
+  last_failure_at INTEGER,
+  failures INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE INDEX push_subscriptions_session ON push_subscriptions (session_id);
+
+CREATE TRIGGER push_subscriptions_session_revoked
+AFTER UPDATE OF revoked_at ON sessions
+WHEN NEW.revoked_at IS NOT NULL
+BEGIN
+  DELETE FROM push_subscriptions WHERE session_id = NEW.id;
+END;
+
+CREATE TABLE push_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  preferences_json TEXT NOT NULL CHECK (json_valid(preferences_json)),
+  vapid_public_key TEXT,
+  updated_at INTEGER NOT NULL
+) STRICT;
+";
+
+/// Migration 8: provider draft synchronization (ADR 0023).
+///
+/// `drafts`: the per-draft Message-ID token and the sequence number of the
+/// last copy Offtray stored, that copy's Message-ID, the key of the copy
+/// sync has seen (`provider_linked_key`), the revision the provider copy
+/// holds, the push schedule (debounce, deadline, attempts) and the conflict
+/// flag. `draft_provider_deletes`: the durable queue of provider drafts to
+/// delete (replaced copies, discarded and sent drafts) with the Message-ID
+/// and token of the draft they belonged to; completed rows stay for a while
+/// so copies still in the local mirror are not imported again.
+pub(crate) const MIGRATION_DRAFT_SYNC: &str = r"
+ALTER TABLE drafts ADD COLUMN provider_token TEXT;
+ALTER TABLE drafts ADD COLUMN provider_seq INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE drafts ADD COLUMN provider_message_id TEXT;
+ALTER TABLE drafts ADD COLUMN provider_linked_key TEXT;
+ALTER TABLE drafts ADD COLUMN provider_revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE drafts ADD COLUMN push_after INTEGER;
+ALTER TABLE drafts ADD COLUMN push_deadline INTEGER;
+ALTER TABLE drafts ADD COLUMN push_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE drafts ADD COLUMN sync_conflict INTEGER NOT NULL DEFAULT 0 CHECK (sync_conflict IN (0,1));
+CREATE INDEX drafts_push_due ON drafts (push_after) WHERE push_after IS NOT NULL;
+CREATE INDEX drafts_provider_message
+  ON drafts (account_id, provider_message_id) WHERE provider_message_id IS NOT NULL;
+
+CREATE TABLE draft_provider_deletes (
+  id INTEGER PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+  provider_key TEXT NOT NULL,
+  rfc_message_id TEXT,
+  provider_token TEXT,
+  state TEXT NOT NULL CHECK (state IN ('pending','done','failed')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  finished_at INTEGER,
+  UNIQUE (account_id, provider_key)
+) STRICT;
+CREATE INDEX draft_provider_deletes_due
+  ON draft_provider_deletes (next_attempt_at) WHERE state = 'pending';
+";
+
+/// Migration 9: app-only folders and routing rules (ADR 0025).
+///
+/// - `messages.topic`: the topic detected from headers when the message was
+///   first stored (`NULL` for mail stored before, never backfilled).
+///   `messages.from_address` / `from_domain`: the first From address and its
+///   domain, lowercased, the structured values rules match (backfilled from
+///   `from_json` by the migration).
+/// - `folders`: name (unique ignoring case through `name_key`), colour,
+///   position and `skip_inbox`.
+/// - `folder_rules`: `(kind, value, account)` is unique, with `NULL`
+///   (every account) as one value. Deleted with their folder or account.
+/// - `conversation_folders`: at most one row per conversation. `folder_id`
+///   `NULL` is an opt-out (taken out of a folder by hand). Deleted with the
+///   conversation (and so with the account) or the folder.
+pub(crate) const MIGRATION_FOLDERS: &str = r"
+ALTER TABLE messages ADD COLUMN topic TEXT
+  CHECK (topic IS NULL OR topic IN ('newsletter','notification','mailing_list'));
+ALTER TABLE messages ADD COLUMN from_address TEXT;
+ALTER TABLE messages ADD COLUMN from_domain TEXT;
+
+CREATE TABLE folders (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  color_index INTEGER NOT NULL DEFAULT 0 CHECK (color_index BETWEEN 0 AND 7),
+  skip_inbox INTEGER NOT NULL DEFAULT 0 CHECK (skip_inbox IN (0,1)),
+  position INTEGER NOT NULL CHECK (position >= 0),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX folders_name_key ON folders (name_key);
+CREATE INDEX folders_position ON folders (position, id);
+
+CREATE TABLE folder_rules (
+  id TEXT PRIMARY KEY,
+  folder_id TEXT NOT NULL REFERENCES folders (id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('sender','domain','topic')),
+  value TEXT NOT NULL CHECK (length(value) BETWEEN 1 AND 320),
+  account_id TEXT REFERENCES accounts (id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX folder_rules_match ON folder_rules (kind, value, coalesce(account_id, ''));
+CREATE INDEX folder_rules_folder ON folder_rules (folder_id, created_at, id);
+CREATE INDEX folder_rules_account ON folder_rules (account_id) WHERE account_id IS NOT NULL;
+
+CREATE TABLE conversation_folders (
+  conversation_id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL,
+  folder_id TEXT REFERENCES folders (id) ON DELETE CASCADE,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY (conversation_id, account_id) REFERENCES conversations (id, account_id) ON DELETE CASCADE
+) STRICT;
+CREATE INDEX conversation_folders_folder
+  ON conversation_folders (folder_id, conversation_id) WHERE folder_id IS NOT NULL;
+";

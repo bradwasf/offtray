@@ -11,7 +11,10 @@ for (const [width, expected] of [
   [1440, { sidebar: true, list: true, reader: true }],
   [1100, { sidebar: true, list: true, reader: true }],
   [820, { sidebar: false, list: true, reader: true }],
-  [600, { sidebar: false, list: true, reader: false }],
+  // An unfolded foldable or a narrow window: list and conversation side by side.
+  [650, { sidebar: false, list: true, reader: true }],
+  [600, { sidebar: false, list: true, reader: true }],
+  [599, { sidebar: false, list: true, reader: false }],
   [390, { sidebar: false, list: true, reader: false }],
 ] as const) {
   test(`layout at ${width}px`, async ({ page }) => {
@@ -26,7 +29,7 @@ for (const [width, expected] of [
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
-    if (width < 700) {
+    if (width < 600) {
       await rowByText(page, /Lisbon trip/).click();
       await expect(p.reader).toBeVisible();
       await expect(p.list).toBeHidden();

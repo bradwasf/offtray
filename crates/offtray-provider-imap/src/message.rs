@@ -7,7 +7,9 @@ use imap_proto::{
 use mail_parser::MessageParser;
 use offtray_contracts::Instant;
 use offtray_contracts::domain::EmailAddress;
-use offtray_contracts::provider::{ProviderMessage, ProviderMessageFlags, ProviderMessageHeaders};
+use offtray_contracts::provider::{
+    ProviderMessage, ProviderMessageFlags, ProviderMessageHeaders, SIGNAL_HEADERS,
+};
 
 use crate::keys::message_key;
 
@@ -269,6 +271,28 @@ pub fn from_attributes(
         .and_then(|ms| Instant::from_millis(ms).ok())
         .or(date)
         .unwrap_or(Instant::UNIX_EPOCH);
+    let mut headers = ProviderMessageHeaders {
+        message_id,
+        in_reply_to,
+        references,
+        subject: env
+            .subject
+            .as_deref()
+            .map_or_else(String::new, |s| decode_unstructured(s, 10_000)),
+        date,
+        from: addresses(env.from.as_ref()),
+        to: addresses(env.to.as_ref()),
+        cc: addresses(env.cc.as_ref()),
+        bcc: addresses(env.bcc.as_ref()),
+        reply_to: addresses(env.reply_to.as_ref()),
+        ..ProviderMessageHeaders::default()
+    };
+    // Topic signals (ADR 0025), fetched with the other header fields.
+    for name in SIGNAL_HEADERS {
+        if let Some(value) = header_field(header_block, name) {
+            headers.apply_signal(name, &value);
+        }
+    }
     Some((
         uid,
         ProviderMessage {
@@ -278,21 +302,7 @@ pub fn from_attributes(
             flags: flags_of(&flags),
             received_at,
             size_bytes: size,
-            headers: ProviderMessageHeaders {
-                message_id,
-                in_reply_to,
-                references,
-                subject: env
-                    .subject
-                    .as_deref()
-                    .map_or_else(String::new, |s| decode_unstructured(s, 10_000)),
-                date,
-                from: addresses(env.from.as_ref()),
-                to: addresses(env.to.as_ref()),
-                cc: addresses(env.cc.as_ref()),
-                bcc: addresses(env.bcc.as_ref()),
-                reply_to: addresses(env.reply_to.as_ref()),
-            },
+            headers,
             snippet: None,
             has_attachments: structure.map(|b| has_attachment(b, 0)),
         },

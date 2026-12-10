@@ -2,7 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import type { ConversationId, Mailbox } from '@offtray/contracts';
 import { Button, Kbd } from '@offtray/ui';
 import { Folder, Tag } from 'lucide-react';
-import { type KeyboardEvent, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMailboxes, usePrefs } from '../../api/queries';
 import { cx } from '../../lib/cx';
 import { parseLocalDateTime, snoozePresets, toLocalInputValue } from '../../lib/snooze';
@@ -14,6 +14,10 @@ import { useCommands } from '../commands/CommandsProvider';
 import { fuzzyScore } from './CommandPalette';
 import { ConfirmHost } from './Confirm';
 import { LinkDialogHost } from '../reader/LinkDialog';
+import { FolderDialogHost } from '../folders/FolderDialog';
+import { FolderPicker } from '../folders/FolderPicker';
+import { RouteRuleDialogHost } from '../folders/RouteRuleDialog';
+import { useListKeys } from './listKeys';
 
 export function Pickers() {
   const picker = useUi((s) => s.picker);
@@ -25,24 +29,15 @@ export function Pickers() {
           <Dialog.Overlay className="dialog-scrim dialog-scrim--light" />
           {picker?.type === 'snooze' ? <SnoozePicker ids={picker.ids} onDone={close} /> : null}
           {picker?.type === 'move' ? <MovePicker ids={picker.ids} onDone={close} /> : null}
+          {picker?.type === 'folder' ? <FolderPicker ids={picker.ids} onDone={close} /> : null}
         </Dialog.Portal>
       </Dialog.Root>
+      <FolderDialogHost />
+      <RouteRuleDialogHost />
       <ConfirmHost />
       <LinkDialogHost />
     </>
   );
-}
-
-function useListKeys(count: number, onEnter: (i: number) => void) {
-  const [index, setIndex] = useState(0);
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'ArrowDown') setIndex((i) => Math.min(count - 1, i + 1));
-    else if (e.key === 'ArrowUp') setIndex((i) => Math.max(0, i - 1));
-    else if (e.key === 'Enter' && (e.target as HTMLElement).tagName !== 'BUTTON') onEnter(index);
-    else return;
-    e.preventDefault();
-  };
-  return { index, setIndex, onKeyDown };
 }
 
 function SnoozePicker({ ids, onDone }: { ids: ConversationId[]; onDone: () => void }) {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AiModelList, AiSettings, AiTaskRequest, AiTaskResult } from './ai';
 import { ProviderCapabilities, ProviderPreset, ServerEndpoint, TlsInfo } from './capabilities';
 import {
   Account,
@@ -17,11 +18,22 @@ import {
 } from './domain';
 import { ErrorCategory } from './errors';
 import {
+  CreateFolderRequest,
+  CreateFolderRuleRequest,
+  CreateFolderRuleResult,
+  Folder,
+  FolderList,
+  UpdateFolderRequest,
+} from './folders';
+import { MicrosoftAccountRequest, MicrosoftTenant } from './microsoft';
+import {
   AccountId,
   AttachmentId,
   ConversationId,
   Cursor,
   DraftId,
+  FolderId,
+  FolderRuleId,
   Instant,
   MailboxId,
   MessageId,
@@ -29,6 +41,15 @@ import {
   OutboxId,
   SessionId,
 } from './ids';
+import {
+  PushDevice,
+  PushKey,
+  PushPreferences,
+  PushState,
+  PushSubscribeRequest,
+  PushSubscriptionId,
+  PushTestResult,
+} from './push';
 
 export const API_PREFIX = '/api/v1';
 
@@ -281,6 +302,7 @@ export const CreateAccountRequest = z.discriminatedUnion('provider', [
     authorizationId: z.string().min(1).max(128),
     displayName: z.string().min(1).max(128).optional(),
   }),
+  MicrosoftAccountRequest,
 ]);
 export type CreateAccountRequest = z.infer<typeof CreateAccountRequest>;
 
@@ -331,10 +353,15 @@ export type ViewId = z.infer<typeof ViewId>;
 
 const queryBool = z.enum(['true', 'false']).transform((v) => v === 'true');
 
-/** Exactly one of `view` or `mailboxId` selects the list. `accountId` narrows a unified view to one account. */
+/**
+ * Exactly one of `view`, `mailboxId` or `folderId` selects the list.
+ * `accountId` narrows a unified view or a folder to one account.
+ */
 export const ConversationListQuery = z.object({
   view: ViewId.optional(),
   mailboxId: MailboxId.optional(),
+  /** An app-only folder: its conversations not snoozed and not only in trash or junk (ADR 0025). */
+  folderId: FolderId.optional(),
   accountId: AccountId.optional(),
   unread: queryBool.optional(),
   starred: queryBool.optional(),
@@ -360,6 +387,8 @@ export const ViewCounts = z.object({
   accounts: z.record(z.string(), z.number().int().nonnegative()),
   /** Total items for views where a total is more useful than an unread count (drafts, snoozed, scheduled, pinned). */
   totals: z.partialRecord(ViewId, z.number().int().nonnegative()),
+  /** Unread conversations per app-only folder, as its folder view lists them; every folder listed. */
+  folders: z.record(z.string(), z.number().int().nonnegative()),
 });
 export type ViewCounts = z.infer<typeof ViewCounts>;
 
@@ -397,6 +426,8 @@ export const ActionType = z.enum([
   'snooze',
   'unsnooze',
   'set_priority',
+  /** App-only: file in `folderId`, or take out of its folder with `folderId: null` (ADR 0025). */
+  'set_folder',
 ]);
 export type ActionType = z.infer<typeof ActionType>;
 
@@ -411,9 +442,15 @@ export const ActionRequest = z
     mailboxId: MailboxId.optional(),
     snoozeUntil: Instant.optional(),
     priority: Priority.optional(),
+    /** For `set_folder`: the folder, or `null` to take the conversations out of their folder. */
+    folderId: FolderId.nullable().optional(),
   })
   .refine((r) => r.conversationIds.length + r.messageIds.length > 0, {
     message: 'at least one conversation or message is required',
+  })
+  .refine((r) => r.type !== 'set_folder' || r.folderId !== undefined, {
+    message: 'set_folder requires folderId (a folder id or null)',
+    path: ['folderId'],
   });
 export type ActionRequest = z.infer<typeof ActionRequest>;
 
@@ -509,9 +546,11 @@ export type RecipientSuggestions = z.infer<typeof RecipientSuggestions>;
  * installed-app client is stored in the secret store, never in the database.
  */
 export const StartOAuthRequest = z.object({
-  provider: z.literal('gmail'),
+  provider: z.enum(['gmail', 'microsoft-graph']),
   clientId: z.string().min(8).max(256),
   clientSecret: z.string().min(1).max(256).optional(),
+  /** Microsoft only: the Entra tenant to sign in with (default `common`). */
+  tenant: MicrosoftTenant.optional(),
 });
 export type StartOAuthRequest = z.infer<typeof StartOAuthRequest>;
 
@@ -575,6 +614,7 @@ const accountParams = z.object({ accountId: AccountId });
 const conversationParams = z.object({ conversationId: ConversationId });
 const messageParams = z.object({ messageId: MessageId });
 const draftParams = z.object({ draftId: DraftId });
+const folderParams = z.object({ folderId: FolderId });
 
 /**
  * The complete v1 HTTP surface. The server registers exactly these routes and
@@ -968,6 +1008,140 @@ export const routes = {
     params: z.object({ outboxId: OutboxId }),
     body: ResolveOutboxRequest,
     response: OutboxItem,
+  }),
+
+  // app-only folders and routing rules (ADR 0025); every change emits `changed` with scope `folders`
+  /** Every folder with its rules and counts, by position. */
+  listFolders: route({
+    method: 'GET',
+    path: '/folders',
+    auth: 'session',
+    response: FolderList,
+  }),
+  /** `conflict` when the name is taken (ignoring case) or 100 folders exist. Appended last. */
+  createFolder: route({
+    method: 'POST',
+    path: '/folders',
+    auth: 'session',
+    body: CreateFolderRequest,
+    response: Folder,
+  }),
+  updateFolder: route({
+    method: 'PATCH',
+    path: '/folders/:folderId',
+    auth: 'session',
+    params: folderParams,
+    body: UpdateFolderRequest,
+    response: Folder,
+  }),
+  /**
+   * Deletes the folder, its rules and its memberships: its conversations
+   * return to the Inbox. Nothing changes at any provider.
+   */
+  deleteFolder: route({
+    method: 'DELETE',
+    path: '/folders/:folderId',
+    auth: 'session',
+    params: folderParams,
+  }),
+  createFolderRule: route({
+    method: 'POST',
+    path: '/folders/:folderId/rules',
+    auth: 'session',
+    params: folderParams,
+    body: CreateFolderRuleRequest,
+    response: CreateFolderRuleResult,
+  }),
+  /** Already-filed conversations stay where they are. */
+  deleteFolderRule: route({
+    method: 'DELETE',
+    path: '/folders/:folderId/rules/:ruleId',
+    auth: 'session',
+    params: z.object({ folderId: FolderId, ruleId: FolderRuleId }),
+  }),
+
+  // local AI (optional, off by default; see docs/features/local-ai.md)
+  getAiSettings: route({
+    method: 'GET',
+    path: '/ai/settings',
+    auth: 'session',
+    response: AiSettings,
+  }),
+  /**
+   * Rejects an endpoint that is not loopback (`validation_failed` on `endpoint`).
+   * Changing the endpoint or turning AI on needs a recent sign-in (`forbidden`).
+   */
+  updateAiSettings: route({
+    method: 'PUT',
+    path: '/ai/settings',
+    auth: 'session',
+    body: AiSettings,
+    response: AiSettings,
+  }),
+  /** Models installed on the local server. `conflict` while AI is off; `unavailable` when it cannot be reached. */
+  listAiModels: route({
+    method: 'GET',
+    path: '/ai/models',
+    auth: 'session',
+    response: AiModelList,
+  }),
+  /**
+   * Runs one task over a conversation and returns a validated suggestion.
+   * Read-only: it never changes, sends or fetches anything. One task runs at
+   * a time; `rate_limited` when the small queue is full.
+   */
+  runAiTask: route({
+    method: 'POST',
+    path: '/ai/tasks',
+    auth: 'session',
+    body: AiTaskRequest,
+    response: AiTaskResult,
+  }),
+  /** Stops a running or queued task. Succeeds when there is no such task. */
+  cancelAiTask: route({
+    method: 'POST',
+    path: '/ai/tasks/:taskId/cancel',
+    auth: 'session',
+    params: z.object({ taskId: OperationId }),
+  }),
+
+  // push notifications (see push.ts)
+  /** Key, preferences and subscribed devices, for Settings. */
+  getPushState: route({ method: 'GET', path: '/push', auth: 'session', response: PushState }),
+  /** Creates the server's VAPID key on first use (idempotent); returns its public half. */
+  enablePush: route({ method: 'POST', path: '/push/key', auth: 'session', response: PushKey }),
+  /**
+   * Registers the browser's subscription for this device session (replacing
+   * the session's previous one; an endpoint already known moves to this
+   * session). `validation_failed` for an endpoint outside the allowlisted
+   * push services or malformed keys; `409 conflict` at `maxDevices`.
+   */
+  createPushSubscription: route({
+    method: 'POST',
+    path: '/push/subscriptions',
+    auth: 'session',
+    body: PushSubscribeRequest,
+    response: PushDevice,
+  }),
+  deletePushSubscription: route({
+    method: 'DELETE',
+    path: '/push/subscriptions/:subscriptionId',
+    auth: 'session',
+    params: z.object({ subscriptionId: PushSubscriptionId }),
+  }),
+  /** Sends `{"v":1,"kind":"test"}` to this session's subscriptions now. `409 conflict` if there are none. */
+  testPush: route({
+    method: 'POST',
+    path: '/push/test',
+    auth: 'session',
+    response: PushTestResult,
+  }),
+  updatePushPreferences: route({
+    method: 'PATCH',
+    path: '/push/preferences',
+    auth: 'session',
+    body: PushPreferences.partial(),
+    response: PushPreferences,
   }),
 
   /** Server-sent events stream of `ServerEvent`. */

@@ -102,6 +102,27 @@ server behaves the same on every machine). Cost: the `jiff-tzdb` crate embeds
 207,040 bytes of TZif data (IANA release 2026f) plus a name table of about
 600 entries. Updating the zone rules means updating `jiff-tzdb`.
 
+### `folders`
+
+Pure helpers for app-only folders (ADR 0025); no I/O.
+
+- `classify_topic(&ProviderMessageHeaders) -> Option<Topic>`: first match
+  wins: `mailing_list` (a postable `List-Post`), `notification`
+  (`Auto-Submitted` other than `no`, or a first `From` local part in
+  `AUTOMATED_LOCAL_PARTS`, compared exactly ignoring ASCII case),
+  `newsletter` (`List-Unsubscribe`, or `Precedence: bulk`). The inputs are
+  untrusted and already bounded by the adapters (`apply_signal`).
+- `normalize_rule_value(FolderRuleKind, raw) -> Result<String,
+RuleValueError>`: trimmed, at most 320 UTF-16 units, lowercased; `sender`
+  must be a plausible address, `domain` a hostname of at least two labels
+  without `@` (letters, digits and `-` only, so `*`, `%` and `_` are
+  refused), `topic` one of the enum values. A trailing dot is dropped.
+  `RuleValueError` names the problem, never the value.
+
+`extract_provider_headers` and `provider_headers_from_parsed` also fill the
+topic signal fields of `ProviderMessageHeaders` from the top-level header
+block (folded lines joined, first field wins, values bounded).
+
 ### `compose`
 
 | Item                                                                                                                                                                                              | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |

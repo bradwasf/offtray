@@ -1,5 +1,5 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import type { Account, Mailbox, SearchPage, ViewId } from '@offtray/contracts';
+import type { Account, Folder, Mailbox, SearchPage, ViewId } from '@offtray/contracts';
 import { Button, IconButton, Spinner } from '@offtray/ui';
 import {
   AlarmClock,
@@ -42,6 +42,7 @@ import { confirmAction } from '../overlays/Confirm';
 import { canDoneAll, useDoneAllBusy } from '../triage/doneAll';
 import { DropdownMenuItems, conversationMenu } from '../triage/menuModel';
 import { SearchBox } from './SearchBox';
+import { FolderHeaderMenu } from '../folders/FolderHeaderMenu';
 
 const VIEW_TITLES: Record<ViewId, string> = {
   inbox: 'Inbox',
@@ -62,12 +63,17 @@ export function locationTitle(
   l: Location,
   accounts: Account[],
   mailboxes: Mailbox[],
+  folders: readonly Folder[] = [],
 ): { title: string; context: string | null } {
   const acct = (id?: string) => accounts.find((a) => a.id === id)?.displayName ?? null;
   if (l.kind === 'view') return { title: VIEW_TITLES[l.view], context: acct(l.accountId) };
   if (l.kind === 'mailbox') {
     const m = mailboxes.find((x) => x.id === l.mailboxId);
     return { title: m ? m.path.join(' / ') : 'Folder', context: acct(l.accountId) };
+  }
+  if (l.kind === 'folder') {
+    const f = folders.find((x) => x.id === l.folderId);
+    return { title: f?.name ?? 'Folder', context: f?.skipInbox ? 'Hidden from Inbox' : null };
   }
   return { title: 'Search', context: acct(l.accountId) };
 }
@@ -134,6 +140,9 @@ export function ListHeader({
             >
               {doneAllBusy ? <Spinner size={16} /> : <CheckCheck />}
             </IconButton>
+          ) : null}
+          {location.kind === 'folder' && !searching ? (
+            <FolderHeaderMenu folderId={location.folderId} />
           ) : null}
           {location.kind !== 'search' ? (
             <DropdownMenu.Root>

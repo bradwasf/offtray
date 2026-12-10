@@ -390,6 +390,7 @@ fn every_enum_variant_matches_the_schema() {
             Snooze,
             Unsnooze,
             SetPriority,
+            SetFolder,
         }),
     );
     check_enum(&c("ActionType"), ActionType::ALL.to_vec());
@@ -404,7 +405,10 @@ fn every_enum_variant_matches_the_schema() {
     );
     check_enum(
         &prop("StartOAuthRequest", "provider"),
-        all_variants!(OAuthProvider { Gmail }),
+        all_variants!(OAuthProvider {
+            Gmail,
+            MicrosoftGraph
+        }),
     );
     check_enum(
         &prop("OAuthAuthorization", "status"),
@@ -424,7 +428,8 @@ fn every_enum_variant_matches_the_schema() {
             Accounts,
             Drafts,
             Outbox,
-            Preferences
+            Preferences,
+            Folders
         }),
     );
     check_enum(&c("ProviderKind"), ProviderKind::ALL.to_vec());
@@ -439,6 +444,8 @@ fn union_tags_match_the_schema() {
             .unwrap()
             .iter()
             .map(|branch| {
+                // A branch is inline or a `$ref` to a named component.
+                let branch = branch["$ref"].as_str().map_or(branch, resolve);
                 branch["properties"][field]["const"]
                     .as_str()
                     .unwrap()
@@ -482,6 +489,7 @@ fn union_tags_match_the_schema() {
         ProviderKind::Mock,
         ProviderKind::ImapSmtp,
         ProviderKind::Gmail,
+        ProviderKind::MicrosoftGraph,
     ]
     .iter()
     .map(|k| k.as_str().to_owned())
@@ -542,6 +550,7 @@ fn hand_built_values_validate() {
         mailbox_id: None,
         snooze_until: Some(t),
         priority: None,
+        folder_id: None,
     };
     action.validate().unwrap();
     assert_schema_valid(
@@ -549,6 +558,21 @@ fn hand_built_values_validate() {
         &serde_json::to_value(&action).unwrap(),
         "action",
     );
+    let file = ActionRequest {
+        action: ActionType::SetFolder,
+        snooze_until: None,
+        folder_id: Some(None),
+        ..action.clone()
+    };
+    file.validate().unwrap();
+    let json = serde_json::to_value(&file).unwrap();
+    assert_eq!(json["folderId"], Value::Null);
+    assert_schema_valid(&component_pointer("ActionRequest"), &json, "set_folder");
+    let missing = ActionRequest {
+        folder_id: None,
+        ..file
+    };
+    assert!(missing.validate().unwrap_err().has_path("folderId"));
 
     let create = CreateAccountRequest::Mock(MockAccountRequest::default_demo());
     assert_eq!(
@@ -728,13 +752,14 @@ fn conversation() -> impl Strategy<Value = ConversationSummary> {
             proptest::sample::select(vec![Priority::High, Priority::Normal, Priority::Low]),
             proptest::option::of(instant()),
             proptest::collection::vec(id::<MailboxId>(), 0..3),
+            proptest::option::of(id::<FolderId>()),
         ),
     )
         .prop_map(
             |(
                 (cid, aid, subject, snippet),
                 (participants, last, mc, uc, dc),
-                (flags, priority, snoozed, mailbox_ids),
+                (flags, priority, snoozed, mailbox_ids, folder),
             )| {
                 ConversationSummary {
                     id: cid,
@@ -751,6 +776,7 @@ fn conversation() -> impl Strategy<Value = ConversationSummary> {
                     pinned: flags[2],
                     priority,
                     snoozed_until: snoozed,
+                    folder_id: folder,
                     roles: vec![MailboxRole::Inbox],
                     mailbox_ids,
                     pending: flags[3],
@@ -811,6 +837,7 @@ fn draft() -> impl Strategy<Value = Draft> {
                     } else {
                         DraftSyncState::Local
                     },
+                    sync_conflict: synced && revision % 2 == 0,
                 }
             },
         )

@@ -11,7 +11,11 @@
 //!   for a path whose last segment has no extension, or that accepts
 //!   `text/html`. Missing assets are plain 404s.
 //! - `assets/*` (content-hashed by Vite) is cached immutably; `index.html`
-//!   is `no-store`; everything else `no-cache`.
+//!   and the service worker (`sw.js`) are `no-store`, so a new server always
+//!   hands out its own shell and worker; everything else `no-cache`.
+//! - `sw.js` carries its own Content-Security-Policy
+//!   ([`SERVICE_WORKER_CSP`]): a worker runs under the policy of its script
+//!   response, never under the page's.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -22,6 +26,7 @@ use axum::extract::{Request, State};
 use axum::response::Response;
 use http::{HeaderValue, Method, StatusCode, header};
 
+use super::headers::SERVICE_WORKER_CSP;
 use super::{OtherTag, SharedState};
 use crate::state::WebRoot;
 use crate::web_assets::ASSETS;
@@ -57,8 +62,11 @@ pub fn content_type(path: &str) -> &'static str {
     }
 }
 
+/// The service worker script, at the root so that its scope is the whole app.
+pub const SERVICE_WORKER: &str = "sw.js";
+
 fn cache_control(path: &str) -> &'static str {
-    if path == "index.html" {
+    if path == "index.html" || path == SERVICE_WORKER {
         "no-store"
     } else if path.starts_with("assets/") {
         "public, max-age=31536000, immutable"
@@ -106,6 +114,12 @@ fn file_response(path: &str, bytes: Body, head: bool) -> Response {
         header::CACHE_CONTROL,
         HeaderValue::from_static(cache_control(path)),
     );
+    if path == SERVICE_WORKER {
+        h.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(SERVICE_WORKER_CSP),
+        );
+    }
     r
 }
 
@@ -222,5 +236,16 @@ mod tests {
             "public, max-age=31536000, immutable"
         );
         assert_eq!(cache_control("favicon.ico"), "no-cache");
+        assert_eq!(cache_control("sw.js"), "no-store");
+        assert_eq!(
+            cache_control("assets/sw.js"),
+            "public, max-age=31536000, immutable"
+        );
+        assert_eq!(cache_control("manifest.webmanifest"), "no-cache");
+        assert_eq!(
+            content_type("manifest.webmanifest"),
+            "application/manifest+json"
+        );
+        assert_eq!(content_type("sw.js"), "text/javascript; charset=utf-8");
     }
 }

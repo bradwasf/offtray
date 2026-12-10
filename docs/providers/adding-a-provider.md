@@ -84,5 +84,6 @@ must have a request variant for it (see
 - `live-tested` requires a run against the real service with a dedicated test
   account, recorded without content. No adapter has this today.
 
-The Microsoft Graph adapter is planned and not started; if you want to work on
-it, open an issue first.
+The Microsoft Graph adapter (`offtray-provider-graph`, with its fake in
+`offtray-testkit-graph`) is a second worked example of an API adapter with a
+folders model, next to the Gmail one.

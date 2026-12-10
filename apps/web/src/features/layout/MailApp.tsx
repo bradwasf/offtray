@@ -10,6 +10,8 @@ import { ShortcutsOverlay } from '../overlays/ShortcutsOverlay';
 import { Toasts } from '../overlays/Toasts';
 import { Reader } from '../reader/Reader';
 import { Sidebar } from '../sidebar/Sidebar';
+import { UpdateBanner } from '../../pwa/UpdateBanner';
+import { ConnectionBar } from './ConnectionBar';
 import { Separator } from './Separator';
 
 const Composer = lazy(() => import('../compose/Composer'));
@@ -20,7 +22,7 @@ export type LayoutMode = 'wide' | 'medium' | 'narrow';
 /** Same thresholds as the container queries in layout.css. */
 export function layoutFor(width: number): LayoutMode {
   if (width >= 980) return 'wide';
-  if (width >= 700) return 'medium';
+  if (width >= 600) return 'medium';
   return 'narrow';
 }
 
@@ -57,6 +59,27 @@ export function MailApp() {
   }, [mode]);
 
   const sidebarVisible = mode === 'wide' ? !sidebarCollapsed : drawer;
+  const drawerOpen = mode !== 'wide' && drawer;
+
+  // The drawer takes the focus while it is open, closes on Escape, and gives
+  // the focus back to whatever opened it.
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const nav = ref.current?.querySelector<HTMLElement>('.sidebar');
+    nav?.querySelector<HTMLElement>('.nav-item, button')?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setUi({ drawer: false });
+    };
+    nav?.addEventListener('keydown', onKey);
+    return () => {
+      nav?.removeEventListener('keydown', onKey);
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [drawerOpen]);
   const style = {
     '--sidebar-w': `${sidebarWidth}px`,
     '--list-w': `${listWidth}px`,
@@ -69,6 +92,7 @@ export function MailApp() {
       data-layout={mode}
       data-sidebar={sidebarVisible ? 'open' : 'closed'}
       data-reader={openId ? 'open' : 'closed'}
+      data-fab={mode !== 'wide' || sidebarCollapsed}
       style={style}
     >
       <a className="skip-link" href="#conversation-list">
@@ -111,8 +135,10 @@ export function MailApp() {
         <ErrorBoundary region="conversation" compact resetKey={openId}>
           <Reader mode={mode} />
         </ErrorBoundary>
+        {mode !== 'wide' || sidebarCollapsed ? <ConnectionBar /> : null}
       </main>
       <Toasts />
+      <UpdateBanner />
       <CommandPalette />
       <ShortcutsOverlay />
       <Pickers />

@@ -23,11 +23,14 @@
 //!   ([`compose::build_mime_message`]) and reply drafts
 //!   ([`compose::build_reply_draft`]) and computes compose warnings.
 //! - [`retry`] decides retry delays.
+//! - [`folders`] detects a message's topic from its headers and normalizes
+//!   routing-rule values for app-only folders (ADR 0025).
 //!
 //! Error messages never contain mail content, addresses, subjects or
 //! filenames.
 
 pub mod compose;
+pub mod folders;
 mod html;
 pub mod mime;
 pub mod retry;

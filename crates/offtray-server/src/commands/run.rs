@@ -140,6 +140,8 @@ pub async fn run(args: RunArgs, shutdown: CancellationToken) -> Result<(), Failu
     crate::logging::init(level);
 
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let _instance = super::lock::acquire(&config.data_dir)?;
+    let schedule = super::scheduled::Schedule::from_config(&config.backup)?;
     let cfg = config.clone();
     let keys = blocking(move || load_keys(&cfg)).await??;
     let store = open_store(&config, &keys, Arc::clone(&clock)).await?;
@@ -175,6 +177,7 @@ pub async fn run(args: RunArgs, shutdown: CancellationToken) -> Result<(), Failu
         }
         None => None,
     };
+    let push_secrets = Arc::clone(&secrets);
     let engine = crate::engine::compose_with(store.clone(), secrets, Arc::clone(&clock), fixture);
     let trusted_proxies = offtray_security::guards::TrustedProxies::new(
         config.access.trusted_proxies.iter().copied(),
@@ -184,7 +187,7 @@ pub async fn run(args: RunArgs, shutdown: CancellationToken) -> Result<(), Failu
         demo: eff.demo,
         store: store.clone(),
         engine,
-        clock,
+        clock: Arc::clone(&clock),
         user_handle: crate::startup::user_handle(&keys),
         bootstrap: None,
         listener,
@@ -200,6 +203,7 @@ pub async fn run(args: RunArgs, shutdown: CancellationToken) -> Result<(), Failu
     .await
     .map_err(|e| Failure::new(format!("The server could not start: {e}.")))?;
     drop(keys);
+    crate::push::install_default(&running.state, push_secrets);
 
     let scheme = if tls.is_some() { "https" } else { "http" };
     tracing::info!(target: "offtray_server", port = running.port, "listening");
@@ -213,9 +217,17 @@ pub async fn run(args: RunArgs, shutdown: CancellationToken) -> Result<(), Failu
         }
     ));
     announce_setup_code(&store, &running.state, &config.data_dir).await;
+    let scheduled = schedule.map(|s| {
+        super::scheduled::start(s, Arc::clone(&running.state), Arc::clone(&clock), &shutdown)
+    });
 
     shutdown.cancelled().await;
     say("Stopping...");
+    if let Some(task) = scheduled {
+        // A backup in progress finishes (its blocking work cannot be cut
+        // short safely); the timer stops.
+        let _ = task.await;
+    }
     running.shutdown().await;
     say("Stopped.");
     Ok(())

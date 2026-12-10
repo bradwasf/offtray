@@ -390,7 +390,9 @@ struct Headless {
 fn code_in_file(data: &Path, label: &str) -> Option<String> {
     let text = std::fs::read_to_string(data.join("setup-code.txt")).ok()?;
     let rest = text.split(&format!("{label}: ")).nth(1)?;
-    Some(rest.split_whitespace().next()?.to_owned())
+    // Only a complete line: the file may be read while it is being written.
+    let (line, _) = rest.split_once('\n')?;
+    Some(line.split_whitespace().next()?.to_owned())
 }
 
 impl Headless {
@@ -432,8 +434,13 @@ impl Headless {
             if port.is_some()
                 && (!code.is_empty() || text.contains("Owner setup") || text.contains("listening"))
             {
-                if code.is_empty() {
-                    tokio::time::sleep(Duration::from_millis(300)).await;
+                // The file may be written a little after the port is
+                // announced (more so on a busy machine): poll for it.
+                for _ in 0..60 {
+                    if !code.is_empty() {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
                     if let Some(c) = code_in_file(data, "Owner setup code") {
                         code = c;
                     }

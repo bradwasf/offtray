@@ -8,6 +8,7 @@ import {
   ChevronUp,
   CircleCheck,
   Ellipsis,
+  FolderInput,
   Forward,
   Mail,
   MailOpen,
@@ -23,7 +24,17 @@ import { useAccountMap, useConversation, usePrefs } from '../../api/queries';
 import { cx } from '../../lib/cx';
 import { keyLabel } from '../../lib/keyboard';
 import { formatUpcoming } from '../../lib/time';
-import { openCompose, openConversation, setUi, useNav, useSelection } from '../../state/app';
+import {
+  navigate,
+  openCompose,
+  openConversation,
+  setUi,
+  useNav,
+  useSelection,
+} from '../../state/app';
+import { useFolderMap } from '../folders/api';
+import '../folders/folders.css';
+import { AiPanel } from '../ai/AiPanel';
 import { canAll, step, triage } from '../commands/commands';
 import { useCommands } from '../commands/CommandsProvider';
 import type { LayoutMode } from '../layout/MailApp';
@@ -86,6 +97,8 @@ function ConversationView({ id, mode }: { id: ConversationId; mode: LayoutMode }
   const detail = q.data;
   const conv = detail?.conversation;
   const account = conv ? accounts.get(conv.accountId) : undefined;
+  const folders = useFolderMap();
+  const folder = conv?.folderId ? folders.get(conv.folderId) : undefined;
 
   // Mark read after a short dwell, so arrowing through the list doesn't mark
   // everything read. Once per time a conversation is opened, and again only
@@ -110,6 +123,14 @@ function ConversationView({ id, mode }: { id: ConversationId; mode: LayoutMode }
     }, 600);
     return () => clearTimeout(t);
   }, [convId, unread, messageCount, prefs.markReadOnOpen, ctx]);
+
+  // One pane at a time: the list just disappeared, so focus moves to the conversation.
+  const subjectRef = useRef<HTMLHeadingElement>(null);
+  const loaded = !!conv;
+  useEffect(() => {
+    if (mode === 'narrow' && loaded) subjectRef.current?.focus({ preventScroll: true });
+    // Once per opened conversation, when it has loaded.
+  }, [loaded]);
 
   const expandedDefault = useMemo(
     () => defaultExpanded(detail),
@@ -151,7 +172,13 @@ function ConversationView({ id, mode }: { id: ConversationId; mode: LayoutMode }
       <ReaderToolbar id={id} mode={mode} detail={detail} />
       <div className="reader-scroll" ref={scrollRef} tabIndex={-1} id="reader-scroll">
         <header className="reader-head">
-          <h2 id="reader-subject" className="reader-head__subject" dir="auto">
+          <h2
+            id="reader-subject"
+            className="reader-head__subject"
+            dir="auto"
+            tabIndex={-1}
+            ref={subjectRef}
+          >
             {conv.subject || '(no subject)'}
           </h2>
           <div className="reader-head__meta">
@@ -163,6 +190,17 @@ function ConversationView({ id, mode }: { id: ConversationId; mode: LayoutMode }
             ) : null}
             {conv.messageCount > 1 ? (
               <span className="meta-chip">{conv.messageCount} messages</span>
+            ) : null}
+            {folder ? (
+              <button
+                type="button"
+                className="meta-chip meta-chip--button"
+                title="Offtray folder; other mail apps don’t see it. Open the folder"
+                onClick={() => navigate({ kind: 'folder', folderId: folder.id })}
+              >
+                <AccountDot colorIndex={folder.colorIndex} />
+                <bdi dir="auto">{folder.name}</bdi>
+              </button>
             ) : null}
             {conv.pinned ? (
               <span className="meta-chip" title="Pins are kept by this app only">
@@ -183,6 +221,7 @@ function ConversationView({ id, mode }: { id: ConversationId; mode: LayoutMode }
             ) : null}
           </div>
         </header>
+        <AiPanel detail={detail} />
         <ol className="messages" aria-label="Messages">
           {detail.messages.map((m, i) => (
             <MessageView
@@ -246,6 +285,7 @@ function ConversationView({ id, mode }: { id: ConversationId; mode: LayoutMode }
           </div>
         ) : null}
       </div>
+      {mode === 'narrow' ? <ReaderBottomBar id={id} detail={detail} /> : null}
     </article>
   );
 }
@@ -270,6 +310,42 @@ function ReaderToolbar({
   const conv = detail?.conversation;
   const ids = [id];
   const canDone = canAll(ctx, ids, 'archive');
+  const more = (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <IconButton label="More actions">
+          <Ellipsis />
+        </IconButton>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          className="menu"
+          align={mode === 'narrow' ? 'end' : 'start'}
+          sideOffset={6}
+          collisionPadding={8}
+        >
+          <DropdownMenuItems entries={conversationMenu(ctx, ids, prefs)} />
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+  if (mode === 'narrow') {
+    // Phones: back and the menu on top; the actions sit in reach at the bottom.
+    return (
+      <div
+        data-tauri-drag-region=""
+        className="pane-header reader-toolbar"
+        role="toolbar"
+        aria-label="Conversation"
+      >
+        <IconButton label="Back to list" shortcut="Esc" onClick={() => openConversation(null)}>
+          <ArrowLeft />
+        </IconButton>
+        <span className="toolbar-spacer" />
+        {more}
+      </div>
+    );
+  }
   return (
     <div
       data-tauri-drag-region=""
@@ -277,11 +353,6 @@ function ReaderToolbar({
       role="toolbar"
       aria-label="Conversation actions"
     >
-      {mode === 'narrow' ? (
-        <IconButton label="Back to list" shortcut="Esc" onClick={() => openConversation(null)}>
-          <ArrowLeft />
-        </IconButton>
-      ) : null}
       <Button
         size="sm"
         variant="secondary"
@@ -299,6 +370,13 @@ function ReaderToolbar({
         onClick={() => setUi({ picker: { type: 'snooze', ids } })}
       >
         <AlarmClock />
+      </IconButton>
+      <IconButton
+        label="Move to folder…"
+        shortcut={keyLabel('shift+v').join(' ')}
+        onClick={() => setUi({ picker: { type: 'folder', ids } })}
+      >
+        <FolderInput />
       </IconButton>
       <IconButton
         label="Move to Trash"
@@ -330,28 +408,87 @@ function ReaderToolbar({
       >
         <Star />
       </IconButton>
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger asChild>
-          <IconButton label="More actions">
-            <Ellipsis />
-          </IconButton>
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content className="menu" align="start" sideOffset={6} collisionPadding={8}>
-            <DropdownMenuItems entries={conversationMenu(ctx, ids, prefs)} />
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu.Root>
+      {more}
       <span className="toolbar-spacer" />
-      {mode !== 'narrow' ? (
-        <>
-          <IconButton label="Previous conversation" shortcut="K" onClick={() => step(-1)}>
-            <ChevronUp />
-          </IconButton>
-          <IconButton label="Next conversation" shortcut="J" onClick={() => step(1)}>
-            <ChevronDown />
-          </IconButton>
-        </>
+      <IconButton
+        label="Previous conversation"
+        shortcut="K"
+        className="reader-toolbar__nav"
+        onClick={() => step(-1)}
+      >
+        <ChevronUp />
+      </IconButton>
+      <IconButton
+        label="Next conversation"
+        shortcut="J"
+        className="reader-toolbar__nav"
+        onClick={() => step(1)}
+      >
+        <ChevronDown />
+      </IconButton>
+    </div>
+  );
+}
+
+/** Phones: the conversation's actions within thumb reach, above the home indicator. */
+function ReaderBottomBar({ id, detail }: { id: ConversationId; detail: ConversationDetail }) {
+  const { ctx } = useCommands();
+  const conv = detail.conversation;
+  const ids = [id];
+  const canDone = canAll(ctx, ids, 'archive');
+  const unread = conv.unreadCount > 0;
+  const last = detail.messages.filter((m) => !m.isDraft).at(-1);
+  return (
+    <div className="reader-bottombar" role="toolbar" aria-label="Conversation actions">
+      <IconButton
+        label={canDone ? 'Done' : 'Done (this account has no archive)'}
+        shortcut="E"
+        disabled={!canDone}
+        onClick={() => void triage(ctx, { type: 'done', ids })}
+      >
+        <CircleCheck />
+      </IconButton>
+      <IconButton
+        label="Snooze"
+        shortcut="H"
+        onClick={() => setUi({ picker: { type: 'snooze', ids } })}
+      >
+        <AlarmClock />
+      </IconButton>
+      <IconButton
+        label={unread ? 'Mark read' : 'Mark unread'}
+        shortcut="U"
+        onClick={() => void triage(ctx, { type: unread ? 'mark_read' : 'mark_unread', ids })}
+      >
+        {unread ? <MailOpen /> : <Mail />}
+      </IconButton>
+      <IconButton
+        label={conv.starred ? 'Unstar' : 'Star'}
+        shortcut="S"
+        className={cx(conv.starred && 'is-starred')}
+        disabled={!canAll(ctx, ids, 'star')}
+        onClick={() => void triage(ctx, { type: conv.starred ? 'unstar' : 'star', ids })}
+      >
+        <Star />
+      </IconButton>
+      <IconButton
+        label="Move to Trash"
+        shortcut="#"
+        disabled={!canAll(ctx, ids, 'trash')}
+        onClick={() => void triage(ctx, { type: 'trash', ids })}
+      >
+        <Trash />
+      </IconButton>
+      {last ? (
+        <IconButton
+          label="Reply"
+          shortcut="R"
+          onClick={() =>
+            openCompose({ kind: 'reply', accountId: last.accountId, inReplyToMessageId: last.id })
+          }
+        >
+          <Reply />
+        </IconButton>
       ) : null}
     </div>
   );

@@ -20,9 +20,11 @@ import {
 } from '@offtray/contracts';
 import { setCsrfToken } from '../api/client';
 import type { EventStreamLike, Transport } from '../api/transport';
+import { FakeAi, FieldError } from './fakeAi';
 import { FAKE_RECOVERY_CODES, FAKE_SETUP_CODE, FakeAuth } from './fakeAuth';
 import { seedAccounts } from './dataset';
 import { FakeDb, HttpError, type Scenario } from './fakeDb';
+import { FakePush } from './fakePush';
 
 const CSRF = 'fake-csrf-token-0123456789';
 
@@ -48,6 +50,8 @@ export type FakeMetaMode = 'ok' | 'down' | 'html' | 'foreign' | 'old' | 'v2' | '
 export interface FakeControls {
   db: FakeDb;
   auth: FakeAuth;
+  /** Web Push state (key, devices, preferences, test pushes sent). */
+  push: FakePush;
   /** The one-time owner setup code "printed on the server console". */
   setupCode: string;
   /** Recovery codes valid at start in the signed-out scenarios. */
@@ -65,12 +69,21 @@ export interface FakeControls {
   /** Make the next call(s) of a route fail: `http` answers 503, `result` returns status "failed" (performAction only). */
   failNext: (route: RouteName, mode?: 'http' | 'result', times?: number) => void;
   setEventsDown: (down: boolean) => void;
+  /** The version the fake server reports from now on (meta, status, the stream's `hello`). */
+  setServerVersion: (version: string) => void;
   deliverNewMail: () => void;
   touchDraft: (draftId: string) => void;
+  /** Simulated provider draft saves (ADR 0023): fail, recover, conflict, delete elsewhere. */
+  providerDrafts: (
+    action: 'fail' | 'recover' | 'conflict' | 'delete-elsewhere',
+    draftId?: string,
+  ) => void;
   latestDraftId: () => string | null;
   setLatency: (min: number, max: number) => void;
   /** Route names called so far (no payloads). */
   calls: { route: RouteName; method: string; body?: unknown }[];
+  /** The local AI routes (`?fake.ai=on` starts enabled with a model). */
+  ai: FakeAi;
 }
 
 declare global {
@@ -154,6 +167,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
   });
   let metaMode = (params.get('fake.meta') ?? 'ok') as FakeMetaMode;
   if (authState !== 'signed-in') db.signedOut = true;
+  const ai = new FakeAi(params.get('fake.ai') === 'on');
   // `fake.outbox=unknown|held`: the next send waits for an owner decision.
   const hold = params.get('fake.outbox');
   if (hold === 'unknown' || hold === 'held') db.holdNext = hold;
@@ -163,6 +177,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
   setCsrfToken(authState === 'signed-in' ? CSRF : null);
   if (authState === 'needs-owner') db.sessions = db.sessions.filter((x) => x.current);
   const current = () => db.sessions.find((x) => x.current);
+  const push = new FakePush(() => Date.now());
   const signIn = (deviceName: string) => {
     db.signedOut = false;
     const now = Date.now();
@@ -189,7 +204,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       kind: cur?.kind ?? 'desktop',
       csrfToken: CSRF,
       expiresAt: cur?.expiresAt ?? new Date(Date.now() + 30 * 86_400_000).toISOString(),
-      serverVersion: '0.1.0-fake',
+      serverVersion: auth.serverVersion,
       apiVersion: 'v1',
       mode: auth.mode,
       demo: false,
@@ -299,8 +314,14 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       case 'getOAuthRedirect':
         return json(200, { redirectUri: auth.oauthRedirectUri() });
       case 'startOAuth': {
-        const b = body as { clientId: string };
-        return json(200, auth.startOAuth(b.clientId));
+        const b = body as { provider: string; clientId: string; tenant?: string };
+        return json(
+          200,
+          auth.startOAuth(
+            b.clientId,
+            b.provider === 'microsoft-graph' ? (b.tenant ?? 'common') : undefined,
+          ),
+        );
       }
       case 'getOAuthAuthorization':
         return json(200, auth.pollOAuth(p.authorizationId ?? ''));
@@ -325,6 +346,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       case 'revokeDevice': {
         const target = db.sessions.find((s) => s.id === p.sessionId);
         db.sessions = db.sessions.filter((s) => s.id !== p.sessionId);
+        push.forgetSession(p.sessionId ?? '');
         if (target?.current) {
           db.signedOut = true;
           emit({ type: 'session_ended' });
@@ -333,7 +355,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       }
       case 'getStatus':
         return json(200, {
-          serverVersion: '0.1.0-fake',
+          serverVersion: auth.serverVersion,
           apiVersion: 'v1',
           mode: auth.mode,
           demo: false,
@@ -417,6 +439,22 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
               notes: [
                 'Uses your own Google Cloud OAuth client; nothing is brokered by the project.',
                 'Gmail saves sent messages itself.',
+              ],
+              automaticSentCopy: true,
+            },
+            {
+              id: 'microsoft',
+              name: 'Outlook.com / Microsoft 365',
+              provider: 'microsoft-graph',
+              status: 'fixture-tested',
+              domains: ['outlook.example.com'],
+              imap: null,
+              smtp: null,
+              authMethods: ['oauth2'],
+              helpUrl: 'https://learn.example.com/register-an-app',
+              notes: [
+                'Uses your own Microsoft Entra app registration (a public client, no secret); nothing is brokered by the project.',
+                'Microsoft saves sent messages itself.',
               ],
               automaticSentCopy: true,
             },
@@ -520,7 +558,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
           emailAddress?: string;
           authorizationId?: string;
         };
-        if (req.provider === 'gmail')
+        if (req.provider === 'gmail' || req.provider === 'microsoft-graph')
           req.emailAddress = auth.consumeOAuth(req.authorizationId ?? '');
         const template = seedAccounts(Date.now())[req.provider === 'mock' ? 0 : 0] as Account;
         const n = db.accounts.length;
@@ -529,10 +567,20 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
           ...template,
           id,
           provider:
-            req.provider === 'mock' ? 'mock' : req.provider === 'gmail' ? 'gmail' : 'imap-smtp',
+            req.provider === 'mock' ||
+            req.provider === 'gmail' ||
+            req.provider === 'microsoft-graph'
+              ? req.provider
+              : 'imap-smtp',
           displayName:
             req.displayName ??
-            (req.provider === 'mock' ? 'Demo' : req.provider === 'gmail' ? 'Gmail' : 'New account'),
+            (req.provider === 'mock'
+              ? 'Demo'
+              : req.provider === 'gmail'
+                ? 'Gmail'
+                : req.provider === 'microsoft-graph'
+                  ? 'Outlook'
+                  : 'New account'),
           emailAddress: req.emailAddress ?? 'demo@example.com',
           colorIndex: (n * 3 + 2) % 8,
           identities: template.identities.map((i) => ({
@@ -650,6 +698,31 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
         changed('conversations');
         return json(200, result);
       }
+      case 'listFolders':
+        return json(200, { items: db.folderList() });
+      case 'createFolder': {
+        const folder = db.createFolder(body as never);
+        changed('folders');
+        return json(200, folder);
+      }
+      case 'updateFolder': {
+        const folder = db.updateFolder(p.folderId ?? '', body as never);
+        changed('folders');
+        return json(200, folder);
+      }
+      case 'deleteFolder':
+        db.deleteFolder(p.folderId ?? '');
+        changed('folders');
+        return json(204, undefined);
+      case 'createFolderRule': {
+        const result = db.createFolderRule(p.folderId ?? '', body as never);
+        changed('folders');
+        return json(200, result);
+      }
+      case 'deleteFolderRule':
+        db.deleteFolderRule(p.folderId ?? '', p.ruleId ?? '');
+        changed('folders');
+        return json(204, undefined);
       case 'listDrafts':
         return json(200, { items: [...db.drafts.values()] });
       case 'createDraft':
@@ -700,6 +773,40 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
         changed('drafts');
         return json(200, item);
       }
+      case 'getAiSettings':
+        return json(200, ai.settings);
+      case 'updateAiSettings': {
+        const settings = ai.update(body as never);
+        changed('preferences');
+        return json(200, settings);
+      }
+      case 'listAiModels':
+        return json(200, ai.listModels());
+      case 'runAiTask': {
+        const b = body as { taskId: string; task: never; conversationId: string };
+        return json(200, await ai.run(db, b.taskId, b.task, b.conversationId));
+      }
+      case 'cancelAiTask':
+        ai.cancel(p.taskId ?? '');
+        return json(204, undefined);
+      case 'getPushState':
+        return json(200, push.state(db.sessions, current()?.id ?? null));
+      case 'enablePush':
+        return json(200, push.enable());
+      case 'createPushSubscription': {
+        const me = current();
+        if (!me) return apiError(401, 'unauthenticated', 'Sign in again.');
+        return json(200, push.subscribe(body as never, me));
+      }
+      case 'deletePushSubscription':
+        return push.remove(p.subscriptionId ?? '')
+          ? json(204, undefined)
+          : apiError(404, 'not_found', 'Not found.');
+      case 'testPush':
+        return json(200, push.test(current()?.id ?? null));
+      case 'updatePushPreferences':
+        push.preferences = { ...push.preferences, ...(body as object) };
+        return json(200, push.preferences);
       case 'desktopExchange':
       case 'events':
         return apiError(404, 'not_found', 'Not available in the fake API.');
@@ -810,6 +917,10 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
     } catch (e) {
       if (e instanceof HttpError)
         return apiError(e.status, e.code, e.message, undefined, e.retryAfterSeconds);
+      if (e instanceof FieldError)
+        return apiError(400, 'validation_failed', 'The request is invalid.', [
+          { path: e.path, message: e.message },
+        ]);
       return apiError(500, 'internal', 'Fake server error.');
     }
   };
@@ -826,7 +937,11 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       s.onopen?.(new Event('open'));
       s.onmessage?.(
         new MessageEvent('message', {
-          data: JSON.stringify({ type: 'hello', serverVersion: '0.1.0-fake', apiVersion: 'v1' }),
+          data: JSON.stringify({
+            type: 'hello',
+            serverVersion: auth.serverVersion,
+            apiVersion: 'v1',
+          }),
         }),
       );
     }, 40);
@@ -838,6 +953,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
   const controls: FakeControls = {
     db,
     auth,
+    push,
     setupCode: FAKE_SETUP_CODE,
     recoveryCodes: FAKE_RECOVERY_CODES,
     setMeta: (mode) => {
@@ -867,6 +983,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
     },
     emit,
     calls,
+    ai,
     failNext: (route, mode = 'http', times = 1) => failures.set(route, { mode, times }),
     setEventsDown: (down) => {
       eventsDown = down;
@@ -877,6 +994,9 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
         }
       }
     },
+    setServerVersion: (version) => {
+      auth.serverVersion = version;
+    },
     deliverNewMail: () => {
       const c = db.convs.find((x) => x.location === 'archive');
       if (!c) return;
@@ -884,11 +1004,19 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       c.unread = true;
       const last = c.messages[c.messages.length - 1];
       if (last) last.at = Date.now();
+      // Rules run with the sync batch that stores the new message (ADR 0025).
+      db.routeNewMail(c);
       db.convs.sort((a, b) => (b.messages.at(-1)?.at ?? 0) - (a.messages.at(-1)?.at ?? 0));
       emit({ type: 'new_mail', accountId: c.accountId, count: 1 });
     },
     touchDraft: (id) => {
       db.touchDraft(id);
+    },
+    providerDrafts: (action, id) => {
+      if (action === 'fail') db.providerDrafts = 'failing';
+      else if (action === 'recover') db.recoverProviderDrafts();
+      else if (id && action === 'conflict') db.providerConflict(id);
+      else if (id) db.deleteDraftElsewhere(id);
     },
     latestDraftId: () => [...db.drafts.keys()].at(-1) ?? null,
     setLatency: (min, max) => {

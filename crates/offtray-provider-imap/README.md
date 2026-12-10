@@ -135,7 +135,7 @@ text is never formatted into them. EHLO is `[127.0.0.1]`.
 - **Capabilities** (after `connect`; nothing promised before):
   `move` = MOVE or UIDPLUS; `archive`/`trash`/`spam` need that and the
   folder; `copy` = UIDPLUS (a copy is offered only when COPYUID reports its
-  key); `server_drafts` = drafts folder and (UIDPLUS or MOVE + trash);
+  key); `server_drafts` = drafts folder and UIDPLUS (ADR 0023);
   `push` = IDLE; `incremental_sync` = `condstore` or `uid-poll`;
   `automatic_sent_copy` from the preset; no native threads, server search,
   folder creation or send-as.
@@ -198,8 +198,9 @@ BODY.PEEK[HEADER.FIELDS (REFERENCES IN-REPLY-TO)]`), at most 100 UIDs per
   the target folder `noop`.
 - **Drafts:** `APPEND (\Draft \Seen)` with APPENDUID, else located by
   Message-ID; replace = append, then delete the old one; delete only a
-  message in Drafts or flagged `\Draft`, by `UID EXPUNGE` of that UID (or a
-  move to Trash without UIDPLUS). `unsupported` without `server_drafts`.
+  message in Drafts or flagged `\Draft`, by `UID EXPUNGE` of that UID, never
+  a plain EXPUNGE or a move. Without UIDPLUS `server_drafts` is false and
+  save and delete are refused as `unsupported`; drafts then stay local.
 - **Send:** identity `primary` and the account's address only (else
   `rejected`, nothing connected); one submission, explicit envelope (Bcc
   only there), never retried. Refusal or loss before the end-of-data marker
@@ -311,7 +312,9 @@ the fakes; `OFFTRAY_SKIP_PROTOCOL_TESTS=1` skips them visibly):
   retry of one dropped read, dropped connection mid-sync => `transient` and
   resumable, prompt cancellation, `fetch_raw`.
 - `mutate_send.rs`: every mutation incl. the no-MOVE fallback and the
-  `unsupported` refusal, idempotence, copies, drafts, send (Bcc only in the
+  `unsupported` refusal, idempotence, copies, drafts (`\Draft \Seen`, only
+  the replaced UID expunged, a failed removal finished by a retry, no
+  UIDPLUS => refused), send (Bcc only in the
   envelope, dot-stuffing, Sent copy once / `provider`), SMTP rejection
   classes, `unknown` after data without retry, partial recipients, SMTP auth
   failure, timeouts, IDLE (signal, cancel, unsupported, keepalive, reconnect).

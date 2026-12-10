@@ -22,7 +22,9 @@ pub(crate) fn storage_error(e: &StorageError) -> EngineError {
     let code = match e {
         StorageError::NotFound(_) => ApiErrorCode::NotFound,
         StorageError::Validation(_) | StorageError::InvalidCursor => ApiErrorCode::ValidationFailed,
-        StorageError::IdempotencyConflict | StorageError::InvalidState(_) => ApiErrorCode::Conflict,
+        StorageError::IdempotencyConflict
+        | StorageError::InvalidState(_)
+        | StorageError::Conflict(_) => ApiErrorCode::Conflict,
         StorageError::BlobTooLarge { .. } => ApiErrorCode::PayloadTooLarge,
         StorageError::Closed => ApiErrorCode::Unavailable,
         _ => ApiErrorCode::Internal,

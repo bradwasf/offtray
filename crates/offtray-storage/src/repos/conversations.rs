@@ -8,7 +8,7 @@
 //!
 //! | View | Definition |
 //! | --- | --- |
-//! | `inbox` | has an inbox-placed message and is not snoozed |
+//! | `inbox` | has an inbox-placed message, is not snoozed and is not in a `skip_inbox` folder |
 //! | `unread` | `inbox` and unread count > 0 |
 //! | `priority` | `inbox` and priority `high` |
 //! | `pinned` | pinned and not only in trash/junk |
@@ -17,6 +17,7 @@
 //! | `sent` / `drafts` / `trash` / `junk` | has a message with that placement |
 //! | `all` | has a message outside trash and junk |
 //! | `scheduled` | always an empty page: serve it from the outbox |
+//! | folder (`folder_id`) | in the app-only folder, not snoozed, not only in trash/junk (ADR 0025) |
 //!
 //! Keyset pagination only, on `(last_message_at DESC, id DESC)`.
 
@@ -28,10 +29,10 @@ use offtray_contracts::api::{
 use offtray_contracts::domain::{
     ConversationDetail, ConversationSummary, EmailAddress, MailboxRole, Priority,
 };
-use offtray_contracts::ids::{AccountId, ConversationId, MailboxId};
+use offtray_contracts::ids::{AccountId, ConversationId, FolderId, MailboxId};
 use rusqlite::{OptionalExtension, Row, params};
 
-use super::{Keyset, Scope, clamp_limit, in_scope, messages, query_named, repo};
+use super::{Keyset, Scope, clamp_limit, folders, in_scope, messages, query_named, repo};
 use crate::error::{Result, StorageError};
 use crate::tx::{Rx, Tx};
 use crate::util::{self, enum_parse, enum_str, id_col, opt_bool, typed_id};
@@ -42,15 +43,25 @@ repo!(
     ConversationsMut
 );
 
-/// Columns every summary query selects (aliases `c`, `cm`, `s`).
+/// Joins of the app-only metadata every view predicate may use (aliases
+/// `cm`, `s`, `cf`, `f`).
+const META_JOINS: &str = "
+LEFT JOIN conversation_meta cm ON cm.conversation_id = c.id
+LEFT JOIN snoozes s ON s.conversation_id = c.id AND s.state = 'active'
+LEFT JOIN conversation_folders cf ON cf.conversation_id = c.id
+LEFT JOIN folders f ON f.id = cf.folder_id";
+
+/// Columns every summary query selects (aliases `c`, `cm`, `s`, `cf`, `f`).
 pub(crate) const SUMMARY_SELECT: &str = "
 SELECT c.id, c.account_id, c.subject, c.snippet, c.participants_json, c.last_message_at,
        c.message_count, c.unread_count, c.draft_count, c.has_attachments, c.starred,
        coalesce(cm.pinned, 0) AS pinned, coalesce(cm.priority, 'normal') AS priority,
-       s.wake_at AS snooze_wake_at
+       s.wake_at AS snooze_wake_at, cf.folder_id
 FROM conversations c
 LEFT JOIN conversation_meta cm ON cm.conversation_id = c.id
-LEFT JOIN snoozes s ON s.conversation_id = c.id AND s.state = 'active'";
+LEFT JOIN snoozes s ON s.conversation_id = c.id AND s.state = 'active'
+LEFT JOIN conversation_folders cf ON cf.conversation_id = c.id
+LEFT JOIN folders f ON f.id = cf.folder_id";
 
 /// One row of [`SUMMARY_SELECT`].
 pub(crate) struct SummaryRow {
@@ -68,6 +79,7 @@ pub(crate) struct SummaryRow {
     pinned: bool,
     priority: Priority,
     snooze_wake_at: Option<i64>,
+    folder_id: Option<FolderId>,
 }
 
 impl SummaryRow {
@@ -92,6 +104,7 @@ pub(crate) fn summary_row(r: &Row<'_>) -> rusqlite::Result<SummaryRow> {
         pinned: r.get::<_, i64>(11)? == 1,
         priority: util::enum_col(r, 12)?,
         snooze_wake_at: r.get(13)?,
+        folder_id: crate::util::opt_id_col(r, 14)?,
     })
 }
 
@@ -176,6 +189,7 @@ pub(crate) fn build_summaries(
                 pinned: r.pinned,
                 priority: r.priority,
                 snoozed_until: r.snooze_wake_at.filter(|w| *w > now).map(util::instant),
+                folder_id: r.folder_id,
                 roles,
                 mailbox_ids,
                 pending,
@@ -193,14 +207,22 @@ pub(crate) fn build_summaries(
 
 const NOT_SNOOZED: &str = "(s.wake_at IS NULL OR s.wake_at <= :now)";
 
+/// Not in an app-only folder that keeps its conversations out of the
+/// Inbox, Unread and Priority views (ADR 0025).
+const NOT_SKIPPED: &str = "coalesce(f.skip_inbox, 0) = 0";
+
 /// View predicate. Constant SQL selected by the `ViewId` enum, never built
 /// from input. `c.n_inbox > 0` appears literally so the partial inbox
 /// indexes apply.
 fn view_sql(view: ViewId) -> Option<String> {
     Some(match view {
-        ViewId::Inbox => format!("c.n_inbox > 0 AND {NOT_SNOOZED}"),
-        ViewId::Unread => format!("c.n_inbox > 0 AND {NOT_SNOOZED} AND c.unread_count > 0"),
-        ViewId::Priority => format!("c.n_inbox > 0 AND {NOT_SNOOZED} AND cm.priority = 'high'"),
+        ViewId::Inbox => format!("c.n_inbox > 0 AND {NOT_SNOOZED} AND {NOT_SKIPPED}"),
+        ViewId::Unread => {
+            format!("c.n_inbox > 0 AND {NOT_SNOOZED} AND {NOT_SKIPPED} AND c.unread_count > 0")
+        }
+        ViewId::Priority => {
+            format!("c.n_inbox > 0 AND {NOT_SNOOZED} AND {NOT_SKIPPED} AND cm.priority = 'high'")
+        }
         ViewId::Pinned => "cm.pinned = 1 AND c.message_count > c.n_trash + c.n_junk".to_owned(),
         ViewId::Snoozed => "s.wake_at > :now".to_owned(),
         ViewId::Done => format!("c.n_archive > 0 AND c.n_inbox = 0 AND {NOT_SNOOZED}"),
@@ -266,11 +288,13 @@ pub(crate) fn page_from_rows(
 }
 
 impl Conversations<'_> {
-    /// One page of a unified view or a mailbox (exactly one of
-    /// `query.view` / `query.mailbox_id`). `scheduled` returns an empty page.
+    /// One page of a unified view, a mailbox or an app-only folder
+    /// (exactly one of `query.view` / `query.mailbox_id` /
+    /// `query.folder_id`). `scheduled` returns an empty page; an unknown
+    /// folder is `NotFound`.
     pub fn list(&self, query: &ConversationListQuery) -> Result<ConversationPage> {
         let selector = query.selector().ok_or(StorageError::Validation(
-            "exactly one of view or mailboxId is required",
+            "exactly one of view, mailboxId or folderId is required",
         ))?;
         let pred = match selector {
             ListSelector::View(v) => match view_sql(v) {
@@ -294,6 +318,12 @@ impl Conversations<'_> {
                     _ => return Err(StorageError::NotFound("mailbox")),
                 }
             }
+            ListSelector::Folder(folder) => {
+                if !self.rx.folders().exists(folder)? {
+                    return Err(StorageError::NotFound("folder"));
+                }
+                folders::FOLDER_VIEW_SQL.to_owned()
+            }
         };
         let acct = if query.account_id.is_some() {
             "AND c.account_id = :acct"
@@ -306,7 +336,11 @@ impl Conversations<'_> {
         let fetch = limit + 1;
         let mailbox = match selector {
             ListSelector::Mailbox(m) => Some(m.as_str()),
-            ListSelector::View(_) => None,
+            ListSelector::View(_) | ListSelector::Folder(_) => None,
+        };
+        let folder = match selector {
+            ListSelector::Folder(f) => Some(f.as_str()),
+            ListSelector::View(_) | ListSelector::Mailbox(_) => None,
         };
         let priority = query.priority.map(|p| enum_str(&p));
         let after = query.after.map(offtray_contracts::Instant::as_millis);
@@ -318,6 +352,7 @@ impl Conversations<'_> {
             &[
                 (":now", &self.rx.now),
                 (":mailbox", &mailbox),
+                (":folder", &folder),
                 (":acct", &acct_id),
                 (":unread", &opt_bool(query.unread)),
                 (":starred", &opt_bool(query.starred)),
@@ -338,17 +373,16 @@ impl Conversations<'_> {
     /// equals `inbox`; `scheduled` is the number of outbox items not yet
     /// handed to the provider). `accounts[id]`: unread inbox conversations
     /// per account, every account listed. `totals`: item counts for
-    /// `drafts` (drafts-view conversations plus app drafts never stored at
-    /// the provider), `snoozed`, `pinned` and `scheduled`.
+    /// `drafts` (drafts-view conversations, whose provider drafts Offtray
+    /// does not hold, plus every local draft not queued for sending),
+    /// `snoozed`, `pinned` and `scheduled`.
     pub fn counts(&self) -> Result<ViewCounts> {
         let sums: Vec<String> = COUNTED
             .iter()
             .filter_map(|v| view_sql(*v).map(|p| format!("coalesce(sum({p}), 0)")))
             .collect();
         let sql = format!(
-            "SELECT c.account_id, {} FROM conversations c
-             LEFT JOIN conversation_meta cm ON cm.conversation_id = c.id
-             LEFT JOIN snoozes s ON s.conversation_id = c.id AND s.state = 'active'
+            "SELECT c.account_id, {} FROM conversations c {META_JOINS}
              WHERE c.unread_count > 0 AND c.message_count > 0
              GROUP BY c.account_id",
             sums.join(", ")
@@ -398,9 +432,7 @@ impl Conversations<'_> {
             "SELECT count(*) FROM conversations c INDEXED BY conversations_drafts
              WHERE c.n_drafts > 0 AND c.message_count > 0",
         )?;
-        let local_drafts = one(
-            "SELECT count(*) FROM drafts WHERE provider_draft_key IS NULL AND send_job_id IS NULL",
-        )?;
+        let local_drafts = one("SELECT count(*) FROM drafts WHERE send_job_id IS NULL")?;
         let snoozed = one(
             "SELECT count(*) FROM snoozes s JOIN conversations c ON c.id = s.conversation_id
              WHERE s.state = 'active' AND s.wake_at > :now AND c.message_count > 0",
@@ -414,10 +446,20 @@ impl Conversations<'_> {
         totals.insert(ViewId::Snoozed, snoozed);
         totals.insert(ViewId::Pinned, pinned);
         totals.insert(ViewId::Scheduled, util::count(scheduled));
+        // Unread conversations of each folder view; every folder listed.
+        let per_folder = folders::folder_counts(self.rx)?;
+        let folders: BTreeMap<String, u64> = folders::folder_ids(self.rx)?
+            .into_iter()
+            .map(|id| {
+                let unread = per_folder.get(&id).map_or(0, |c| c.1);
+                (id, unread)
+            })
+            .collect();
         Ok(ViewCounts {
             unified,
             accounts,
             totals,
+            folders,
         })
     }
 
@@ -542,8 +584,9 @@ impl ConversationsMut<'_> {
     }
 
     /// Merge `others` into `keep` (all must belong to `account`). Messages,
-    /// drafts, tombstones, pending-mutation links, pins, priority and
-    /// snoozes move to `keep`; the merged conversations are deleted.
+    /// drafts, tombstones, pending-mutation links, pins, priority, snoozes
+    /// and folder membership move to `keep`; the merged conversations are
+    /// deleted.
     pub fn merge(
         &self,
         account: &AccountId,
@@ -687,6 +730,7 @@ pub(crate) fn merge(
             "UPDATE snoozes SET conversation_id = ?1 WHERE conversation_id = ?2",
             [k, o],
         )?;
+        folders::merge_membership(tx, k, o)?;
         c.execute("DELETE FROM conversations WHERE id = ?1", [o])?;
         if keep_thread.is_none()
             && let Some(t) = other_thread
@@ -702,6 +746,19 @@ pub(crate) fn merge(
 }
 
 /* ------------------------------------------------------------- aggregates */
+
+/// SQL condition over a message row `m` in Drafts: the provider draft is a
+/// copy of a local draft (by key, by the token of its Message-ID, ADR 0023)
+/// or is queued for deletion. Such a copy is not counted as a separate
+/// draft; the local draft is.
+pub(crate) const DRAFT_COPY_HELD_LOCALLY: &str = "(EXISTS (SELECT 1 FROM drafts d
+   WHERE d.account_id = m.account_id
+     AND (d.provider_linked_key = m.provider_key OR d.provider_draft_key = m.provider_key
+          OR (d.provider_token IS NOT NULL AND m.rfc_message_id IS NOT NULL
+              AND m.rfc_message_id >= '<' || d.provider_token || '.'
+              AND m.rfc_message_id < '<' || d.provider_token || '/')))
+ OR EXISTS (SELECT 1 FROM draft_provider_deletes x
+   WHERE x.account_id = m.account_id AND x.provider_key = m.provider_key))";
 
 fn has_app_local_data(tx: &Tx<'_>, id: &str) -> Result<bool> {
     Ok(tx
@@ -745,11 +802,13 @@ pub(crate) fn recompute(tx: &Tx<'_>, ids: &[String]) -> Result<()> {
             continue;
         }
         let rows: Vec<Agg> = {
-            let mut stmt = c.prepare_cached(
-                "SELECT unread, starred, has_attachments, placement, received_at, from_json, subject, snippet,
-                        id, copy_of
-                 FROM messages WHERE conversation_id = ?1 ORDER BY received_at, pk",
-            )?;
+            let mut stmt = c.prepare_cached(&format!(
+                "SELECT unread, starred, has_attachments,
+                        CASE WHEN placement = 'drafts' AND {DRAFT_COPY_HELD_LOCALLY}
+                             THEN 'held_draft' ELSE placement END,
+                        received_at, from_json, subject, snippet, id, copy_of
+                 FROM messages m WHERE conversation_id = ?1 ORDER BY received_at, pk"
+            ))?;
             let it = stmt.query_map([id.as_str()], |r| {
                 Ok(Agg {
                     unread: r.get(0)?,
@@ -770,7 +829,7 @@ pub(crate) fn recompute(tx: &Tx<'_>, ids: &[String]) -> Result<()> {
             c.execute("DELETE FROM conversations WHERE id = ?1", [id.as_str()])?;
             continue;
         }
-        let mut n = [0i64; 6]; // inbox archive sent drafts trash junk
+        let mut n = [0i64; 7]; // inbox archive sent drafts trash junk held-draft
         let (mut starred, mut has_att, mut last) = (0i64, 0i64, i64::MIN);
         // One logical message per folder-copy group (see `messages.copy_of`).
         let present: std::collections::HashSet<&str> = rows.iter().map(|r| r.id.as_str()).collect();
@@ -783,6 +842,9 @@ pub(crate) fn recompute(tx: &Tx<'_>, ids: &[String]) -> Result<()> {
                 "archive" => 1,
                 "sent" => 2,
                 "drafts" => 3,
+                // A provider draft Offtray holds as a local draft: counted
+                // once, through the local draft (`local_drafts` below).
+                "held_draft" => 6,
                 "trash" => 4,
                 _ => 5,
             };
@@ -812,8 +874,7 @@ pub(crate) fn recompute(tx: &Tx<'_>, ids: &[String]) -> Result<()> {
             participants.into_iter().skip(skip).map(|p| p.1).collect();
         let local_drafts: i64 = c
             .prepare_cached(
-                "SELECT count(*) FROM drafts WHERE conversation_id = ?1 AND sync_state <> 'synced'
-                   AND send_job_id IS NULL",
+                "SELECT count(*) FROM drafts WHERE conversation_id = ?1 AND send_job_id IS NULL",
             )?
             .query_row([id.as_str()], |r| r.get(0))?;
         let snippet = rows.last().map_or_else(String::new, |r| r.snippet.clone());

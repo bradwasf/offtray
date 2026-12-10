@@ -229,6 +229,7 @@ impl Running {
         self.state.shutdown.cancel();
         let _ = self.server.await;
         let _ = self.pump.await;
+        self.state.push.stop().await;
         self.state.engine.stop().await;
         if let Err(e) = self.state.store.close().await {
             tracing::warn!(target: "offtray_server", storage = e.code(), "closing the store failed");

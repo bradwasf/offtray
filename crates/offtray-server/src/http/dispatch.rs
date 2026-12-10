@@ -75,9 +75,17 @@ pub const fn body_kind(name: RouteName) -> BodyKind {
         | R::UpdateAccount
         | R::StartOAuth
         | R::SendDraft
-        | R::ResolveOutboxItem => BodyKind::Json(4 * KIB),
+        | R::ResolveOutboxItem
+        | R::UpdateAiSettings
+        | R::RunAiTask
+        | R::CreateFolder
+        | R::UpdateFolder
+        | R::CreateFolderRule => BodyKind::Json(4 * KIB),
         R::PasskeyRegisterVerify | R::PasskeyLoginVerify => BodyKind::Json(64 * KIB),
-        R::UpdateHostConfig | R::UpdatePreferences => BodyKind::Json(16 * KIB),
+        R::UpdateHostConfig
+        | R::UpdatePreferences
+        | R::CreatePushSubscription
+        | R::UpdatePushPreferences => BodyKind::Json(16 * KIB),
         R::TestAccount | R::CreateAccount => BodyKind::Json(160 * KIB),
         R::PerformAction => BodyKind::Json(128 * KIB),
         // Body text up to 2 000 000 and HTML up to 4 000 000 UTF-16 units,
@@ -110,6 +118,9 @@ const fn timeout(name: RouteName) -> Option<Duration> {
     match name {
         R::Events => None,
         R::TestAccount | R::CreateAccount => Some(Duration::from_secs(90)),
+        // Local inference: up to 120 s for the running task, plus a short
+        // wait in the AI queue.
+        R::RunAiTask => Some(Duration::from_secs(180)),
         R::AddDraftAttachment | R::GetAttachment | R::GetMessageBody | R::GetMessageSource => {
             Some(Duration::from_secs(120))
         }

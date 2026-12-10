@@ -41,6 +41,10 @@ pub(crate) struct AccountRuntime {
     pub provider_lock: tokio::sync::Mutex<()>,
     pub wake_sync: Notify,
     pub wake_mutations: Notify,
+    /// Wakes the drafts worker (provider draft saves, deletes, reconciliation).
+    pub wake_drafts: Notify,
+    /// Set when sync caught up: provider drafts are reconciled next round.
+    pub drafts_reconcile: AtomicBool,
     pub cancel: CancellationToken,
     pub paused: AtomicBool,
     /// Set by the credential sink and by explicit retries: rebuild the
@@ -74,6 +78,8 @@ impl AccountRuntime {
             provider_lock: tokio::sync::Mutex::new(()),
             wake_sync: Notify::new(),
             wake_mutations: Notify::new(),
+            wake_drafts: Notify::new(),
+            drafts_reconcile: AtomicBool::new(false),
             cancel: parent.child_token(),
             paused: AtomicBool::new(paused),
             rebuild: AtomicBool::new(false),
@@ -202,6 +208,7 @@ impl AccountRuntime {
     pub(crate) fn wake_all(&self) {
         self.wake_sync.notify_one();
         self.wake_mutations.notify_one();
+        self.wake_drafts.notify_one();
     }
 }
 

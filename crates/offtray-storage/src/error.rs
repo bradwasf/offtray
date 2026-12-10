@@ -40,6 +40,10 @@ pub enum StorageError {
     InvalidState(&'static str),
     #[error("invalid pagination cursor")]
     InvalidCursor,
+    /// The change conflicts with stored state (a taken name, a duplicate,
+    /// a limit reached). The message is a display-safe sentence.
+    #[error("{0}")]
+    Conflict(&'static str),
     /// The same operation id was reused with a different request.
     #[error("operation id was already used for a different request")]
     IdempotencyConflict,
@@ -80,6 +84,7 @@ impl StorageError {
             Self::Validation(_) => "validation_failed",
             Self::InvalidState(_) => "invalid_state",
             Self::InvalidCursor => "invalid_cursor",
+            Self::Conflict(_) => "conflict",
             Self::IdempotencyConflict => "idempotency_conflict",
             Self::BlobIntegrity => "blob_integrity",
             Self::BlobTooLarge { .. } => "blob_too_large",

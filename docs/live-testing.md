@@ -1,0 +1,97 @@
+# Live checks for the owner
+
+Everything below is built and passes its automated tests against fakes,
+emulators or in desktop browsers. None of it has been checked against a real
+provider, device or host. This page lists those checks in one place, in a
+sensible order, with the guide that has the exact steps.
+
+When a check passes, record it in
+[`acceptance-matrix.md`](acceptance-matrix.md) (date, environment, what was
+seen) and, for a provider, move its status in
+[`providers/README.md`](providers/README.md) to `live-tested`. Record outcomes
+only: never paste mail, addresses, tokens, hostnames or screenshots of a real
+mailbox into the repository.
+
+Use dedicated test accounts, not your everyday mailbox, until a provider has
+passed.
+
+## 1. Server and desktop on your Mac
+
+Prerequisite for everything else.
+
+1. `make setup && make server`, then `make desktop` (development build, ad hoc
+   signed). Open the DMG from `apps/desktop/artifacts/`.
+2. Host mode: claim the server with the setup code, add a passkey on an HTTPS
+   origin if you use one, check Settings › Devices.
+3. The person-only desktop checks in
+   [`apps/desktop/README.md`](../apps/desktop/README.md#what-automation-verifies-and-what-it-does-not):
+   window drags, native menus, notifications, launch at login, client mode
+   over HTTPS.
+
+## 2. Mail providers
+
+For each, add the account in the UI, let it sync, then try: read, mark
+read/unread, flag, archive, move, delete to Trash, search, send to yourself,
+reply, a draft saved here and edited elsewhere (and the reverse), and an
+attachment.
+
+| Provider                   | What you need first                                        | Guide                                                                                            |
+| -------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Gmail / Google Workspace   | Your own Google OAuth client (Desktop or Web)              | [`providers/gmail.md`](providers/gmail.md#bring-your-own-google-oauth-client)                    |
+| Outlook.com, Microsoft 365 | Your own Entra app registration (public client, no secret) | [`providers/microsoft.md`](providers/microsoft.md#live-verification-not-run)                     |
+| iCloud Mail                | An app-specific password                                   | [`providers/icloud.md`](providers/icloud.md)                                                     |
+| Fastmail                   | An app password                                            | [`providers/fastmail.md`](providers/fastmail.md)                                                 |
+| Yahoo Mail                 | An app password                                            | [`providers/yahoo.md`](providers/yahoo.md)                                                       |
+| Zoho, GMX, mail.com        | App password or password (IMAP enabled in their settings)  | [`providers/zoho.md`](providers/zoho.md), [`providers/gmx-mailcom.md`](providers/gmx-mailcom.md) |
+| Provider drafts            | Gmail and an IMAP account with UIDPLUS                     | [ADR 0023, Verification](architecture/adr/0023-provider-draft-sync.md#verification)              |
+
+Microsoft-specific points to watch (not verifiable against the fake): a draft
+deleted after it was sent elsewhere is kept (Graph honours `If-Match`), a
+`Bcc` recipient is not visible to the To and Cc recipients, and a deleted
+draft lands in Recoverable Items on an Outlook.com account.
+
+## 3. Phone and tablet
+
+Needs the server reachable over HTTPS from the device, for example with
+Tailscale Serve ([`self-hosting/remote-access.md`](self-hosting/remote-access.md)).
+
+1. Install the web app on an iPhone and an iPad:
+   [`getting-started/pwa.md`](getting-started/pwa.md#checks-on-real-devices-not-run-yet).
+2. Push notifications on those devices:
+   [`features/notifications.md`](features/notifications.md#owner-checklist-real-devices).
+
+## 4. Optional local AI
+
+Install Ollama on the server machine, pull a small model, turn local AI on in
+Settings and run each task:
+[`features/local-ai.md`](features/local-ai.md#verifying-with-a-real-model).
+
+## 5. Other hosts
+
+- Linux with systemd: [`self-hosting/linux.md`](self-hosting/linux.md), then
+  `offtray-server healthcheck`, `offtray-server doctor` and
+  `systemd-analyze security offtray.service`.
+- Container (Docker Engine 28 or later, or Podman): build the image and run
+  `deploy/container/smoke-test.sh`, see
+  [`self-hosting/container.md`](self-hosting/container.md#check-a-host-the-smoke-test).
+  The image has never been built.
+- Backups: take a backup to a recipient key (`offtray-server backup-key`,
+  then `backup --recipient`) and restore it on a second machine
+  ([`self-hosting/server.md`](self-hosting/server.md)). A restore signs
+  every device out.
+
+## 6. Publishing
+
+These change what the public sees; do them when you decide to.
+
+- Website: enable GitHub Pages for the repository
+  ([`development/website.md`](development/website.md#deploying-to-github-pages)).
+- Release signing: create the project signing key and add it to the
+  `release` environment
+  ([`security/verifying-releases.md`](security/verifying-releases.md#for-the-maintainer-setting-up-signing)).
+- Signed, notarized macOS builds need an Apple Developer ID
+  ([`apps/desktop/README.md`](../apps/desktop/README.md#packaging-and-signing)).
+- CI: the CI and Security workflows are switched off on GitHub during
+  development; turn them back on before the first release
+  (`gh workflow enable CI && gh workflow enable Security`, then restore the
+  required checks on `main`).

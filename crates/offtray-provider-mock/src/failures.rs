@@ -1,6 +1,7 @@
 //! Failure injection: errors per operation with a chosen category and
 //! `Retry-After`, "after N calls" and "this many times", latency, stalls,
-//! partial failure of bulk mutations and ambiguous sends.
+//! partial failure of bulk mutations, ambiguous sends and ambiguous draft
+//! saves.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -146,6 +147,7 @@ struct Inner {
     latency: HashMap<Option<Operation>, Duration>,
     partial: Vec<(PartialFailure, u32)>,
     ambiguous_sends: u32,
+    ambiguous_draft_saves: u32,
     stalled: HashMap<Operation, u32>,
     calls: HashMap<Operation, u64>,
     next_id: u64,
@@ -234,6 +236,7 @@ impl FailureInjector {
         inner.latency.clear();
         inner.partial.clear();
         inner.ambiguous_sends = 0;
+        inner.ambiguous_draft_saves = 0;
     }
 
     /// Delays every call of `operation` (`None`: all operations) by `delay`
@@ -262,6 +265,13 @@ impl FailureInjector {
     /// `unknown` (connection lost after submission).
     pub fn ambiguous_next_send(&self, count: u32) {
         self.lock().ambiguous_sends += count;
+    }
+
+    /// The next `count` draft saves store the draft (replacing as asked) but
+    /// fail with category `ambiguous`, as if the connection dropped before
+    /// the answer arrived.
+    pub fn ambiguous_next_draft_save(&self, count: u32) {
+        self.lock().ambiguous_draft_saves += count;
     }
 
     /// Makes calls of `operation` hang until the guard is released.
@@ -330,6 +340,15 @@ impl FailureInjector {
             .find(|(spec, used)| *used < spec.times)?;
         slot.1 += 1;
         Some(slot.0.clone())
+    }
+
+    pub(crate) fn take_ambiguous_draft_save(&self) -> bool {
+        let mut inner = self.lock();
+        if inner.ambiguous_draft_saves == 0 {
+            return false;
+        }
+        inner.ambiguous_draft_saves -= 1;
+        true
     }
 
     pub(crate) fn take_ambiguous_send(&self) -> bool {

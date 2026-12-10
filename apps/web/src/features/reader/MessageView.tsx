@@ -22,7 +22,8 @@ import { displayName } from '../../lib/address';
 import { cx } from '../../lib/cx';
 import { claimRemoteImages } from '../../lib/shell';
 import { formatBytes, formatFull, formatListTime } from '../../lib/time';
-import { openCompose } from '../../state/app';
+import { openCompose, type RouteRuleIntent, setUi } from '../../state/app';
+import { domainOf, TOPIC_LABEL, TOPIC_PLURAL } from '../folders/api';
 import { showToast } from '../../state/toasts';
 import { useCommands } from '../commands/CommandsProvider';
 import { containsQuotes, type FrameTheme, hasExplicitColors, paperTheme } from './frameDocument';
@@ -120,6 +121,8 @@ function MessageHeader({
   const prefs = usePrefs();
   const [details, setDetails] = useState(false);
   const [raw, setRaw] = useState(false);
+  const route = routeTargets(m, account);
+  const openRoute = (intent: RouteRuleIntent) => setUi({ routeRule: intent });
   return (
     <header className="message__head">
       <span className="message__avatar-btn" onClick={onCollapse} aria-hidden="true">
@@ -128,6 +131,36 @@ function MessageHeader({
       <div className="message__who">
         <div className="message__from">
           {m.from ? <Address a={m.from} /> : <span className="addr__email">(no sender)</span>}
+          {m.topic && route.topic ? (
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger asChild>
+                <button
+                  type="button"
+                  className="topic-chip"
+                  aria-label={`${TOPIC_LABEL[m.topic]}: detected from the headers. Options`}
+                  title="Detected on this server from the message’s headers"
+                >
+                  {TOPIC_LABEL[m.topic]}
+                </button>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content
+                  className="menu"
+                  align="start"
+                  sideOffset={6}
+                  collisionPadding={8}
+                >
+                  <DropdownMenu.Item
+                    className="menu__item"
+                    onSelect={() => route.topic && openRoute(route.topic)}
+                  >
+                    <span className="menu__label">Move all {TOPIC_PLURAL[m.topic]} to…</span>
+                    <span className="menu__note">App-only</span>
+                  </DropdownMenu.Item>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+          ) : null}
         </div>
         <button
           type="button"
@@ -195,6 +228,37 @@ function MessageHeader({
               <DropdownMenu.Item className="menu__item" onSelect={() => setRaw(true)}>
                 <span className="menu__label">View raw headers</span>
               </DropdownMenu.Item>
+              {route.sender || route.domain || route.topic ? (
+                <DropdownMenu.Separator className="menu__sep" />
+              ) : null}
+              {route.sender ? (
+                <DropdownMenu.Item
+                  className="menu__item"
+                  onSelect={() => route.sender && openRoute(route.sender)}
+                >
+                  <span className="menu__label">
+                    Always move mail from {route.sender.value} to…
+                  </span>
+                </DropdownMenu.Item>
+              ) : null}
+              {route.domain ? (
+                <DropdownMenu.Item
+                  className="menu__item"
+                  onSelect={() => route.domain && openRoute(route.domain)}
+                >
+                  <span className="menu__label">
+                    Always move mail from {route.domain.value} to…
+                  </span>
+                </DropdownMenu.Item>
+              ) : null}
+              {route.topic && m.topic ? (
+                <DropdownMenu.Item
+                  className="menu__item"
+                  onSelect={() => route.topic && openRoute(route.topic)}
+                >
+                  <span className="menu__label">Move all {TOPIC_PLURAL[m.topic]} to…</span>
+                </DropdownMenu.Item>
+              ) : null}
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
@@ -221,6 +285,33 @@ function MessageHeader({
       <RawHeadersDialog messageId={m.id} open={raw} onOpenChange={setRaw} />
     </header>
   );
+}
+
+/**
+ * The routing rules a message can seed: its sender, the sender's domain and
+ * its detected topic. None for drafts or the owner's own mail.
+ */
+export function routeTargets(
+  m: MessageSummary,
+  account: Account | undefined,
+): { sender?: RouteRuleIntent; domain?: RouteRuleIntent; topic?: RouteRuleIntent } {
+  if (m.isDraft) return {};
+  const own = new Set(
+    [account?.emailAddress, ...(account?.identities.map((i) => i.address) ?? [])]
+      .filter((a): a is string => !!a)
+      .map((a) => a.toLowerCase()),
+  );
+  const address = m.from?.address.trim().toLowerCase() ?? '';
+  if (address && own.has(address)) return {};
+  const domain = domainOf(address);
+  const base = { accountId: m.accountId };
+  return {
+    sender: address
+      ? { ...base, kind: 'sender', value: address, sender: m.from ?? undefined }
+      : undefined,
+    domain: domain ? { ...base, kind: 'domain', value: domain } : undefined,
+    topic: m.topic ? { ...base, kind: 'topic', value: m.topic } : undefined,
+  };
 }
 
 function list(items: EmailAddress[]): ReactNode {

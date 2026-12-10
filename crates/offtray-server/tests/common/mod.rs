@@ -12,6 +12,7 @@
 
 pub mod engine;
 pub mod http;
+pub mod push;
 pub mod routes;
 
 use std::net::SocketAddr;
@@ -356,6 +357,7 @@ fn message(key: &str, from: &str, subject: &str) -> ProviderMessage {
             cc: Vec::new(),
             bcc: Vec::new(),
             reply_to: Vec::new(),
+            ..ProviderMessageHeaders::default()
         },
         snippet: Some("synthetic".to_owned()),
         has_attachments: Some(true),

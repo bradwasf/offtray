@@ -78,6 +78,8 @@ pub(crate) async fn sync_worker(shared: Arc<Shared>, rt: Arc<AccountRuntime>) {
             Ok(adapter) => {
                 attempt = 0;
                 reconcile_mailboxes = false;
+                // Caught up: provider drafts are compared with local ones.
+                crate::drafts_sync::request_reconcile(&rt);
                 shared
                     .update_sync_state(
                         &rt.id,
@@ -599,6 +601,8 @@ pub(crate) struct BatchOutcome {
     pub mailboxes_changed: bool,
     pub new_inbox_unread: u64,
     pub created: u64,
+    /// New mail was filed into an app-only folder by a rule (ADR 0025).
+    pub folders_changed: bool,
     pub snoozes_cancelled: bool,
     pub resolved_sends: Vec<offtray_contracts::domain::OutboxItem>,
 }
@@ -652,6 +656,11 @@ fn publish_outcome(shared: &Shared, rt: &AccountRuntime, outcome: &BatchOutcome)
             .events
             .changed(ChangeScope::Conversations, Some(&rt.id), &outcome.affected);
         shared.invalidate_counts();
+    }
+    if outcome.folders_changed {
+        shared
+            .events
+            .changed(ChangeScope::Folders, None, &Affected::all());
     }
     shared.events.new_mail(&rt.id, outcome.new_inbox_unread);
     if outcome.snoozes_cancelled {
@@ -849,6 +858,10 @@ impl Apply<'_, '_> {
         };
         let rfc_id = msg.headers.message_id.clone();
         let mut options = UpsertOptions::default();
+        if existing.is_none() {
+            // Detected once, when the message is first stored (ADR 0025).
+            options.topic = offtray_mail::folders::classify_topic(&msg.headers);
+        }
         let mut copy_of: Option<MessageId> = None;
         if existing.is_none() && msg.thread_key.is_none() {
             let (conversation, copy) = self.assign(&mut msg)?;
@@ -869,6 +882,16 @@ impl Apply<'_, '_> {
         self.touch(&res.conversation_id);
         if res.created {
             self.out.created += 1;
+            // Routing runs in this batch's transaction: a routed
+            // conversation never shows in the Inbox first.
+            if self
+                .tx
+                .folders()
+                .route_new_message(&res.message_id)?
+                .is_some()
+            {
+                self.out.folders_changed = true;
+            }
             self.after_create(
                 &res.message_id,
                 &res.conversation_id,
@@ -963,7 +986,12 @@ impl Apply<'_, '_> {
                 self.tx.snoozes().cancel(conversation, Some(&account))?;
                 self.out.snoozes_cancelled = true;
             }
-            if self.ctx.pass.is_none() && !msg.flags.seen && state.copy_of.is_none() {
+            // Mail in a folder that skips the Inbox does not notify.
+            if self.ctx.pass.is_none()
+                && !msg.flags.seen
+                && state.copy_of.is_none()
+                && !self.tx.folders().skips_inbox(conversation)?
+            {
                 self.out.new_inbox_unread += 1;
             }
         }

@@ -59,6 +59,7 @@ Everything else in this section is the project's own analysis.
 | [`data-at-rest.md`](data-at-rest.md)                 | What is encrypted, with which keys, where keys live, and what that does and does not stop   |
 | [`network-destinations.md`](network-destinations.md) | Every outbound connection the software makes, and why                                       |
 | [`incident-response.md`](incident-response.md)       | What to do when a password, token, device or the server host is compromised or lost         |
+| [`verifying-releases.md`](verifying-releases.md)     | Checking a download against the signed release manifest (Ed25519 and ML-DSA-65)             |
 | [`../../SECURITY.md`](../../SECURITY.md)             | How to report a vulnerability, scope, and the one-page security model                       |
 
 Binding rules for code are in

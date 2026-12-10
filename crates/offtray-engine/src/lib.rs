@@ -17,6 +17,7 @@ mod actions;
 mod bodies;
 mod body_work;
 mod compose;
+mod drafts_sync;
 mod engine;
 mod error;
 mod events;

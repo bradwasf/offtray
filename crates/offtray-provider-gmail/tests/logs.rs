@@ -80,6 +80,7 @@ async fn nothing_sensitive_reaches_the_logs() {
             client_id: common::CLIENT_ID.to_owned(),
             client_secret: Some(common::CLIENT_SECRET.to_owned()),
             redirect_uri: "http://127.0.0.1:47011/api/v1/oauth/callback".to_owned(),
+            tenant: None,
         })
         .unwrap();
     let consent = fake.consent(&begin.authorization_url).unwrap();

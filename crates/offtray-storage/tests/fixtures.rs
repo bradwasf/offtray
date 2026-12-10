@@ -101,6 +101,7 @@ fn provider_message(m: &Value, now: i64, model: MailboxModel) -> ProviderMessage
             cc: addrs(&h["cc"]),
             bcc: addrs(&h["bcc"]),
             reply_to: addrs(&h["replyTo"]),
+            ..ProviderMessageHeaders::default()
         },
         snippet: m["snippet"].as_str().map(str::to_owned),
         has_attachments: m["hasAttachments"].as_bool(),

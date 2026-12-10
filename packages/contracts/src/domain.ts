@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import { ErrorCategory } from './errors';
 import { ProviderCapabilities, ProviderKind, TlsInfo } from './capabilities';
+import { Topic } from './folders';
 import {
   AccountId,
   AttachmentId,
   ConversationId,
   DraftId,
+  FolderId,
   IdentityId,
   Instant,
   MailboxId,
@@ -143,6 +145,8 @@ export const ConversationSummary = z.object({
   priority: Priority,
   /** App-only snooze. Null when not snoozed. */
   snoozedUntil: Instant.nullable(),
+  /** App-only folder (ADR 0025). Null when the conversation is in no folder. */
+  folderId: FolderId.nullable(),
   /** Roles of the mailboxes holding at least one message of the conversation. */
   roles: z.array(MailboxRole),
   mailboxIds: z.array(MailboxId),
@@ -193,6 +197,8 @@ export const MessageSummary = z.object({
   mailboxIds: z.array(MailboxId),
   attachments: z.array(AttachmentMeta),
   bodyState: BodyState,
+  /** Detected locally from headers when first stored (ADR 0025). Null: none, or stored before detection existed. */
+  topic: Topic.nullable(),
 });
 export type MessageSummary = z.infer<typeof MessageSummary>;
 
@@ -262,8 +268,17 @@ export const Draft = DraftContent.extend({
   revision: z.number().int().positive(),
   attachments: z.array(DraftAttachment),
   updatedAt: Instant,
-  /** `local`: only on this server. `synced`: also saved as a provider draft. */
+  /**
+   * `local`: only on this server. `syncing`: a provider save is pending or
+   * running. `synced`: also saved as a provider draft. `error`: the provider
+   * save failed and is retried.
+   */
   syncState: z.enum(['local', 'syncing', 'synced', 'error']),
+  /**
+   * A provider-side edit met unsaved local edits: both versions were kept as
+   * separate drafts. Cleared when the draft is next edited.
+   */
+  syncConflict: z.boolean(),
 });
 export type Draft = z.infer<typeof Draft>;
 

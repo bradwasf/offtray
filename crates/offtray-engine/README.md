@@ -82,6 +82,11 @@ Tasks (all stop on one root `CancellationToken`; `stop()` awaits every one):
   next due mutation (storage: FIFO, single-flight), applies its steps through
   `adapter.mutate`, records the outcome. Parks on a `Notify`, plus one timer
   for the earliest retry time when something is waiting.
+- **Drafts worker** (one per account, `drafts_sync.rs`, ADR 0023). Pushes
+  due drafts, removes replaced or discarded provider copies from its delete
+  queue, and reconciles provider drafts after each completed sync. Parks on
+  a `Notify` plus one timer at the earliest due push or delete; holds the
+  account's `provider_lock` while it calls the provider.
 - **Send scheduler** (one, `outbox.rs`). One timer at the earliest `send_at`;
   claims due jobs atomically and hands them to at most `send_concurrency`
   sender tasks (a `JoinSet`).
@@ -180,7 +185,16 @@ subjects, bodies, addresses, filenames or credentials.
 
 - `new_mail` events for newly arrived unread inbox mail (one logical message
   per copy group), never during a full pass (initial sync, reconciliation,
-  backfill).
+  backfill), and never for mail whose conversation is in a `skipInbox`
+  folder (ADR 0025). Web Push and native notifications follow `new_mail`.
+- **Topics and routing (ADR 0025).** When a message is first stored its
+  topic is classified from the header signals
+  (`offtray_mail::folders::classify_topic`); re-syncs never change it. In
+  the same transaction, `folders().route_new_message` applies the routing
+  rules (sender, then the longest domain, then topic; account-specific
+  before every-account) when the new message is inbox-placed and its
+  conversation has no membership and no opt-out. A routed batch emits
+  `changed` with scope `folders`. Nothing is written to the provider.
 - A new message that lands in the inbox of a **snoozed** conversation
   cancels the snooze (the conversation returns to the inbox).
 - **Done, then a reply.** Done archives only the conversation's inbox
@@ -223,6 +237,7 @@ conversation failures.
 | `move` (`mailboxId`)                                                 | not already there, not sent or drafts                                    | `Move`                                                   | `move`; target not Sent/Drafts                                             |
 | `add_label` / `remove_label` (`mailboxId`)                           | lacking / carrying the label                                             | `AddMailbox` / `RemoveMailbox`                           | labels model and a label (folders: `unsupported`, never a copy or expunge) |
 | `pin`, `unpin`, `set_priority`, `snooze` (`snoozeUntil`), `unsnooze` | conversation-level, app-only                                             | none, ever                                               | -                                                                          |
+| `set_folder` (`folderId`, or `null` to take out and opt out)         | conversation-level, app-only; the folder must exist (`not_found`)        | none, ever                                               | -                                                                          |
 
 `done`, `trash`, `spam` and `move` also cancel an active snooze of the
 conversation (restored by undo).
@@ -253,8 +268,8 @@ again, so genuine later changes by other clients win.
 original). Every action that changed something is undoable. The inverse is
 computed at action time from each message's previous state: flags back,
 labels re-added/removed, folder copies moved back to their previous folder;
-app-only metadata (pin, priority, snooze, and a snooze cancelled by the
-action) restored. If the original mutation is still queued it is cancelled
+app-only metadata (pin, priority, snooze, a snooze cancelled by the
+action, and folder membership, including "none" and an opt-out) restored. If the original mutation is still queued it is cancelled
 instead (no provider round trip); if it already failed there is nothing to
 do; otherwise the inverse is queued behind it.
 
@@ -274,8 +289,9 @@ stays in Done).
 
 ## Drafts and sending
 
-Drafts are local in this version (`syncState: local`). Revisions are
-checked (`conflict` with `current_draft`); replies and forwards are
+Drafts are kept on this server and synchronized with the provider when
+the account has `server_drafts` (ADR 0023, see "Provider drafts" below).
+Revisions are checked (`conflict` with `current_draft`); replies and forwards are
 prefilled with `build_reply_draft` from the source message, which must
 belong to the same account (`not_found` otherwise); forwards carry the
 source's non-inline attachments (within the caps); identities must belong
@@ -332,6 +348,42 @@ scheduled (send_at) ------------------+                                     +-> 
 - The engine never appends a Sent copy itself: the adapter's outcome
   (`Provider` / `Appended` / `None`) is followed, and sync brings the copy.
 - Outbox events blank the subject (mail content); clients refetch the list.
+
+### Provider drafts (ADR 0023)
+
+Only for accounts whose adapter reports `server_drafts` (Gmail; IMAP with
+UIDPLUS and a Drafts folder; the mock). Otherwise drafts stay `local`.
+
+- **Push.** Every edit (content or attachments) schedules a push 5 s after
+  the last change, never later than 30 s after the first unsaved one
+  (`drafts.push_after`/`push_deadline`). An empty new draft is not pushed.
+  The worker commits a fresh sequence number and Message-ID
+  (`<token.seq@domain>`, one 32-hex token per draft) **before** calling
+  `save_draft(raw, replace_key)`, then records the new key, guarded by the
+  revision it pushed. A replaced key goes to the delete queue (a no-op when
+  the adapter already removed it). Up to 20 pushes per round.
+- **Failures.** Transient and ambiguous failures retry with backoff
+  (`syncState: error`); an `unsupported` answer stops pushing (`local`);
+  cancellation reschedules. A retry after an ambiguous save is a new copy
+  with the same token, and reconciliation removes whichever is not current.
+- **Delete queue** (`draft_provider_deletes`). Once per (account, key):
+  after a replace, on discard and after a send. Finished rows are kept 30
+  days as suppression marks so a copy whose delete was already decided is
+  never imported again. Conflicts, `unsupported` and permanent errors are
+  not retried.
+- **Pull.** After each completed sync the worker reads the provider drafts
+  synced into the index (at most 2000) and plans: link (our current copy),
+  adopt (edited elsewhere, no unsaved local edits: the content is replaced
+  and the revision bumped), conflict (edited elsewhere while we had unsaved
+  edits: the provider version becomes a new draft and both carry
+  `syncConflict`), deleted elsewhere (removed locally if no unsaved edits,
+  else detached and pushed again), import (a draft made elsewhere becomes a
+  local draft, up to 25 per round) or delete (a stale copy of ours). Drafts
+  whose Message-ID the index could not keep are fetched and parsed first;
+  while any stays unknown, nothing is treated as deleted.
+- **Counts.** A provider copy held by a local draft is not counted again in
+  the Drafts view or the conversation's draft count.
+- **Logs** carry the account alias, categories, counts and durations only.
 
 ## Bodies
 
@@ -449,6 +501,9 @@ or rotate credentials.
   `auth_required` isolating one account, Retry-After, a virtual week idle
   with zero adapter calls and zero timer wake-ups, bounded retries under a
   day of persistent failure, initial window and backfill coverage.
+- `folders.rs`: topic detection and routing at ingest through the mock
+  provider, no `new_mail` for a `skipInbox` folder, `set_folder` with its
+  validation, `changed` event and undo (no provider calls).
 - `actions.rs`: every action in both models asserting the mock server's
   state, capability refusal, idempotent replay, undo of every undoable
   action (labels and folders) and cancel-while-queued, stale-state
@@ -463,6 +518,15 @@ or rotate credentials.
   rejection, retries before submission, ambiguous sends (`unknown`, never
   retried; reconciled to `sent` when the copy appears), a crash while
   sending.
+- `drafts.rs` (ADR 0023): debounce and deadline, push and replace without
+  duplicates, a failed save retried, an ambiguous save retried without a
+  duplicate, a save interrupted by shutdown, a crash between storing a copy
+  and recording it, edits elsewhere adopted, concurrent edits kept as a
+  conflict copy, drafts made and deleted elsewhere (also with unsaved
+  edits), delete exactly once after send and on discard (also right after a
+  save), an uncertain send keeping the provider draft until decided,
+  accounts without server drafts staying local, empty new drafts not
+  pushed.
 - `bodies.rs`: every hostile-HTML fixture comes out of `message_body` clean
   with remote images blocked by default, attachment scoping, size cap
   without fetching, prefetch feeding search, snippets and suggestions.
@@ -501,8 +565,9 @@ count (0) is from the counting `Timer`.
 
 ## Known limitations
 
-- Drafts are local (no provider drafts yet); a draft queued in the outbox is
-  hidden from the draft list until the send is cancelled, fails, or the
+- Provider drafts are fixture-tested only (live checks in ADR 0023 not
+  run); an IMAP account without UIDPLUS keeps drafts local. A draft queued
+  in the outbox is hidden from the draft list until the send is cancelled, fails, or the
   owner returns it (`restore_draft` of an `unknown` or held send).
 - Label deltas adding and removing the same label of one message within one
   reordered batch are order-sensitive (see Sync).

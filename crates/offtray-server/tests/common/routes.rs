@@ -140,6 +140,40 @@ pub fn sample(route: &Route, seed: &Seed) -> Sample {
             p(&[("outboxId", "outbox01".into())]),
             Some(json!({ "action": "mark_sent" })),
         ),
+        R::UpdateAiSettings => (
+            p(&[]),
+            Some(json!({ "enabled": false, "endpoint": "http://127.0.0.1:11434", "model": null })),
+        ),
+        R::RunAiTask => (
+            p(&[]),
+            Some(
+                json!({ "taskId": OP_ID, "task": "summarize", "conversationId": seed.conv_a.to_string() }),
+            ),
+        ),
+        R::CancelAiTask => (p(&[("taskId", OP_ID.into())]), None),
+        R::CreatePushSubscription => (p(&[]), Some(super::push::sample_subscription())),
+        R::DeletePushSubscription => (p(&[("subscriptionId", "pushsub01".into())]), None),
+        R::UpdatePushPreferences => (p(&[]), Some(json!({ "includeCount": true }))),
+        R::CreateFolder => (
+            p(&[]),
+            Some(json!({ "name": "Receipts", "colorIndex": 2, "skipInbox": true })),
+        ),
+        R::UpdateFolder => (
+            p(&[("folderId", "fld-unknown".into())]),
+            Some(json!({ "name": "Renamed" })),
+        ),
+        R::DeleteFolder => (p(&[("folderId", "fld-unknown".into())]), None),
+        R::CreateFolderRule => (
+            p(&[("folderId", "fld-unknown".into())]),
+            Some(json!({ "kind": "domain", "value": "example.org", "accountId": null })),
+        ),
+        R::DeleteFolderRule => (
+            p(&[
+                ("folderId", "fld-unknown".into()),
+                ("ruleId", "rule-unknown".into()),
+            ]),
+            None,
+        ),
         _ => (p(&[]), None),
     };
     let raw = (route.name == R::AddDraftAttachment).then(|| b"synthetic file".to_vec());

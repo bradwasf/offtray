@@ -230,7 +230,7 @@ the SQLCipher sources. "Shipped in" is `server`, `desktop` or both.
 | phf                         | 0.14.0                                                    | MIT                                                                                                                                 | <https://github.com/rust-phf/rust-phf>                          | desktop, server |
 | phf_shared                  | 0.14.0                                                    | MIT                                                                                                                                 | <https://github.com/rust-phf/rust-phf>                          | desktop, server |
 | pin-project                 | 1.2.0                                                     | Apache-2.0 OR MIT                                                                                                                   | <https://github.com/taiki-e/pin-project>                        | server          |
-| pin-project-lite            | 0.2.18                                                    | Apache-2.0 OR MIT                                                                                                                   | <https://github.com/taiki-e/pin-project-lite>                   | desktop, server |
+| pin-project-lite            | 0.2.19                                                    | Apache-2.0 OR MIT                                                                                                                   | <https://github.com/taiki-e/pin-project-lite>                   | desktop, server |
 | pin-utils                   | 0.1.1                                                     | MIT OR Apache-2.0                                                                                                                   | <https://github.com/rust-lang/pin-utils>                        | server          |
 | pkcs1                       | 0.8.0                                                     | Apache-2.0 OR MIT                                                                                                                   | <https://github.com/RustCrypto/formats>                         | server          |
 | pkcs5                       | 0.8.1                                                     | Apache-2.0 OR MIT                                                                                                                   | <https://github.com/RustCrypto/formats>                         | server          |
@@ -535,7 +535,7 @@ SOFTWARE.
 
 ### @tauri-apps/api 2.13.0 and 17 more
 
-Applies to: @tauri-apps/api 2.13.0, fdeflate 0.3.7, half 2.7.1, image 0.25.10, miniz_oxide 0.8.9, miniz_oxide 0.9.1, num-conv 0.2.2, pin-project 1.2.0, pin-project-lite 0.2.18, raw-window-handle 0.6.2, simdutf8 0.1.5, sync_wrapper 1.0.2, tauri 2.13.0, tauri-runtime 2.13.0, tauri-runtime-wry 2.13.0, tauri-utils 2.11.0, time 0.3.55, time-core 0.1.9
+Applies to: @tauri-apps/api 2.13.0, fdeflate 0.3.7, half 2.7.1, image 0.25.10, miniz_oxide 0.8.9, miniz_oxide 0.9.1, num-conv 0.2.2, pin-project 1.2.0, pin-project-lite 0.2.19, raw-window-handle 0.6.2, simdutf8 0.1.5, sync_wrapper 1.0.2, tauri 2.13.0, tauri-runtime 2.13.0, tauri-runtime-wry 2.13.0, tauri-utils 2.11.0, time 0.3.55, time-core 0.1.9
 
 ```text
 Apache License
@@ -952,7 +952,7 @@ limitations under the License.
 
 ### adler2 2.0.1 and 31 more
 
-Applies to: adler2 2.0.1, anyhow 1.0.105, async-channel 1.9.0, async-channel 2.5.0, async-smtp 0.10.2, atomic-waker 1.1.2, concurrent-queue 2.5.0, dtoa 1.0.11, erased-serde 0.4.11, event-listener 2.5.3, event-listener 5.4.2, event-listener-strategy 0.5.4, group 0.14.0, itoa 1.0.19, lazy_static 1.5.1, linux-raw-sys 0.12.1, minimal-lexical 0.2.1, once_cell 1.21.4, parking 2.2.1, pin-project 1.2.0, pin-project-lite 0.2.18, rsa 0.10.0, rustix 1.1.6, semver 1.0.28, serde 1.0.229, serde-untagged 0.1.9, serde_core 1.0.229, serde_json 1.0.154, thiserror 1.0.69, thiserror 2.0.21, typeid 1.0.3, zmij 1.0.23
+Applies to: adler2 2.0.1, anyhow 1.0.105, async-channel 1.9.0, async-channel 2.5.0, async-smtp 0.10.2, atomic-waker 1.1.2, concurrent-queue 2.5.0, dtoa 1.0.11, erased-serde 0.4.11, event-listener 2.5.3, event-listener 5.4.2, event-listener-strategy 0.5.4, group 0.14.0, itoa 1.0.19, lazy_static 1.5.1, linux-raw-sys 0.12.1, minimal-lexical 0.2.1, once_cell 1.21.4, parking 2.2.1, pin-project 1.2.0, pin-project-lite 0.2.19, rsa 0.10.0, rustix 1.1.6, semver 1.0.28, serde 1.0.229, serde-untagged 0.1.9, serde_core 1.0.229, serde_json 1.0.154, thiserror 1.0.69, thiserror 2.0.21, typeid 1.0.3, zmij 1.0.23
 
 ```text
 Permission is hereby granted, free of charge, to any

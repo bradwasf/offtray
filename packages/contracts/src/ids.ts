@@ -37,6 +37,14 @@ export type DraftId = z.infer<typeof DraftId>;
 export const OutboxId = opaqueId('OutboxId');
 export type OutboxId = z.infer<typeof OutboxId>;
 
+/** An app-only folder (ADR 0025). */
+export const FolderId = opaqueId('FolderId');
+export type FolderId = z.infer<typeof FolderId>;
+
+/** A routing rule of an app-only folder (ADR 0025). */
+export const FolderRuleId = opaqueId('FolderRuleId');
+export type FolderRuleId = z.infer<typeof FolderRuleId>;
+
 /** Client-generated idempotency key for a mutation. */
 export const OperationId = opaqueId('OperationId');
 export type OperationId = z.infer<typeof OperationId>;

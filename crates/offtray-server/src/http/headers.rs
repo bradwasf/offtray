@@ -8,9 +8,20 @@ use http::header::{self, HeaderMap, HeaderName, HeaderValue};
 /// inline), `data:` images, `blob:` for attachment previews and downloads,
 /// and `https:` images, which the frame's own CSP still blocks until the
 /// owner chooses "Load images" for that message. No inline or eval script.
+/// `worker-src` and `manifest-src` name the installable web app's service
+/// worker (`/sw.js`) and manifest explicitly: same origin only.
 pub const APP_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
 img-src 'self' data: blob: https:; connect-src 'self'; font-src 'self'; object-src 'none'; \
-base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; \
+frame-ancestors 'none'";
+
+/// The service worker script (`/sw.js`). A worker runs under the policy of
+/// its own script response, so this is everything it may do: fetch from its
+/// own origin (precaching the app shell, passing navigations through) and
+/// show its own icon on notifications. No scripts are imported, nothing
+/// cross-origin.
+pub const SERVICE_WORKER_CSP: &str = "default-src 'none'; connect-src 'self'; img-src 'self'; \
+frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 /// API responses (JSON, event stream) are never documents.
 pub const API_CSP: &str =

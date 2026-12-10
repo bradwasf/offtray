@@ -95,18 +95,35 @@ anyone who can read the server user's files can use it while it is valid.
 
 ## Backups
 
-`offtray-server backup` writes an encrypted snapshot (database via
-`VACUUM INTO`, encrypted with the same key, plus the referenced encrypted blob
-files). It contains neither the keys nor provider credentials, and its summary
-says so. `offtray-server doctor --backup DIR` checks that a backup opens with
-the installation's keys and is intact. A backup is only as safe as the place
-its keys are kept: store key backups apart from data backups. See
+| Backup                                  | What it is                                                                                | Protection                                                                                                                                                                                                                                                                |
+| --------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Local (`backup --out DIR`)              | `mail.db` snapshot (`VACUUM INTO`), referenced `blobs/`, `manifest.json`, `manifest.hmac` | Same as the data directory: the database key and blob key. The manifest (every path, size and SHA-512, schema, time) is authenticated with HMAC-SHA-512 under a key derived (HKDF-SHA-512) from the database key, so a changed, missing, added or swapped file is refused |
+| To a recipient (`--recipient`, `.otbk`) | The same files packed in one archive, then encrypted to an X-Wing public key              | Both of the above **and** X-Wing (ML-KEM-768 + X25519) key encapsulation with AES-256-GCM in 64 KiB segments (STREAM). Reading it needs the recipient private key, its passphrase **and** the installation keys                                                           |
+| Recipient private key (`backup-key`)    | `recipient.key`, meant to live off the server                                             | Sealed with a passphrase: Argon2id (64 MiB, 3 passes, 4 lanes by default) then AES-256-GCM, with the public key and parameters authenticated                                                                                                                              |
+
+No backup contains the keys, `offtray.toml` or provider credentials; the
+`backup` summary says so. `restore` verifies the manifest and every file
+before it changes anything, opens a staged copy with the current build, and
+never deletes the data it replaces (it renames it aside). Restored files are
+0600 in 0700 directories. Tests restore into a fresh directory and search
+every restored file for canary strings, as for the data directory.
+
+What the recipient encryption adds: someone who obtains a backup **and** the
+installation keys (for example from the server itself) still cannot read it
+without the offline private key and its passphrase. It does not protect a
+backup from someone who has all three, and it does not make the server's own
+data directory any safer.
+
+A backup is only as safe as the place its keys are kept: store key backups
+apart from data backups, and the recipient private key apart from both. See
 [`../self-hosting/server.md`](../self-hosting/server.md).
 
 ## Post-quantum note
 
 All at-rest encryption uses 256-bit symmetric keys, which keep about 128-bit
-strength against Grover's algorithm. Backups to a public-key recipient with
-hybrid ML-KEM-768 + X25519 are planned (the helper exists in
-`offtray-security`); today's backups use the installation's own symmetric
-keys.
+strength against Grover's algorithm. Backups encrypted to a recipient use
+X-Wing (draft-connolly-cfrg-xwing-kem-10), a hybrid of ML-KEM-768 (FIPS 203)
+and X25519: a recorded `.otbk` file stays confidential unless both are
+broken. Design and wire format:
+[ADR 0020](../architecture/adr/0020-backups-to-an-offline-recipient-key.md)
+and [`crates/offtray-security/README.md`](../../crates/offtray-security/README.md).

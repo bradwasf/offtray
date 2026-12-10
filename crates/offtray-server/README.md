@@ -11,6 +11,10 @@ offtray-server run         # the server (loopback by default)
 offtray-server setup-code  # a new one-time sign-in code on the console
 offtray-server doctor      # check an installation, redacted report
 offtray-server backup --out DIR
+offtray-server healthcheck # is the local server answering? exit 0 or 1
+offtray-server backup --out DIR [--recipient PUB]   # or one encrypted file with --recipient
+offtray-server restore --from PATH [--dry-run] [--replace]
+offtray-server backup-key --private-out FILE --public-out FILE
 offtray-server version
 offtray-server desktop-host  # started by the desktop app only
 ```
@@ -104,15 +108,65 @@ copy: the backup is not modified), and that its attachment files are there.
 Prints a report with paths and outcomes, never key material; exits 1 when
 something fails.
 
-### `backup --out DIR`
+### `backup --out PATH [--recipient PUBLIC_KEY]`
 
 A consistent, encrypted snapshot (storage's `VACUUM INTO` plus the encrypted
-blob files it references) into a new or empty directory outside the data
-directory, while the server runs. It opens only with the same keys. The
-summary it prints says what is **not** included and why: the keys (kept apart
-from the data on purpose; the backup is useless without them) and the provider
-credentials (`secrets.json` and `secret-store.key` for key-file installs, the
-Keychain otherwise): back both up separately. `doctor --backup DIR` checks it.
+blob files it references, and an authenticated manifest) into a new or empty
+directory outside the data directory, while the server runs. It opens only
+with the same keys. With `--recipient`, `PATH` is a new file instead: the
+same backup packed and encrypted to an X-Wing recipient key
+(`offtray_security::crypto::recipient_stream`), staged in a private
+directory beside `PATH`, written to a partial file and linked into place
+without overwriting. The summary it prints says what is **not** included and
+why: the keys (kept apart from the data on purpose; the backup is useless
+without them) and the provider credentials (`secrets.json` and
+`secret-store.key` for key-file installs, the Keychain otherwise): back both
+up separately. `restore --dry-run` or `doctor --backup DIR` checks it.
+
+Scheduled backups (`[backup]` in `offtray.toml`, `commands/scheduled.rs`):
+one timer armed for the next due time, computed from the newest entry so
+restarts neither skip nor repeat; the work on the utility-QoS blocking pool;
+retention removes only entries named `offtray-backup-<UTC time>[.otbk]`
+beyond `keep`; failures are logged without paths and retried after
+`min(interval, 1 h)`.
+
+### `backup-key`
+
+Generates an X-Wing key pair; writes the private key sealed with a
+passphrase (Argon2id + AES-256-GCM, 0600, `create_new`) and the public key
+(0644). The passphrase (at least 12 characters) is asked twice on the
+terminal or read from `--passphrase-fd N`. Prints the paths and the
+fingerprint, never the key.
+
+### `restore --from PATH`
+
+Resolves the target (an existing installation, or on a new machine
+`--data-dir` with `--key-dir` or `--keychain-service`), takes the
+installation lock (`server.lock`, `flock`; refused while a server runs; the
+desktop host takes the same lock), stages the backup beside the data
+directory (0700), verifies it (manifest HMAC, every file; for `.otbk` the
+recipient fingerprint before the passphrase, then every segment), prints a
+preview, refuses a newer schema, opens the staged copy with `Store::open`
+(migrations, encryption and integrity checks), stops there with `--dry-run`,
+refuses an occupied data directory without `--replace`, renames it aside
+with it, moves the staged files in, carries over `offtray.toml` and
+`secrets.json`, tightens modes, and on a new machine writes a configuration.
+Credentials are never restored; the summary says how to re-authorise.
+
+### `healthcheck [--config FILE] [--data-dir DIR] [--port PORT] [--timeout SECONDS]`
+
+For container health checks and service managers (the container image has
+no shell and no `curl`). Sends one `GET /healthz` to the configured listener
+over loopback (an unspecified bind address such as `0.0.0.0` or `::` is
+probed on `127.0.0.1` or `::1`; `Host` is always `127.0.0.1:<port>`, which the
+Host allowlist admits) and exits 0 on `200 {"status":"ok"}` or `429` (the
+pipeline answered; only the probe was rate limited), 1 otherwise. `--port`
+alone probes that port without reading any configuration. With the built-in
+HTTPS listener it only opens a TCP connection: the certificate names the
+owner's host, not loopback, and verification is never turned off. One
+connection, a total deadline (3 s by default, 1 to 60), at most 4 KiB read.
+Reads neither the keys nor the database; prints one line with the outcome
+and the probed address (`src/commands/healthcheck.rs`).
 
 ### `desktop-host`
 
@@ -231,7 +285,8 @@ no route can skip a step:
    which need a session),
    `application/json` required for JSON bodies. `413`, `400`.
 7. **Handler** under a timeout (30 s; account test/create 90 s; bodies,
-   attachments and uploads 120 s; the event stream none). Inputs are validated
+   attachments and uploads 120 s; a local AI task 180 s; the event stream
+   none). Inputs are validated
    with the contract types and `validate()`; validation errors carry field
    paths, never values. Engine errors map to their code; unknown failures are
    `500 internal` with nothing leaked.
@@ -302,7 +357,10 @@ Codes are case-insensitive and ignore `-` and whitespace.
 ### Sensitive changes (re-authentication rule)
 
 Changing the host configuration, regenerating recovery codes, registering
-or deleting a passkey, **minting a pairing code** and removing an account
+or deleting a passkey, **minting a pairing code**, removing an account and
+**pointing local AI at another endpoint or turning it on**
+(`updateAiSettings` when the endpoint changes or `enabled` goes from false
+to true: that decides where mail content is sent; security review I-14)
 require, in addition to the session, its token and the Origin check every
 write has, a **recent sign-in**: a browser session whose owner signed in less
 than **60 minutes** ago, or a **desktop** session (proved local presence
@@ -320,7 +378,15 @@ I-9): reading (`getSession`, `getStatus`, `listPasskeys`,
 `listOutbox`, `events`); everyday mail work (`performAction`, `undoAction`,
 `createDraft`, `updateDraft`, `deleteDraft`, `addDraftAttachment`,
 `removeDraftAttachment`, `sendDraft`, `cancelOutboxItem`,
-`resolveOutboxItem`, `updatePreferences`, `syncAccount`, `updateAccount`);
+`resolveOutboxItem`, `updatePreferences`, `syncAccount`, `updateAccount`,
+and the app-only folders `listFolders`, `createFolder`, `updateFolder`,
+`deleteFolder`, `createFolderRule`, `deleteFolderRule`: like pins, they
+never reach a provider and delete no mail);
+the optional local AI (`getAiSettings`, `listAiModels`, `runAiTask`,
+`cancelAiTask`, and `updateAiSettings` when it only picks a model or turns
+AI off: the endpoint can only be a loopback address the owner set with a
+recent sign-in, the routes only read mail the session can already read, and
+nothing they return acts on its own);
 adding an account (`testAccount`, `createAccount`, `startOAuth`: it adds a
 mailbox, not a way into this server); and signing out or cancelling
 (`logout`, `revokeDevice`, `cancelPairingCodes`: a stale session can sign
@@ -367,7 +433,17 @@ The app page (from `apps/web/README.md`):
 ```text
 default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
 img-src 'self' data: blob: https:; connect-src 'self'; font-src 'self';
-object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+object-src 'none'; worker-src 'self'; manifest-src 'self'; base-uri 'none';
+form-action 'none'; frame-ancestors 'none'
+```
+
+`worker-src` and `manifest-src` allow the installable web app's service worker
+and manifest, from this origin only. The service worker script (`/sw.js`) has
+its own policy, since a worker runs under the policy of its script:
+
+```text
+default-src 'none'; connect-src 'self'; img-src 'self'; frame-ancestors 'none';
+base-uri 'none'; form-action 'none'
 ```
 
 `style-src 'unsafe-inline'` and `img-src data: https:` exist because the
@@ -424,6 +500,22 @@ Everything else goes through the `MailEngine` trait. `getOAuthRedirect` is
 answers a static page (success or failure only, no scripts, no reflected
 input).
 
+### Folders (`/api/v1/folders...`, ADR 0025)
+
+`src/http/handlers/folders.rs`, straight on storage (no provider is ever
+contacted). Folder names are trimmed and must not contain control
+characters; rule values go through
+`offtray_mail::folders::normalize_rule_value` (trimmed, lowercased, a
+plausible address for `sender`, a hostname without `@` for `domain`, an
+enum value for `topic`), else `400 validation_failed` at `name` or `value`.
+A name taken ignoring case, a duplicate rule (same kind, value and account,
+in any folder) or a reached limit (100 folders, 1,000 rules) is
+`409 conflict`; an unknown folder, rule or `accountId` is `404 not_found`.
+`applyToExisting` files at most 5,000 conversations. Every change emits
+`changed` with scope `folders` (and `conversations` when conversations
+entered or left a folder) and drops the cached view counts. Filing one
+conversation is the engine's app-only `set_folder` action.
+
 ### Event stream (`GET /api/v1/events`)
 
 `hello` first, then the engine's and the server's events as `data:` frames
@@ -433,6 +525,23 @@ revocation end the stream at once with `session_ended`. A connection that
 falls behind the broadcast buffer gets one `changed` event per scope
 ("refetch everything") instead of the missed events. At most 4 streams per
 session and 64 in total.
+
+### Web Push (`/api/v1/push...`)
+
+`src/push/` (delivery) and `src/http/handlers/push.rs` (routes), on top of
+[`offtray-push`](../offtray-push/README.md). Installed after start by `run`
+and `desktop-host` (`push::install_default`: Rustls with AWS-LC, system
+roots); the routes answer `503 unavailable` until then. The VAPID private
+key is in the secret store under `push/vapid`, created on the first
+`POST /push/key`; only its public half is in the database. Subscriptions
+belong to a device session (one each, 20 in total): revoking or signing out
+removes them, rotation moves them, and delivery drops any whose session is no
+longer live. New unread inbox mail from incremental sync (`new_mail`) is
+pushed at most once per 3 minutes per subscription with the count added up;
+muted accounts, the master switch and quiet hours (owner's timezone) are
+checked on arrival and when due. 404/410 delete the subscription; 429 and
+5xx/transport failures retry with backoff, four attempts at most. Payloads,
+wire format and privacy: `docs/features/notifications.md`.
 
 ## Desktop host mode
 
@@ -500,8 +609,10 @@ server` (`scripts/build-release.sh`, which remaps and verifies them).
 
 Serving: only `GET`/`HEAD`; files are looked up by exact path in the embedded
 table (path traversal impossible by construction); `assets/*` is cached
-immutably (Vite content-hashes it), `index.html` is `no-store`, everything
-else `no-cache`; navigations without a file extension (or accepting
+immutably (Vite content-hashes it), `index.html` and `sw.js` are `no-store`
+(so a new worker is found at once), everything else `no-cache`
+(`manifest.webmanifest` as `application/manifest+json`); no
+`Service-Worker-Allowed` header is ever sent, so the worker's scope is `/`; navigations without a file extension (or accepting
 `text/html`) fall back to `index.html`; missing assets are plain 404s.
 
 ### Development
@@ -551,11 +662,12 @@ over 60 s); engine/provider log lines in the window: 0`.
 
 ## Features
 
-| Feature  | Default | Meaning                                                                                                                                                                                                                                                                                                                 |
-| -------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `engine` | on      | Compose the real engine (`offtray_engine::build_engine`). Off: a stand-in answers `unavailable` for provider work (reads from storage still work)                                                                                                                                                                       |
-| `imap`   | on      | The generic IMAP + SMTP provider (`offtray-provider-imap`, `offtray-tls`)                                                                                                                                                                                                                                               |
-| `gmail`  | on      | The Gmail API provider with bring-your-own OAuth client (`offtray-provider-gmail`), always Google's endpoints. Its `test-endpoints` feature is enabled only in this crate's dev-dependencies (`tests/gmail.rs` proves a build cannot point it elsewhere). Removing an account revokes its token at Google (best effort) |
+| Feature  | Default | Meaning                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `engine` | on      | Compose the real engine (`offtray_engine::build_engine`). Off: a stand-in answers `unavailable` for provider work (reads from storage still work)                                                                                                                                                                                                                                                     |
+| `imap`   | on      | The generic IMAP + SMTP provider (`offtray-provider-imap`, `offtray-tls`)                                                                                                                                                                                                                                                                                                                             |
+| `gmail`  | on      | The Gmail API provider with bring-your-own OAuth client (`offtray-provider-gmail`), always Google's endpoints. Its `test-endpoints` feature is enabled only in this crate's dev-dependencies (`tests/gmail.rs` proves a build cannot point it elsewhere). Removing an account revokes its token at Google (best effort)                                                                               |
+| `graph`  | on      | The Microsoft Graph provider for Outlook.com and Microsoft 365 with a bring-your-own Entra public client (`offtray-provider-graph`), always Microsoft's endpoints. Its `test-endpoints` feature is enabled only in this crate's dev-dependencies (`tests/graph.rs` proves a build cannot point it elsewhere). Removal sends nothing to Microsoft: there is no revocation endpoint for a public client |
 
 The mock provider is always composed (demo mode).
 
@@ -619,6 +731,10 @@ cargo test -p offtray-server
 - `tests/gmail.rs`: Gmail end to end with the real engine against the fake
   Gmail API (redirect URI, OAuth start/consent/callback/status, account
   creation, revocation on removal) and that a build always uses Google.
+- `tests/graph.rs`: Microsoft accounts end to end with the real engine
+  against the fake Graph API (redirect URI, OAuth with a tenant, consent
+  denied, account creation, sync, body, trash as a move, send, removal) and
+  that a build always uses Microsoft.
 - `tests/logs.rs`: canaries (bootstrap secret, cookies, CSRF tokens, codes,
   recovery codes, passwords, OAuth material, queries, filenames, hosts) never
   reach the logs at debug level.
@@ -626,6 +742,14 @@ cargo test -p offtray-server
   `X25519MLKEM768`; `__Host-` cookies and HSTS there.
 - `tests/broker.rs`, `tests/notifier.rs`: the secret broker; badge, activity
   and notifications.
+- `tests/push.rs`, `tests/push_logs.rs`: Web Push with the real transport
+  against the local fake push service: auth and session token header on
+  every push route, endpoint and key validation (allowlist, IP literals,
+  ports, user info, lengths), the device limit, cleanup on revocation and
+  sign-out, rotation, delivery decrypted to the exact payload with headers
+  and VAPID claims, coalescing, quiet hours in the owner's timezone, mute and
+  the master switch, retry and give-up, 410 cleanup, the test push and its
+  rate limit; no endpoint, key or payload in the logs at debug level.
 - `tests/process.rs`: the real binary (the setup code is read from
   `setup-code.txt`, never from stderr, which is a pipe there: F-07): `desktop-host` (`init`/`ready`, secret
   round trips, `fatal` on malformed init and on a wrong key, exit on
@@ -634,6 +758,15 @@ cargo test -p offtray-server
   `setup-code`, `doctor`, `backup`, SIGTERM, help, and a **demo-mode end-to-end
   smoke with the real engine** (enrol, list, open a body, Done and undo, send
   through the mock provider, events).
+- `tests/backup_restore.rs`: the real binary: restore onto a new machine
+  with copied key files, data equal and modes private, `doctor` afterwards,
+  refused over data without `--replace` and moved aside with it (credentials
+  and configuration kept), another installation's keys refused; tampered,
+  truncated and missing files and a modified manifest refused with nothing
+  changed; refused while a server runs; recipient backups round trip, with
+  a wrong passphrase, the wrong private key, a modified byte and a truncated
+  file refused; scheduled backups written, pruned to `keep`, and a second
+  server on the same data directory refused.
 
 ## Known limitations
 

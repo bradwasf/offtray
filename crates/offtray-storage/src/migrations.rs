@@ -43,10 +43,38 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "messages too expensive to display",
         up: |c| c.execute_batch(schema::MIGRATION_5).map_err(Into::into),
     },
+    Migration {
+        version: 6,
+        name: "local AI settings",
+        up: |c| c.execute_batch(schema::MIGRATION_AI).map_err(Into::into),
+    },
+    Migration {
+        version: 7,
+        name: "web push subscriptions and preferences",
+        up: |c| c.execute_batch(schema::MIGRATION_PUSH).map_err(Into::into),
+    },
+    Migration {
+        version: 8,
+        name: "provider draft synchronization",
+        up: |c| {
+            c.execute_batch(schema::MIGRATION_DRAFT_SYNC)
+                .map_err(Into::into)
+        },
+    },
+    Migration {
+        version: 9,
+        name: "app-only folders and routing rules",
+        up: migration_9,
+    },
 ];
 
 /// Schema version this build creates and understands.
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 9;
+
+fn migration_9(c: &Connection) -> Result<()> {
+    c.execute_batch(schema::MIGRATION_FOLDERS)?;
+    crate::repos::folders::backfill_senders(c)
+}
 
 fn migration_2(c: &Connection) -> Result<()> {
     c.execute_batch(schema::MIGRATION_2)?;
