@@ -7,7 +7,7 @@ import { join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type BuildResult, buildSite } from '../src/build';
 import { checkOutput, markdownAnchors } from '../src/check/output';
-import { readRepoFile } from '../src/data/repo';
+import { loadIdentity, readRepoFile } from '../src/data/repo';
 import { THEME_SCRIPT, sha256Source } from '../src/render/csp';
 import { MAKE_TARGETS } from '../src/render/pages/download';
 import { NAV } from '../src/render/layout';
@@ -50,6 +50,15 @@ describe('built site', () => {
       const html = readFileSync(join(result.outDir, file), 'utf8');
       for (const tag of html.matchAll(/<([a-zA-Z][\w-]*)\b([^>]*)>/g)) {
         if (tag[1]?.toLowerCase() === 'a') continue;
+        // A canonical link names the site's own configured address; it is
+        // never fetched.
+        const canonical = (tag[2] ?? '').match(/^\s+rel="canonical"\s+href="([^"]*)"\/?$/);
+        if (tag[1]?.toLowerCase() === 'link' && canonical) {
+          const own = loadIdentity().websiteUrl;
+          expect(own).not.toBe('');
+          expect(canonical[1]?.startsWith(`${own}/`)).toBe(true);
+          continue;
+        }
         // An SVG namespace is an identifier, never fetched.
         const attrs = (tag[2] ?? '').replace(/\sxmlns="http:\/\/www\.w3\.org\/2000\/svg"/, '');
         expect(`${file}: <${tag[1]}${attrs}>`).not.toMatch(
