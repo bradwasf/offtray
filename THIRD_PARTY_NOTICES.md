@@ -96,7 +96,7 @@ the SQLCipher sources. "Shipped in" is `server`, `desktop` or both.
 | dtoa                        | 1.0.11                                                    | MIT OR Apache-2.0                                                                                                                   | <https://github.com/dtolnay/dtoa>                               | server          |
 | dtoa-short                  | 0.3.5                                                     | MPL-2.0                                                                                                                             | <https://github.com/upsuper/dtoa-short>                         | server          |
 | dunce                       | 1.0.5                                                     | CC0-1.0 OR MIT-0 OR Apache-2.0                                                                                                      | <https://gitlab.com/kornelski/dunce>                            | desktop         |
-| ecdsa                       | 0.17.0                                                    | Apache-2.0 OR MIT                                                                                                                   | <https://github.com/RustCrypto/signatures>                      | server          |
+| ecdsa                       | 0.17.1                                                    | Apache-2.0 OR MIT                                                                                                                   | <https://github.com/RustCrypto/signatures>                      | server          |
 | elliptic-curve              | 0.14.3                                                    | Apache-2.0 OR MIT                                                                                                                   | <https://github.com/RustCrypto/traits>                          | server          |
 | embed_plist                 | 1.2.2                                                     | MIT OR Apache-2.0                                                                                                                   | <https://github.com/nvzqz/embed-plist-rs>                       | desktop         |
 | encodify                    | 1.0.3                                                     | Apache-2.0 OR MIT                                                                                                                   | <https://github.com/stalwartlabs/encodify>                      | server          |
@@ -219,7 +219,7 @@ the SQLCipher sources. "Shipped in" is `server`, `desktop` or both.
 | option-ext                  | 0.2.0                                                     | MPL-2.0                                                                                                                             | <https://github.com/soc/option-ext.git>                         | desktop         |
 | p256                        | 0.14.0                                                    | Apache-2.0 OR MIT                                                                                                                   | <https://github.com/RustCrypto/elliptic-curves>                 | server          |
 | p384                        | 0.14.0                                                    | Apache-2.0 OR MIT                                                                                                                   | <https://github.com/RustCrypto/elliptic-curves>                 | server          |
-| p521                        | 0.14.0                                                    | Apache-2.0 OR MIT                                                                                                                   | <https://github.com/RustCrypto/elliptic-curves>                 | server          |
+| p521                        | 0.14.1                                                    | Apache-2.0 OR MIT                                                                                                                   | <https://github.com/RustCrypto/elliptic-curves>                 | server          |
 | parking                     | 2.2.1                                                     | Apache-2.0 OR MIT                                                                                                                   | <https://github.com/smol-rs/parking>                            | server          |
 | parking_lot                 | 0.12.5                                                    | MIT OR Apache-2.0                                                                                                                   | <https://github.com/Amanieu/parking_lot>                        | server          |
 | parking_lot_core            | 0.9.12                                                    | MIT OR Apache-2.0                                                                                                                   | <https://github.com/Amanieu/parking_lot>                        | server          |
@@ -276,10 +276,10 @@ the SQLCipher sources. "Shipped in" is `server`, `desktop` or both.
 | security-framework-sys      | 2.17.0                                                    | MIT OR Apache-2.0                                                                                                                   | <https://github.com/kornelski/rust-security-framework>          | desktop, server |
 | self_cell                   | 1.3.0                                                     | Apache-2.0 OR GPL-2.0-only                                                                                                          | <https://github.com/Voultapher/self_cell>                       | server          |
 | semver                      | 1.0.28                                                    | MIT OR Apache-2.0                                                                                                                   | <https://github.com/dtolnay/semver>                             | desktop         |
-| serde                       | 1.0.229                                                   | MIT OR Apache-2.0                                                                                                                   | <https://github.com/serde-rs/serde>                             | desktop, server |
+| serde                       | 1.0.230                                                   | MIT OR Apache-2.0                                                                                                                   | <https://github.com/serde-rs/serde>                             | desktop, server |
 | serde_cbor_2                | 0.13.0                                                    | MIT OR Apache-2.0                                                                                                                   | <https://github.com/kanidm/cbor>                                | server          |
-| serde_core                  | 1.0.229                                                   | MIT OR Apache-2.0                                                                                                                   | <https://github.com/serde-rs/serde>                             | desktop, server |
-| serde_json                  | 1.0.154                                                   | MIT OR Apache-2.0                                                                                                                   | <https://github.com/serde-rs/json>                              | desktop, server |
+| serde_core                  | 1.0.230                                                   | MIT OR Apache-2.0                                                                                                                   | <https://github.com/serde-rs/serde>                             | desktop, server |
+| serde_json                  | 1.0.157                                                   | MIT OR Apache-2.0                                                                                                                   | <https://github.com/serde-rs/json>                              | desktop, server |
 | serde_spanned               | 1.1.3                                                     | MIT OR Apache-2.0                                                                                                                   | <https://github.com/toml-rs/toml>                               | desktop, server |
 | serde_urlencoded            | 0.7.1                                                     | MIT OR Apache-2.0                                                                                                                   | <https://github.com/nox/serde_urlencoded>                       | server          |
 | serde_with                  | 3.25.0                                                    | MIT OR Apache-2.0                                                                                                                   | <https://github.com/jonasbb/serde_with/>                        | desktop, server |
@@ -953,7 +953,7 @@ limitations under the License.
 
 ### adler2 2.0.1 and 31 more
 
-Applies to: adler2 2.0.1, anyhow 1.0.105, async-channel 1.9.0, async-channel 2.5.0, async-smtp 0.10.2, atomic-waker 1.1.2, concurrent-queue 2.5.0, dtoa 1.0.11, erased-serde 0.4.11, event-listener 2.5.3, event-listener 5.4.2, event-listener-strategy 0.5.4, group 0.14.0, itoa 1.0.19, lazy_static 1.5.1, linux-raw-sys 0.12.1, minimal-lexical 0.2.1, once_cell 1.21.4, parking 2.2.1, pin-project 1.2.0, pin-project-lite 0.2.19, rsa 0.10.0, rustix 1.1.6, semver 1.0.28, serde 1.0.229, serde-untagged 0.1.9, serde_core 1.0.229, serde_json 1.0.154, thiserror 1.0.69, thiserror 2.0.21, typeid 1.0.3, zmij 1.0.23
+Applies to: adler2 2.0.1, anyhow 1.0.105, async-channel 1.9.0, async-channel 2.5.0, async-smtp 0.10.2, atomic-waker 1.1.2, concurrent-queue 2.5.0, dtoa 1.0.11, erased-serde 0.4.11, event-listener 2.5.3, event-listener 5.4.2, event-listener-strategy 0.5.4, group 0.14.0, itoa 1.0.19, lazy_static 1.5.1, linux-raw-sys 0.12.1, minimal-lexical 0.2.1, once_cell 1.21.4, parking 2.2.1, pin-project 1.2.0, pin-project-lite 0.2.19, rsa 0.10.0, rustix 1.1.6, semver 1.0.28, serde 1.0.230, serde-untagged 0.1.9, serde_core 1.0.230, serde_json 1.0.157, thiserror 1.0.69, thiserror 2.0.21, typeid 1.0.3, zmij 1.0.23
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -1031,7 +1031,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### aead 0.6.1 and 50 more
 
-Applies to: aead 0.6.1, aes 0.9.4, aes-gcm 0.11.1, aes-kw 0.3.1, argon2 0.6.0, base16ct 1.0.0, base64ct 1.8.3, blake2 0.11.0, block-buffer 0.12.1, block-padding 0.4.2, cbc 0.2.1, chacha20 0.10.2, cipher 0.5.2, const-oid 0.10.3, cpubits 0.1.1, cpufeatures 0.3.1, crypto-bigint 0.7.11, crypto-common 0.2.2, ctr 0.10.1, cts 0.7.0, der 0.8.3, digest 0.11.3, elliptic-curve 0.14.3, ghash 0.6.0, hkdf 0.13.0, hmac 0.13.0, hybrid-array 0.4.15, inout 0.2.6, p256 0.14.0, p384 0.14.0, p521 0.14.0, password-hash 0.6.1, pbkdf2 0.13.0, pem-rfc7468 1.0.0, phc 0.6.1, pkcs1 0.8.0, pkcs5 0.8.1, pkcs8 0.11.0, polyval 0.7.3, primefield 0.14.0, primeorder 0.14.0, salsa20 0.11.0, scrypt 0.12.0, sec1 0.8.1, sha1 0.11.0, sha2 0.11.3, signature 3.0.0, spki 0.8.1, universal-hash 0.6.1, wnaf 0.14.1, x509-cert 0.3.1
+Applies to: aead 0.6.1, aes 0.9.4, aes-gcm 0.11.1, aes-kw 0.3.1, argon2 0.6.0, base16ct 1.0.0, base64ct 1.8.3, blake2 0.11.0, block-buffer 0.12.1, block-padding 0.4.2, cbc 0.2.1, chacha20 0.10.2, cipher 0.5.2, const-oid 0.10.3, cpubits 0.1.1, cpufeatures 0.3.1, crypto-bigint 0.7.11, crypto-common 0.2.2, ctr 0.10.1, cts 0.7.0, der 0.8.3, digest 0.11.3, elliptic-curve 0.14.3, ghash 0.6.0, hkdf 0.13.0, hmac 0.13.0, hybrid-array 0.4.15, inout 0.2.6, p256 0.14.0, p384 0.14.0, p521 0.14.1, password-hash 0.6.1, pbkdf2 0.13.0, pem-rfc7468 1.0.0, phc 0.6.1, pkcs1 0.8.0, pkcs5 0.8.1, pkcs8 0.11.0, polyval 0.7.3, primefield 0.14.0, primeorder 0.14.0, salsa20 0.11.0, scrypt 0.12.0, sec1 0.8.1, sha1 0.11.0, sha2 0.11.3, signature 3.0.0, spki 0.8.1, universal-hash 0.6.1, wnaf 0.14.1, x509-cert 0.3.1
 
 ```text
 Apache License
@@ -1652,7 +1652,7 @@ Apache License
 
 ### anyhow 1.0.105 and 14 more
 
-Applies to: anyhow 1.0.105, dtoa 1.0.11, erased-serde 0.4.11, itoa 1.0.19, libc 0.2.191, ryu 1.0.23, semver 1.0.28, serde 1.0.229, serde-untagged 0.1.9, serde_core 1.0.229, serde_json 1.0.154, serde_urlencoded 0.7.1, thiserror 1.0.69, thiserror 2.0.21, typeid 1.0.3
+Applies to: anyhow 1.0.105, dtoa 1.0.11, erased-serde 0.4.11, itoa 1.0.19, libc 0.2.191, ryu 1.0.23, semver 1.0.28, serde 1.0.230, serde-untagged 0.1.9, serde_core 1.0.230, serde_json 1.0.157, serde_urlencoded 0.7.1, thiserror 1.0.69, thiserror 2.0.21, typeid 1.0.3
 
 ```text
 Apache License
@@ -6338,9 +6338,9 @@ express Statement of Purpose.
     this CC0 or use of the Work.
 ```
 
-### ecdsa 0.17.0 and 2 more
+### ecdsa 0.17.1 and 2 more
 
-Applies to: ecdsa 0.17.0, rfc6979 0.6.0, signature 3.0.0
+Applies to: ecdsa 0.17.1, rfc6979 0.6.0, signature 3.0.0
 
 ```text
 Copyright (c) 2018-2026 RustCrypto Developers
@@ -6370,9 +6370,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### ecdsa 0.17.0 and 1 more
+### ecdsa 0.17.1 and 1 more
 
-Applies to: ecdsa 0.17.0, rfc6979 0.6.0
+Applies to: ecdsa 0.17.1, rfc6979 0.6.0
 
 ```text
 Apache License
@@ -6580,7 +6580,7 @@ limitations under the License.
 
 ### elliptic-curve 0.14.3 and 3 more
 
-Applies to: elliptic-curve 0.14.3, p256 0.14.0, p521 0.14.0, password-hash 0.6.1
+Applies to: elliptic-curve 0.14.3, p256 0.14.0, p521 0.14.1, password-hash 0.6.1
 
 ```text
 Copyright (c) 2020-2026 RustCrypto Developers
