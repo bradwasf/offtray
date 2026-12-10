@@ -11,7 +11,15 @@ export const ServerEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('sync'), accountId: AccountId, sync: SyncState }),
   z.object({
     type: z.literal('changed'),
-    scope: z.enum(['conversations', 'mailboxes', 'accounts', 'drafts', 'outbox', 'preferences']),
+    scope: z.enum([
+      'conversations',
+      'mailboxes',
+      'accounts',
+      'drafts',
+      'outbox',
+      'preferences',
+      'folders',
+    ]),
     accountId: AccountId.nullable(),
     /** Affected conversations when the set is small; null means "refetch the lists". */
     conversationIds: z.array(ConversationId).nullable(),

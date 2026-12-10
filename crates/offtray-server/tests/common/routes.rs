@@ -154,6 +154,26 @@ pub fn sample(route: &Route, seed: &Seed) -> Sample {
         R::CreatePushSubscription => (p(&[]), Some(super::push::sample_subscription())),
         R::DeletePushSubscription => (p(&[("subscriptionId", "pushsub01".into())]), None),
         R::UpdatePushPreferences => (p(&[]), Some(json!({ "includeCount": true }))),
+        R::CreateFolder => (
+            p(&[]),
+            Some(json!({ "name": "Receipts", "colorIndex": 2, "skipInbox": true })),
+        ),
+        R::UpdateFolder => (
+            p(&[("folderId", "fld-unknown".into())]),
+            Some(json!({ "name": "Renamed" })),
+        ),
+        R::DeleteFolder => (p(&[("folderId", "fld-unknown".into())]), None),
+        R::CreateFolderRule => (
+            p(&[("folderId", "fld-unknown".into())]),
+            Some(json!({ "kind": "domain", "value": "example.org", "accountId": null })),
+        ),
+        R::DeleteFolderRule => (
+            p(&[
+                ("folderId", "fld-unknown".into()),
+                ("ruleId", "rule-unknown".into()),
+            ]),
+            None,
+        ),
         _ => (p(&[]), None),
     };
     let raw = (route.name == R::AddDraftAttachment).then(|| b"synthetic file".to_vec());

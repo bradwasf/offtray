@@ -48,7 +48,10 @@ the design decision is
   field). Tool calls, extra fields, non-JSON, empty or oversized output are
   rejected with a fixed error. Labels must name one of the account's own user
   labels or folders (exact, then case-insensitive match); others, those
-  already applied and duplicates are dropped and counted. Free text is
+  already applied and duplicates are dropped and counted. `suggest_folder`
+  answers one of the owner's app-only folders or `null`; any other name, or
+  the folder the conversation is already in, becomes `null` with
+  `dropped: 1`. Nothing is applied: the owner files it. Free text is
   returned as data for the UI to show as plain text.
 - **Privacy.** Nothing derived is stored. Logs carry only the task name, an
   outcome code and the duration: never prompts, output, mail or model names.
@@ -61,15 +64,16 @@ use offtray_ai::{AiService, OllamaClient, DEFAULT_QUEUE, TaskInput};
 let service = AiService::new(Arc::new(OllamaClient::default()), nonce_source, DEFAULT_QUEUE);
 let checked = AiService::check_settings(&settings)?;          // before saving; no request
 let models = service.list_models(&settings, &cancel).await?;  // GET /api/tags
-let result = service.run(&settings, task_id, TaskInput { task, conversation, labels, applied }, &cancel).await?;
+let result = service.run(&settings, task_id, TaskInput { task, conversation, labels, applied, folders, current_folder }, &cancel).await?;
 service.cancel(task_id);                                       // stop a running or queued task
 ```
 
 - `endpoint`: `LoopbackEndpoint`, `EndpointError`, `is_loopback_peer`.
 - `client`: the `Backend` trait, `OllamaClient` (hyper HTTP/1.1, one fresh
   connection per request), `ClientConfig`, `is_valid_model_name`.
-- `prompt`: `ConversationInput`, `MailMessage`, `LabelChoice`, `PromptLimits`,
-  `body_text` (text part, else HTML converted to text).
+- `prompt`: `ConversationInput`, `MailMessage`, `LabelChoice`,
+  `FolderChoice`, `Choices`, `PromptLimits`, `body_text` (text part, else
+  HTML converted to text).
 - `output`: strict validation of a reply into `AiTaskResult`.
 - `service`: `AiService`, `TaskInput`, `NonceSource`, `DEFAULT_QUEUE`.
 - `mock`: `MockBackend` (scripted replies, records requests) for tests.

@@ -82,6 +82,9 @@
             "maxItems": 500,
             "type": "array"
           },
+          "folderId": {
+            "anyOf": [{ "$ref": "#/components/schemas/FolderId" }, { "type": "null" }]
+          },
           "mailboxId": { "$ref": "#/components/schemas/MailboxId" },
           "messageIds": {
             "default": [],
@@ -145,7 +148,8 @@
           "remove_label",
           "snooze",
           "unsnooze",
-          "set_priority"
+          "set_priority",
+          "set_folder"
         ],
         "type": "string"
       },
@@ -158,6 +162,15 @@
           "text": { "maxLength": 300, "minLength": 1, "type": "string" }
         },
         "required": ["text", "due"],
+        "type": "object"
+      },
+      "AiFolderSuggestion": {
+        "additionalProperties": false,
+        "properties": {
+          "folderId": { "$ref": "#/components/schemas/FolderId" },
+          "name": { "maxLength": 64, "minLength": 1, "type": "string" }
+        },
+        "required": ["folderId", "name"],
         "type": "object"
       },
       "AiLabelSuggestion": {
@@ -210,7 +223,7 @@
         "type": "object"
       },
       "AiTask": {
-        "enum": ["summarize", "action_items", "suggest_labels", "draft_reply"],
+        "enum": ["summarize", "action_items", "suggest_labels", "draft_reply", "suggest_folder"],
         "type": "string"
       },
       "AiTaskRequest": {
@@ -276,6 +289,20 @@
               "task": { "const": "draft_reply", "type": "string" }
             },
             "required": ["task", "model", "inputTruncated", "body"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "dropped": { "maximum": 1, "minimum": 0, "type": "integer" },
+              "folder": {
+                "anyOf": [{ "$ref": "#/components/schemas/AiFolderSuggestion" }, { "type": "null" }]
+              },
+              "inputTruncated": { "type": "boolean" },
+              "model": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "task": { "const": "suggest_folder", "type": "string" }
+            },
+            "required": ["task", "model", "inputTruncated", "folder", "dropped"],
             "type": "object"
           }
         ]
@@ -373,6 +400,7 @@
           "after": { "$ref": "#/components/schemas/Instant" },
           "before": { "$ref": "#/components/schemas/Instant" },
           "cursor": { "$ref": "#/components/schemas/Cursor" },
+          "folderId": { "$ref": "#/components/schemas/FolderId" },
           "hasAttachment": { "enum": ["true", "false"], "type": "string" },
           "limit": { "default": 50, "maximum": 200, "minimum": 1, "type": "integer" },
           "mailboxId": { "$ref": "#/components/schemas/MailboxId" },
@@ -401,6 +429,9 @@
           "accountId": { "$ref": "#/components/schemas/AccountId" },
           "draftCount": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
           "failed": { "type": "boolean" },
+          "folderId": {
+            "anyOf": [{ "$ref": "#/components/schemas/FolderId" }, { "type": "null" }]
+          },
           "hasAttachments": { "type": "boolean" },
           "id": { "$ref": "#/components/schemas/ConversationId" },
           "lastMessageAt": { "$ref": "#/components/schemas/Instant" },
@@ -437,6 +468,7 @@
           "pinned",
           "priority",
           "snoozedUntil",
+          "folderId",
           "roles",
           "mailboxIds",
           "pending",
@@ -520,6 +552,38 @@
           "kind": { "$ref": "#/components/schemas/DraftKind" }
         },
         "required": ["accountId", "kind"],
+        "type": "object"
+      },
+      "CreateFolderRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "colorIndex": { "default": 0, "maximum": 7, "minimum": 0, "type": "integer" },
+          "name": { "$ref": "#/components/schemas/FolderName" },
+          "skipInbox": { "type": "boolean" }
+        },
+        "required": ["name", "skipInbox"],
+        "type": "object"
+      },
+      "CreateFolderRuleRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": {
+            "anyOf": [{ "$ref": "#/components/schemas/AccountId" }, { "type": "null" }]
+          },
+          "applyToExisting": { "default": false, "type": "boolean" },
+          "kind": { "$ref": "#/components/schemas/FolderRuleKind" },
+          "value": { "maxLength": 320, "minLength": 1, "type": "string" }
+        },
+        "required": ["kind", "value", "accountId"],
+        "type": "object"
+      },
+      "CreateFolderRuleResult": {
+        "additionalProperties": false,
+        "properties": {
+          "filedConversations": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "rule": { "$ref": "#/components/schemas/FolderRule" }
+        },
+        "required": ["rule", "filedConversations"],
         "type": "object"
       },
       "Cursor": { "maxLength": 1024, "minLength": 1, "type": "string" },
@@ -692,6 +756,79 @@
         ],
         "type": "string"
       },
+      "Folder": {
+        "additionalProperties": false,
+        "properties": {
+          "colorIndex": { "maximum": 7, "minimum": 0, "type": "integer" },
+          "createdAt": { "$ref": "#/components/schemas/Instant" },
+          "id": { "$ref": "#/components/schemas/FolderId" },
+          "name": { "$ref": "#/components/schemas/FolderName" },
+          "position": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "rules": {
+            "items": { "$ref": "#/components/schemas/FolderRule" },
+            "maxItems": 1000,
+            "type": "array"
+          },
+          "skipInbox": { "type": "boolean" },
+          "totalCount": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "unreadCount": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "updatedAt": { "$ref": "#/components/schemas/Instant" }
+        },
+        "required": [
+          "id",
+          "name",
+          "colorIndex",
+          "skipInbox",
+          "position",
+          "unreadCount",
+          "totalCount",
+          "rules",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "FolderId": {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "type": "string"
+      },
+      "FolderList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": { "$ref": "#/components/schemas/Folder" },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "required": ["items"],
+        "type": "object"
+      },
+      "FolderName": { "maxLength": 64, "minLength": 1, "type": "string" },
+      "FolderRule": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": {
+            "anyOf": [{ "$ref": "#/components/schemas/AccountId" }, { "type": "null" }]
+          },
+          "createdAt": { "$ref": "#/components/schemas/Instant" },
+          "folderId": { "$ref": "#/components/schemas/FolderId" },
+          "id": { "$ref": "#/components/schemas/FolderRuleId" },
+          "kind": { "$ref": "#/components/schemas/FolderRuleKind" },
+          "value": { "maxLength": 320, "minLength": 1, "type": "string" }
+        },
+        "required": ["id", "folderId", "kind", "value", "accountId", "createdAt"],
+        "type": "object"
+      },
+      "FolderRuleId": {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "type": "string"
+      },
+      "FolderRuleKind": { "enum": ["sender", "domain", "topic"], "type": "string" },
       "GetAttachmentQuery": {
         "additionalProperties": false,
         "properties": { "inline": { "enum": ["true", "false"], "type": "string" } },
@@ -935,6 +1072,7 @@
           "starred": { "type": "boolean" },
           "subject": { "type": "string" },
           "to": { "items": { "$ref": "#/components/schemas/EmailAddress" }, "type": "array" },
+          "topic": { "anyOf": [{ "$ref": "#/components/schemas/Topic" }, { "type": "null" }] },
           "unread": { "type": "boolean" }
         },
         "required": [
@@ -959,7 +1097,8 @@
           "sizeBytes",
           "mailboxIds",
           "attachments",
-          "bodyState"
+          "bodyState",
+          "topic"
         ],
         "type": "object"
       },
@@ -1615,7 +1754,8 @@
                   "accounts",
                   "drafts",
                   "outbox",
-                  "preferences"
+                  "preferences",
+                  "folders"
                 ],
                 "type": "string"
               },
@@ -1857,6 +1997,7 @@
         "required": ["protocol", "cipher", "keyExchangeGroup", "postQuantum"],
         "type": "object"
       },
+      "Topic": { "enum": ["newsletter", "notification", "mailing_list"], "type": "string" },
       "TransportSecurity": { "enum": ["tls", "starttls"], "type": "string" },
       "UpdateAccountBody": {
         "additionalProperties": false,
@@ -1878,6 +2019,16 @@
           }
         },
         "required": ["expectedRevision", "content"],
+        "type": "object"
+      },
+      "UpdateFolderRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "colorIndex": { "maximum": 7, "minimum": 0, "type": "integer" },
+          "name": { "$ref": "#/components/schemas/FolderName" },
+          "position": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "skipInbox": { "type": "boolean" }
+        },
         "type": "object"
       },
       "UpdateHostConfig": {
@@ -1975,6 +2126,15 @@
             "propertyNames": { "type": "string" },
             "type": "object"
           },
+          "folders": {
+            "additionalProperties": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "propertyNames": { "type": "string" },
+            "type": "object"
+          },
           "totals": {
             "additionalProperties": {
               "maximum": 9007199254740991,
@@ -1994,7 +2154,7 @@
             "type": "object"
           }
         },
-        "required": ["unified", "accounts", "totals"],
+        "required": ["unified", "accounts", "totals", "folders"],
         "type": "object"
       },
       "ViewId": {
@@ -2772,6 +2932,12 @@
           },
           {
             "in": "query",
+            "name": "folderId",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/ConversationListQuery/properties/folderId" }
+          },
+          {
+            "in": "query",
             "name": "accountId",
             "required": false,
             "schema": { "$ref": "#/components/schemas/ConversationListQuery/properties/accountId" }
@@ -3169,6 +3335,178 @@
           }
         },
         "security": [{ "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/folders": {
+      "get": {
+        "operationId": "listFolders",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/FolderList" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "session": [] }],
+        "x-auth": "session"
+      },
+      "post": {
+        "operationId": "createFolder",
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CreateFolderRequest" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Folder" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/folders/{folderId}": {
+      "delete": {
+        "operationId": "deleteFolder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folderId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/FolderId" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "No content" },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      },
+      "patch": {
+        "operationId": "updateFolder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folderId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/FolderId" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/UpdateFolderRequest" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Folder" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/folders/{folderId}/rules": {
+      "post": {
+        "operationId": "createFolderRule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folderId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/FolderId" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateFolderRuleRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CreateFolderRuleResult" }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/folders/{folderId}/rules/{ruleId}": {
+      "delete": {
+        "operationId": "deleteFolderRule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folderId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/FolderId" }
+          },
+          {
+            "in": "path",
+            "name": "ruleId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/FolderRuleId" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "No content" },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
         "x-auth": "session"
       }
     },

@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{ConversationId, MailboxId, OperationId};
+use crate::ids::{ConversationId, FolderId, MailboxId, OperationId};
 use crate::validate::{Validate, Validator};
 
 /// Where a stock Ollama install listens (`DEFAULT_AI_ENDPOINT`).
@@ -66,6 +66,9 @@ pub enum AiTask {
     ActionItems,
     SuggestLabels,
     DraftReply,
+    /// Which of the owner's app-only folders fits (ADR 0025). Applied only
+    /// by the owner's click.
+    SuggestFolder,
 }
 
 impl AiTask {
@@ -76,6 +79,7 @@ impl AiTask {
             Self::ActionItems => "action_items",
             Self::SuggestLabels => "suggest_labels",
             Self::DraftReply => "draft_reply",
+            Self::SuggestFolder => "suggest_folder",
         }
     }
 }
@@ -114,6 +118,15 @@ pub struct AiLabelSuggestion {
     pub name: String,
 }
 
+/// An existing app-only folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AiFolderSuggestion {
+    pub folder_id: FolderId,
+    /// 1-64 characters.
+    pub name: String,
+}
+
 /// A validated suggestion, discriminated by `task`. Free text is plain text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
@@ -148,6 +161,16 @@ pub enum AiTaskResult {
         /// 1-4000 characters.
         body: String,
     },
+    SuggestFolder {
+        model: String,
+        input_truncated: bool,
+        /// `None` when the model chose none, or named a folder that does not
+        /// exist (then `dropped` is 1).
+        #[serde(deserialize_with = "crate::wire::nullable")]
+        folder: Option<AiFolderSuggestion>,
+        /// 0 or 1.
+        dropped: u64,
+    },
 }
 
 impl AiTaskResult {
@@ -157,6 +180,7 @@ impl AiTaskResult {
             Self::ActionItems { .. } => AiTask::ActionItems,
             Self::SuggestLabels { .. } => AiTask::SuggestLabels,
             Self::DraftReply { .. } => AiTask::DraftReply,
+            Self::SuggestFolder { .. } => AiTask::SuggestFolder,
         }
     }
 }
@@ -207,6 +231,12 @@ impl Validate for AiLabelSuggestion {
     }
 }
 
+impl Validate for AiFolderSuggestion {
+    fn validate_into(&self, v: &mut Validator) {
+        v.str_len("name", &self.name, 1, 64);
+    }
+}
+
 impl Validate for AiTaskResult {
     fn validate_into(&self, v: &mut Validator) {
         let model = match self {
@@ -240,6 +270,16 @@ impl Validate for AiTaskResult {
             }
             Self::DraftReply { model, body, .. } => {
                 v.str_len("body", body, 1, 4000);
+                model
+            }
+            Self::SuggestFolder {
+                model,
+                folder,
+                dropped,
+                ..
+            } => {
+                v.child("folder", folder);
+                v.uint("dropped", *dropped, 0, 1);
                 model
             }
         };

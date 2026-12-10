@@ -833,6 +833,7 @@ pub fn request(action: ActionType, conversations: &[ConversationId]) -> ActionRe
         mailbox_id: None,
         snooze_until: None,
         priority: None,
+        folder_id: None,
     }
 }
 

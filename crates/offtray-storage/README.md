@@ -153,6 +153,23 @@ Web Push tables (migration 7):
   `set_vapid_public_key` (the public key only; the private key lives in the
   secret store).
 
+Folders (ADR 0025, migration 9): `folders()` reads `list` (by position,
+with rules and counts), `get`, `exists`, `count`, `membership(conv)` ->
+`Option<Membership::{Folder(id), OptedOut}>`, `skips_inbox(conv)`; writes
+`create(name, colour, skip_inbox)` (trimmed; `Conflict` for a name taken
+ignoring case or the 100-folder limit), `update(id, &FolderPatch)` (moves and
+renumbers on `position`), `delete(id)` -> the conversations it held,
+`create_rule(folder, &NewFolderRule)` -> `CreatedRule { rule, filed }`
+(`NotFound` for an unknown folder or account, `Conflict` for a duplicate or
+the 1,000-rule limit; `apply_to_existing` files at most 5,000 inbox
+conversations, newest first), `delete_rule(folder, rule)`,
+`set_folder(conv, Option<&FolderId>, scope)` (`None` records an opt-out),
+`restore_membership` (undo), and `route_new_message(message)` ->
+`Option<Routed>`, which the engine calls in the sync batch transaction for
+each newly created message. Rule values must already be normalized
+(`offtray_mail::folders::normalize_rule_value`). `StorageError::Conflict`
+carries a display-safe sentence (API code `conflict`).
+
 Draft sync (ADR 0023) adds to `drafts`: reads `sync_info(s)`, `due_pushes`,
 `next_push_at`, `provider_draft_messages`, `due_provider_deletes`,
 `next_provider_delete_at`, `provider_delete_marks`; writes `discard`,
@@ -310,7 +327,7 @@ Notes and findings:
 
 ## Migrations
 
-`MIGRATIONS` is a numbered, forward-only list; `SCHEMA_VERSION` = 6. Each
+`MIGRATIONS` is a numbered, forward-only list; `SCHEMA_VERSION` = 9. Each
 migration runs in one `BEGIN IMMEDIATE` transaction with its `schema_version`
 row (mirrored to `PRAGMA user_version`); a failure rolls back completely
 (`StorageError::Migration`, tested by sabotaging migration 2); preflight
@@ -352,6 +369,14 @@ migration: append one.
   revision, the push schedule and attempts, and `sync_conflict`;
   `draft_provider_deletes` is the once-per-key delete queue (pending, done,
   failed; finished rows are suppression marks, pruned after 30 days).
+- 9: app-only folders and routing rules (ADR 0025): `folders` (unique by a
+  lowercased name key), `folder_rules` (unique by kind, value and account;
+  `ON DELETE CASCADE` from folders and accounts), `conversation_folders`
+  (one row per conversation: a folder, or `NULL` for an owner's opt-out;
+  cascades with the conversation and the folder), and on `messages` the
+  detected `topic` plus the lowercased first From address and domain used
+  for matching. The address columns are backfilled for stored messages;
+  topics are not (older mail is never routed by a topic rule).
 
 ## Model, placement, views
 
@@ -367,16 +392,25 @@ Ported from the TypeScript store that preceded this crate.
   conversation before the waker runs), `done` (archive-placed, nothing in the
   inbox, not snoozed), `sent`/`drafts`/`trash`/`junk`, `all` (outside
   trash/junk); `scheduled` is always an empty page (serve it from `outbox`);
-  `mailbox_id` lists one mailbox (`NotFound` outside the account scope).
+  `mailbox_id` lists one mailbox (`NotFound` outside the account scope);
+  `folder_id` lists one app-only folder (in the folder, not snoozed, not only
+  in trash or junk; `NotFound` for an unknown folder). Conversations in a
+  `skipInbox` folder are left out of `inbox`, `unread` and `priority` and
+  their counts. `ConversationSummary.folder_id` and `MessageSummary.topic`
+  are filled from the folder tables.
   Keyset pagination only on `(last_message_at DESC, id DESC)`, limit 1..=200;
   tampered cursors are `InvalidCursor`.
 - `ViewCounts.unified[view]`: conversations with unread mail in each view
   (`unread` = `inbox`; `scheduled` = outbox items in `undo_window` or
   `scheduled`). `accounts[id]`: unread inbox conversations, every account
-  listed. `totals`: `drafts` = drafts-view conversations + local drafts not
+  listed. `folders[id]`: unread conversations in each folder by the folder
+  view's own predicate, every folder listed. `totals`: `drafts` = drafts-view conversations + local drafts not
   queued for sending, where a provider draft held by a local draft (linked,
   keyed, carrying its token, or queued for deletion) is not counted again
   (ADR 0023), `snoozed`, `pinned`, `scheduled`.
+- Folder membership follows merges (the survivor's folder wins, else the
+  other's, else an opt-out of either) and does not keep an empty
+  conversation alive.
 - Aggregates are recomputed for every touched conversation before COMMIT.
   Conversations that become empty are deleted unless they hold app-local data
   (pin, non-normal priority, active snooze, a draft, an unapplied mutation).
@@ -437,6 +471,10 @@ against real encrypted files in temp directories (no SQLite mocks):
   `correspondents`, `accounts` (purge), `fixtures` (fixture packs),
   `concurrency` (long write vs. readers and the runtime, dropped futures,
   panics, closed store).
+- `folders`: unique, ordered and bounded folders and rules, routing
+  precedence by specificity, membership, opt-out and placement conditions,
+  topics, `skipInbox` views and counts, merges and cascades, the
+  apply-to-existing bound.
 - `push`: one subscription per session, the total limit, endpoint moves,
   removal on revocation, revoke-all, pruning and rotation, refused inactive
   sessions and malformed keys, delivery bookkeeping, `Debug` redaction,

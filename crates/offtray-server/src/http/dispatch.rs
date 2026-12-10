@@ -77,7 +77,10 @@ pub const fn body_kind(name: RouteName) -> BodyKind {
         | R::SendDraft
         | R::ResolveOutboxItem
         | R::UpdateAiSettings
-        | R::RunAiTask => BodyKind::Json(4 * KIB),
+        | R::RunAiTask
+        | R::CreateFolder
+        | R::UpdateFolder
+        | R::CreateFolderRule => BodyKind::Json(4 * KIB),
         R::PasskeyRegisterVerify | R::PasskeyLoginVerify => BodyKind::Json(64 * KIB),
         R::UpdateHostConfig
         | R::UpdatePreferences

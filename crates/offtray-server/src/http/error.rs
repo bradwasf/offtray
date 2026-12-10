@@ -132,6 +132,8 @@ impl From<StorageError> for ApiFailure {
                 ApiErrorCode::Conflict,
                 "This operation id was already used for a different request.",
             ),
+            // A taken folder name, a duplicate rule, a limit reached (ADR 0025).
+            StorageError::Conflict(message) => Self::new(ApiErrorCode::Conflict, message),
             StorageError::Closed => Self::unavailable("The server is shutting down."),
             other => {
                 tracing::error!(storage = other.code(), "storage operation failed");

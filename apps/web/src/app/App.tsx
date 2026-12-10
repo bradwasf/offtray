@@ -105,7 +105,14 @@ function Bootstrap() {
     // Keep what's being typed, then leave everything that shows mail.
     preserveLiveDraft();
     closeCompose();
-    setUi({ settings: null, palette: false, shortcuts: false, picker: null });
+    setUi({
+      settings: null,
+      palette: false,
+      shortcuts: false,
+      picker: null,
+      folderEdit: null,
+      routeRule: null,
+    });
     setCsrfToken(null);
     setState({ kind: 'sign-in', meta: s.meta, sessionEnded: true });
     // Mail must not linger in memory once the session is gone, nor in any cache.

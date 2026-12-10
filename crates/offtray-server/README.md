@@ -378,7 +378,10 @@ I-9): reading (`getSession`, `getStatus`, `listPasskeys`,
 `listOutbox`, `events`); everyday mail work (`performAction`, `undoAction`,
 `createDraft`, `updateDraft`, `deleteDraft`, `addDraftAttachment`,
 `removeDraftAttachment`, `sendDraft`, `cancelOutboxItem`,
-`resolveOutboxItem`, `updatePreferences`, `syncAccount`, `updateAccount`);
+`resolveOutboxItem`, `updatePreferences`, `syncAccount`, `updateAccount`,
+and the app-only folders `listFolders`, `createFolder`, `updateFolder`,
+`deleteFolder`, `createFolderRule`, `deleteFolderRule`: like pins, they
+never reach a provider and delete no mail);
 the optional local AI (`getAiSettings`, `listAiModels`, `runAiTask`,
 `cancelAiTask`, and `updateAiSettings` when it only picks a model or turns
 AI off: the endpoint can only be a loopback address the owner set with a
@@ -496,6 +499,22 @@ Everything else goes through the `MailEngine` trait. `getOAuthRedirect` is
 `<origin>/api/v1/oauth/callback` on a registered origin. The OAuth callback
 answers a static page (success or failure only, no scripts, no reflected
 input).
+
+### Folders (`/api/v1/folders...`, ADR 0025)
+
+`src/http/handlers/folders.rs`, straight on storage (no provider is ever
+contacted). Folder names are trimmed and must not contain control
+characters; rule values go through
+`offtray_mail::folders::normalize_rule_value` (trimmed, lowercased, a
+plausible address for `sender`, a hostname without `@` for `domain`, an
+enum value for `topic`), else `400 validation_failed` at `name` or `value`.
+A name taken ignoring case, a duplicate rule (same kind, value and account,
+in any folder) or a reached limit (100 folders, 1,000 rules) is
+`409 conflict`; an unknown folder, rule or `accountId` is `404 not_found`.
+`applyToExisting` files at most 5,000 conversations. Every change emits
+`changed` with scope `folders` (and `conversations` when conversations
+entered or left a folder) and drops the cached view counts. Filing one
+conversation is the engine's app-only `set_folder` action.
 
 ### Event stream (`GET /api/v1/events`)
 

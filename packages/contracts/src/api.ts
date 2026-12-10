@@ -17,6 +17,14 @@ import {
   Priority,
 } from './domain';
 import { ErrorCategory } from './errors';
+import {
+  CreateFolderRequest,
+  CreateFolderRuleRequest,
+  CreateFolderRuleResult,
+  Folder,
+  FolderList,
+  UpdateFolderRequest,
+} from './folders';
 import { MicrosoftAccountRequest, MicrosoftTenant } from './microsoft';
 import {
   AccountId,
@@ -24,6 +32,8 @@ import {
   ConversationId,
   Cursor,
   DraftId,
+  FolderId,
+  FolderRuleId,
   Instant,
   MailboxId,
   MessageId,
@@ -343,10 +353,15 @@ export type ViewId = z.infer<typeof ViewId>;
 
 const queryBool = z.enum(['true', 'false']).transform((v) => v === 'true');
 
-/** Exactly one of `view` or `mailboxId` selects the list. `accountId` narrows a unified view to one account. */
+/**
+ * Exactly one of `view`, `mailboxId` or `folderId` selects the list.
+ * `accountId` narrows a unified view or a folder to one account.
+ */
 export const ConversationListQuery = z.object({
   view: ViewId.optional(),
   mailboxId: MailboxId.optional(),
+  /** An app-only folder: its conversations not snoozed and not only in trash or junk (ADR 0025). */
+  folderId: FolderId.optional(),
   accountId: AccountId.optional(),
   unread: queryBool.optional(),
   starred: queryBool.optional(),
@@ -372,6 +387,8 @@ export const ViewCounts = z.object({
   accounts: z.record(z.string(), z.number().int().nonnegative()),
   /** Total items for views where a total is more useful than an unread count (drafts, snoozed, scheduled, pinned). */
   totals: z.partialRecord(ViewId, z.number().int().nonnegative()),
+  /** Unread conversations per app-only folder, as its folder view lists them; every folder listed. */
+  folders: z.record(z.string(), z.number().int().nonnegative()),
 });
 export type ViewCounts = z.infer<typeof ViewCounts>;
 
@@ -409,6 +426,8 @@ export const ActionType = z.enum([
   'snooze',
   'unsnooze',
   'set_priority',
+  /** App-only: file in `folderId`, or take out of its folder with `folderId: null` (ADR 0025). */
+  'set_folder',
 ]);
 export type ActionType = z.infer<typeof ActionType>;
 
@@ -423,9 +442,15 @@ export const ActionRequest = z
     mailboxId: MailboxId.optional(),
     snoozeUntil: Instant.optional(),
     priority: Priority.optional(),
+    /** For `set_folder`: the folder, or `null` to take the conversations out of their folder. */
+    folderId: FolderId.nullable().optional(),
   })
   .refine((r) => r.conversationIds.length + r.messageIds.length > 0, {
     message: 'at least one conversation or message is required',
+  })
+  .refine((r) => r.type !== 'set_folder' || r.folderId !== undefined, {
+    message: 'set_folder requires folderId (a folder id or null)',
+    path: ['folderId'],
   });
 export type ActionRequest = z.infer<typeof ActionRequest>;
 
@@ -589,6 +614,7 @@ const accountParams = z.object({ accountId: AccountId });
 const conversationParams = z.object({ conversationId: ConversationId });
 const messageParams = z.object({ messageId: MessageId });
 const draftParams = z.object({ draftId: DraftId });
+const folderParams = z.object({ folderId: FolderId });
 
 /**
  * The complete v1 HTTP surface. The server registers exactly these routes and
@@ -982,6 +1008,56 @@ export const routes = {
     params: z.object({ outboxId: OutboxId }),
     body: ResolveOutboxRequest,
     response: OutboxItem,
+  }),
+
+  // app-only folders and routing rules (ADR 0025); every change emits `changed` with scope `folders`
+  /** Every folder with its rules and counts, by position. */
+  listFolders: route({
+    method: 'GET',
+    path: '/folders',
+    auth: 'session',
+    response: FolderList,
+  }),
+  /** `conflict` when the name is taken (ignoring case) or 100 folders exist. Appended last. */
+  createFolder: route({
+    method: 'POST',
+    path: '/folders',
+    auth: 'session',
+    body: CreateFolderRequest,
+    response: Folder,
+  }),
+  updateFolder: route({
+    method: 'PATCH',
+    path: '/folders/:folderId',
+    auth: 'session',
+    params: folderParams,
+    body: UpdateFolderRequest,
+    response: Folder,
+  }),
+  /**
+   * Deletes the folder, its rules and its memberships: its conversations
+   * return to the Inbox. Nothing changes at any provider.
+   */
+  deleteFolder: route({
+    method: 'DELETE',
+    path: '/folders/:folderId',
+    auth: 'session',
+    params: folderParams,
+  }),
+  createFolderRule: route({
+    method: 'POST',
+    path: '/folders/:folderId/rules',
+    auth: 'session',
+    params: folderParams,
+    body: CreateFolderRuleRequest,
+    response: CreateFolderRuleResult,
+  }),
+  /** Already-filed conversations stay where they are. */
+  deleteFolderRule: route({
+    method: 'DELETE',
+    path: '/folders/:folderId/rules/:ruleId',
+    auth: 'session',
+    params: z.object({ folderId: FolderId, ruleId: FolderRuleId }),
   }),
 
   // local AI (optional, off by default; see docs/features/local-ai.md)

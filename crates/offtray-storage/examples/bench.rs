@@ -304,6 +304,7 @@ async fn main() -> Result<(), StorageError> {
                     cc: Vec::new(),
                     bcc: Vec::new(),
                     reply_to: Vec::new(),
+                    ..ProviderMessageHeaders::default()
                 },
                 snippet: Some(snippet),
                 has_attachments: Some(has_att),

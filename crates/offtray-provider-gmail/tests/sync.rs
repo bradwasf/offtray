@@ -621,3 +621,62 @@ async fn fetch_raw_returns_exact_bytes_without_changing_labels() {
             .any(|r| r.path.contains("..") || r.path.contains(' '))
     );
 }
+
+/// Topic signals (ADR 0025) arrive with the metadata headers, bounded.
+#[tokio::test]
+async fn list_and_automation_headers_reach_the_message_headers() {
+    let fake = common::fake().await;
+    let long = format!("List-Id: <{}.lists.example.org>\r\n", "x".repeat(400));
+    for (id, extra) in [
+        (
+            "list",
+            "List-Id: Dev <dev.lists.example.org>\r\nList-Post: <mailto:dev@lists.example.org>\r\nList-Unsubscribe: <mailto:leave@lists.example.org>\r\n"
+                .to_owned(),
+        ),
+        (
+            "bulk",
+            "Precedence: Bulk\r\nList-Post: NO (posting not allowed)\r\nAuto-Submitted: auto-generated\r\n"
+                .to_owned(),
+        ),
+        ("long", long),
+        ("plain", String::new()),
+    ] {
+        fake.deliver(
+            common::raw_message(id, &format!("Subject {id}"), &extra),
+            &offtray_testkit_gmail::DeliverOptions {
+                labels: vec!["INBOX".to_owned()],
+                internal_date: Some(BASE),
+            },
+        );
+    }
+    let a = common::connected(&fake).await;
+    let batches = common::pull_all(&*a.adapter, None, 50).await;
+    let headers: std::collections::HashMap<String, _> = batches
+        .iter()
+        .flat_map(|b| &b.changes)
+        .filter_map(|c| match c {
+            SyncChange::MessageUpsert { message } => Some((
+                message.headers.message_id.clone().unwrap(),
+                message.headers.clone(),
+            )),
+            _ => None,
+        })
+        .collect();
+    let list = &headers["<list@mailbox.example>"];
+    assert_eq!(list.list_id.as_deref(), Some("Dev <dev.lists.example.org>"));
+    assert!(list.list_post && list.list_unsubscribe);
+    let bulk = &headers["<bulk@mailbox.example>"];
+    assert_eq!(bulk.precedence.as_deref(), Some("Bulk"));
+    assert_eq!(bulk.auto_submitted.as_deref(), Some("auto-generated"));
+    assert!(!bulk.list_post, "List-Post: NO is not a postable list");
+    assert!(!bulk.list_unsubscribe);
+    let long = &headers["<long@mailbox.example>"];
+    assert!(long.list_id.as_ref().unwrap().len() <= offtray_contracts::provider::HEADER_SIGNAL_MAX);
+    let plain = &headers["<plain@mailbox.example>"];
+    assert_eq!(plain.list_id, None);
+    assert!(!plain.list_post && !plain.list_unsubscribe);
+    assert_eq!(
+        (plain.precedence.as_ref(), plain.auto_submitted.as_ref()),
+        (None, None)
+    );
+}

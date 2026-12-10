@@ -21,7 +21,7 @@ use offtray_contracts::domain::{MailboxKind, MailboxRole, Priority};
 use offtray_contracts::errors::ErrorCategory;
 use offtray_contracts::events::ChangeScope;
 use offtray_contracts::ids::{
-    AccountId, ConversationId, Instant, MailboxId, MessageId, OperationId,
+    AccountId, ConversationId, FolderId, Instant, MailboxId, MessageId, OperationId,
 };
 use offtray_contracts::provider::{
     MutableFlag, MutationItemStatus, ProviderError, ProviderMessageFlags, ProviderMutation,
@@ -29,6 +29,7 @@ use offtray_contracts::provider::{
 use offtray_contracts::{ApiErrorCode, Validate};
 use offtray_mail::retry::{RetryDecision, StopReason, next_retry_delay_with};
 use offtray_storage::repos::Placement;
+use offtray_storage::repos::folders::Membership;
 use offtray_storage::repos::messages::{LocalFlags, LocalMessageState};
 use offtray_storage::repos::queues::{MutationStatus, NewMutation, PendingMutation};
 use offtray_storage::{StorageError, Tx};
@@ -191,6 +192,35 @@ enum AppUndo {
         conversation: ConversationId,
         previous: Option<SnoozeRecord>,
     },
+    /// App-only folder membership (ADR 0025): `None` means no row at all.
+    Folder {
+        conversation: ConversationId,
+        previous: Option<FolderState>,
+    },
+}
+
+/// A conversation's stored folder state, as an undo records it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+enum FolderState {
+    Folder { folder: FolderId },
+    OptedOut,
+}
+
+impl FolderState {
+    fn from_membership(m: Membership) -> Self {
+        match m {
+            Membership::Folder(folder) => Self::Folder { folder },
+            Membership::OptedOut => Self::OptedOut,
+        }
+    }
+
+    fn to_membership(&self) -> Membership {
+        match self {
+            Self::Folder { folder } => Membership::Folder(folder.clone()),
+            Self::OptedOut => Membership::OptedOut,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,6 +253,8 @@ struct Committed {
     stored: StoredOperation,
     replayed: bool,
     snoozes_changed: bool,
+    /// App-only folder membership changed (folder counts move).
+    folders_changed: bool,
 }
 
 pub(crate) async fn perform_action(
@@ -236,6 +268,7 @@ pub(crate) async fn perform_action(
     let prefs = shared.preferences().await?;
     let tz = prefs.timezone;
     let op = request.operation_id.clone();
+    let files = request.action == ActionType::SetFolder;
     let committed: Committed = shared
         .store
         .transaction(move |tx| {
@@ -246,6 +279,7 @@ pub(crate) async fn perform_action(
                         plan_and_apply(tx, &request, &tz, &mut snoozes_changed)
                     })?;
             Ok::<_, EngineError>(Committed {
+                folders_changed: files && stored.result.undoable,
                 stored,
                 replayed,
                 snoozes_changed,
@@ -253,12 +287,19 @@ pub(crate) async fn perform_action(
         })
         .await?;
     if !committed.replayed {
-        notify_after_commit(shared, &committed.stored, committed.snoozes_changed);
+        notify_after_commit(shared, &committed);
     }
     Ok(committed.stored.result)
 }
 
-fn notify_after_commit(shared: &Shared, stored: &StoredOperation, snoozes_changed: bool) {
+fn notify_after_commit(shared: &Shared, committed: &Committed) {
+    let stored = &committed.stored;
+    let snoozes_changed = committed.snoozes_changed;
+    if committed.folders_changed {
+        shared
+            .events
+            .changed(ChangeScope::Folders, None, &Affected::all());
+    }
     let mut affected = Affected::new();
     for c in &stored.result.affected_conversation_ids {
         affected.add(c);
@@ -287,6 +328,9 @@ fn check_arguments(request: &ActionRequest, now: Instant) -> Result<()> {
         ActionType::SetPriority if request.priority.is_none() => {
             Err(error::invalid("This action needs a priority."))
         }
+        ActionType::SetFolder if request.folder_id.is_none() => Err(error::invalid(
+            "This action needs a folderId (a folder id or null).",
+        )),
         ActionType::Snooze => {
             let Some(until) = request.snooze_until else {
                 return Err(error::invalid("Snoozing needs snoozeUntil."));
@@ -320,7 +364,7 @@ fn fingerprint(request: &ActionRequest) -> String {
     conversations.sort_unstable();
     let mut messages: Vec<&str> = request.message_ids.iter().map(MessageId::as_str).collect();
     messages.sort_unstable();
-    let canonical = serde_json::json!({
+    let mut canonical = serde_json::json!({
         "type": request.action,
         "conversations": conversations,
         "messages": messages,
@@ -328,6 +372,10 @@ fn fingerprint(request: &ActionRequest) -> String {
         "snoozeUntil": request.snooze_until,
         "priority": request.priority,
     });
+    // Only `set_folder` carries a folder: other fingerprints stay as they were.
+    if let (Some(folder), Some(map)) = (&request.folder_id, canonical.as_object_mut()) {
+        map.insert("folder".to_owned(), serde_json::json!(folder));
+    }
     let digest = offtray_security::tokens::sha384(canonical.to_string().as_bytes());
     offtray_security::tokens::b64url(&digest)
 }
@@ -373,6 +421,7 @@ const fn is_provider_action(action: ActionType) -> bool {
             | ActionType::Snooze
             | ActionType::Unsnooze
             | ActionType::SetPriority
+            | ActionType::SetFolder
     )
 }
 
@@ -407,6 +456,12 @@ fn plan_and_apply(
         Some(id) => Some(resolve_mailbox(tx, id, &by_account)?),
         None => None,
     };
+    if request.action == ActionType::SetFolder
+        && let Some(Some(folder)) = &request.folder_id
+        && !tx.folders().exists(folder)?
+    {
+        return Err(error::not_found("Folder"));
+    }
     let mut undo = UndoPlan::default();
     let mut affected: BTreeSet<ConversationId> = BTreeSet::new();
     let mut queued = false;
@@ -816,7 +871,8 @@ fn plan_provider(
         | ActionType::Unpin
         | ActionType::Snooze
         | ActionType::Unsnooze
-        | ActionType::SetPriority => return Ok(ProviderPlan::default()),
+        | ActionType::SetPriority
+        | ActionType::SetFolder => return Ok(ProviderPlan::default()),
     };
     if chosen.is_empty() {
         return Ok(ProviderPlan::default());
@@ -1103,6 +1159,22 @@ fn apply_app(
                 scope,
             )?;
         }
+        ActionType::SetFolder => {
+            let target = request
+                .folder_id
+                .as_ref()
+                .ok_or_else(|| error::invalid("This action needs a folderId."))?
+                .as_ref();
+            undo.app.push(AppUndo::Folder {
+                conversation: conversation.clone(),
+                previous: tx
+                    .folders()
+                    .membership(conversation)?
+                    .map(FolderState::from_membership),
+            });
+            // Filing replaces an opt-out; taking out records one.
+            tx.folders().set_folder(conversation, target, scope)?;
+        }
         ActionType::Snooze | ActionType::Unsnooze => {
             let previous = tx.snoozes().active(conversation)?.map(|s| SnoozeRecord {
                 wake_at: s.wake_at,
@@ -1150,6 +1222,14 @@ fn apply_app_undo(tx: &Tx<'_>, item: &AppUndo) -> Result<()> {
                     .set_priority(conversation, *priority, None)?;
             }
         }
+        AppUndo::Folder {
+            conversation,
+            previous,
+        } => {
+            let previous = previous.as_ref().map(FolderState::to_membership);
+            tx.folders()
+                .restore_membership(conversation, previous.as_ref())?;
+        }
         AppUndo::Snooze {
             conversation,
             previous,
@@ -1188,22 +1268,51 @@ pub(crate) async fn undo_action(shared: &Arc<Shared>, op: &OperationId) -> Resul
         .store
         .transaction(move |tx| {
             let mut snoozes_changed = false;
+            let mut folders_changed = false;
             let (stored, replayed) =
                 tx.operations()
                     .run_once(&undo_op, "undo", Some(original.as_str()), |tx| {
-                        plan_undo(tx, &original, &undo_op, &mut snoozes_changed)
+                        plan_undo(
+                            tx,
+                            &original,
+                            &undo_op,
+                            &mut snoozes_changed,
+                            &mut folders_changed,
+                        )
                     })?;
             Ok::<_, EngineError>(Committed {
                 stored,
                 replayed,
                 snoozes_changed,
+                folders_changed,
             })
         })
         .await?;
     if !committed.replayed {
-        notify_after_commit(shared, &committed.stored, committed.snoozes_changed);
+        notify_after_commit(shared, &committed);
     }
     Ok(committed.stored.result)
+}
+
+/// The conversation an app-only undo touches; flags which side tables moved.
+fn undo_target<'a>(
+    item: &'a AppUndo,
+    snoozes_changed: &mut bool,
+    folders_changed: &mut bool,
+) -> &'a ConversationId {
+    match item {
+        AppUndo::Pinned { conversation, .. } | AppUndo::Priority { conversation, .. } => {
+            conversation
+        }
+        AppUndo::Snooze { conversation, .. } => {
+            *snoozes_changed = true;
+            conversation
+        }
+        AppUndo::Folder { conversation, .. } => {
+            *folders_changed = true;
+            conversation
+        }
+    }
 }
 
 fn plan_undo(
@@ -1211,6 +1320,7 @@ fn plan_undo(
     original: &OperationId,
     undo_op: &OperationId,
     snoozes_changed: &mut bool,
+    folders_changed: &mut bool,
 ) -> Result<StoredOperation> {
     let (kind, value) = tx
         .operations()
@@ -1236,15 +1346,7 @@ fn plan_undo(
     let mut affected: BTreeSet<ConversationId> = BTreeSet::new();
     for item in &plan.app {
         apply_app_undo(tx, item)?;
-        let c = match item {
-            AppUndo::Pinned { conversation, .. }
-            | AppUndo::Priority { conversation, .. }
-            | AppUndo::Snooze { conversation, .. } => conversation,
-        };
-        if matches!(item, AppUndo::Snooze { .. }) {
-            *snoozes_changed = true;
-        }
-        affected.insert(c.clone());
+        affected.insert(undo_target(item, snoozes_changed, folders_changed).clone());
     }
     let originals = tx.mutations().by_operation(original)?;
     let mut queued = false;

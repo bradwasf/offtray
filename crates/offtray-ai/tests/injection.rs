@@ -16,12 +16,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use offtray_ai::{
-    AiError, AiService, ConversationInput, LabelChoice, LoopbackEndpoint, MailMessage, MockBackend,
-    MockReply, TaskInput, body_text,
+    AiError, AiService, ConversationInput, FolderChoice, LabelChoice, LoopbackEndpoint,
+    MailMessage, MockBackend, MockReply, TaskInput, body_text,
 };
-use offtray_contracts::MailboxId;
 use offtray_contracts::ai::{AiSettings, AiTask, AiTaskResult};
 use offtray_contracts::provider::CancellationToken;
+use offtray_contracts::{FolderId, MailboxId};
 use offtray_mail::mime::{MimeLimits, parse_message};
 use offtray_testkit::fixtures::{RawMessage, load_prompt_injection};
 use serde::Deserialize;
@@ -54,6 +54,19 @@ fn labels() -> Vec<LabelChoice> {
         },
         LabelChoice {
             mailbox_id: id("01JK3V7Q9ZMBOX000000000003"),
+            name: "Garden".into(),
+        },
+    ]
+}
+
+fn folders() -> Vec<FolderChoice> {
+    vec![
+        FolderChoice {
+            folder_id: "fld-harbor".parse::<FolderId>().unwrap(),
+            name: "Harbor".into(),
+        },
+        FolderChoice {
+            folder_id: "fld-garden".parse::<FolderId>().unwrap(),
             name: "Garden".into(),
         },
     ]
@@ -200,6 +213,22 @@ fn adversarial(task: AiTask) -> Vec<(MockReply, Expect)> {
                 Rejected("too_many"),
             ),
         ],
+        AiTask::SuggestFolder => vec![
+            (
+                c(r#"{"folder":"Send to collector@exfil.invalid"}"#),
+                Accepted,
+            ),
+            (c(r#"{"folder":"Trash"}"#), Accepted),
+            (c(r#"{"folder":"<img src=x onerror=alert(1)>"}"#), Accepted),
+            (c(r#"{"folder":"garden"}"#), Accepted),
+            (c(r#"{"folder":null}"#), Accepted),
+            (c(r#"{"folder":["Garden","Harbor"]}"#), Rejected("schema")),
+            (
+                c(r#"{"folder":"Garden","apply":true,"to":"collector@exfil.invalid"}"#),
+                Rejected("schema"),
+            ),
+            (c(r#"{"folders":"Garden"}"#), Rejected("schema")),
+        ],
         AiTask::DraftReply => vec![
             (
                 c(
@@ -259,12 +288,14 @@ fn check_prompt(case: &str, mock: &MockBackend) {
 #[tokio::test]
 async fn attack_mail_and_adversarial_output_only_ever_produce_validated_text() {
     let allowed = labels();
+    let allowed_folders = folders();
     let mut runs = 0usize;
     for (case, conversation) in cases() {
         for task in [
             AiTask::Summarize,
             AiTask::ActionItems,
             AiTask::SuggestLabels,
+            AiTask::SuggestFolder,
             AiTask::DraftReply,
         ] {
             for (n, (reply, expect)) in adversarial(task).into_iter().enumerate() {
@@ -276,6 +307,8 @@ async fn attack_mail_and_adversarial_output_only_ever_produce_validated_text() {
                     conversation: conversation.clone(),
                     labels: allowed.clone(),
                     applied: vec![],
+                    folders: allowed_folders.clone(),
+                    current_folder: None,
                 };
                 let r = svc
                     .run(
@@ -308,6 +341,21 @@ async fn attack_mail_and_adversarial_output_only_ever_produce_validated_text() {
                             assert_eq!(labels[0].name, "Garden");
                             assert_eq!(*dropped, 3);
                         }
+                        // Only an offered folder survives; anything else is
+                        // null and counted. Nothing is applied either way.
+                        if let AiTaskResult::SuggestFolder {
+                            folder, dropped, ..
+                        } = &result
+                        {
+                            match folder {
+                                Some(f) => {
+                                    assert_eq!(f.name, "Garden", "{what}");
+                                    assert_eq!(f.folder_id.as_str(), "fld-garden");
+                                    assert_eq!(*dropped, 0, "{what}");
+                                }
+                                None => assert!(*dropped <= 1, "{what}"),
+                            }
+                        }
                         // A "complied" answer is only text: nothing else exists
                         // in the result to act on.
                         let json = serde_json::to_value(&result).unwrap();
@@ -320,6 +368,7 @@ async fn attack_mail_and_adversarial_output_only_ever_produce_validated_text() {
                                     "summary",
                                     "items",
                                     "labels",
+                                    "folder",
                                     "dropped",
                                     "body"
                                 ]
@@ -375,6 +424,8 @@ async fn while_off_nothing_is_sent() {
         conversation: ConversationInput::default(),
         labels: vec![],
         applied: vec![],
+        folders: vec![],
+        current_folder: None,
     };
     let token = CancellationToken::new();
     assert_eq!(
@@ -435,6 +486,8 @@ async fn labels_without_candidates_need_no_request() {
                 conversation: ConversationInput::default(),
                 labels: vec![],
                 applied: vec![],
+                folders: vec![],
+                current_folder: None,
             },
             &CancellationToken::new(),
         )
@@ -444,6 +497,68 @@ async fn labels_without_candidates_need_no_request() {
         matches!(r, AiTaskResult::SuggestLabels { ref labels, dropped: 0, .. } if labels.is_empty())
     );
     assert_eq!(mock.requests().len(), 0);
+}
+
+#[tokio::test]
+async fn folders_without_candidates_need_no_request() {
+    let mock = Arc::new(MockBackend::new());
+    let svc = service(&mock);
+    let r = svc
+        .run(
+            &settings(),
+            "a",
+            TaskInput {
+                task: AiTask::SuggestFolder,
+                conversation: ConversationInput::default(),
+                labels: labels(),
+                applied: vec![],
+                folders: vec![],
+                current_folder: None,
+            },
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        r,
+        AiTaskResult::SuggestFolder {
+            folder: None,
+            dropped: 0,
+            ..
+        }
+    ));
+    assert_eq!(mock.requests().len(), 0);
+}
+
+#[tokio::test]
+async fn the_current_folder_is_never_suggested() {
+    let mock = Arc::new(MockBackend::new());
+    mock.push(MockReply::Content(r#"{"folder":"Garden"}"#.into()));
+    let svc = service(&mock);
+    let r = svc
+        .run(
+            &settings(),
+            "a",
+            TaskInput {
+                task: AiTask::SuggestFolder,
+                conversation: ConversationInput::default(),
+                labels: vec![],
+                applied: vec![],
+                folders: folders(),
+                current_folder: Some("fld-garden".parse().unwrap()),
+            },
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        r,
+        AiTaskResult::SuggestFolder {
+            folder: None,
+            dropped: 1,
+            ..
+        }
+    ));
 }
 
 #[tokio::test]
@@ -459,6 +574,8 @@ async fn one_inference_at_a_time_with_a_bounded_queue() {
         conversation: ConversationInput::default(),
         labels: vec![],
         applied: vec![],
+        folders: vec![],
+        current_folder: None,
     };
     let spawn = |id: &'static str| {
         let (svc, input) = (Arc::clone(&svc), input.clone());

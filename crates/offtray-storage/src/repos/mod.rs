@@ -19,6 +19,7 @@ pub mod blobs;
 pub mod conversations;
 pub mod correspondents;
 pub mod drafts;
+pub mod folders;
 pub mod mailboxes;
 pub mod messages;
 pub mod push;

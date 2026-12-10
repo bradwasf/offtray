@@ -864,6 +864,50 @@ fn builds_the_provider_message_from_raw_bytes() {
     );
 }
 
+/// Topic signals (ADR 0025): folded, case-insensitive, first field wins,
+/// hostile values neutralised and bounded; the same from both entry points.
+#[test]
+fn topic_signal_headers_are_extracted_bounded() {
+    let auto = format!("Auto-Submitted: {}", "z".repeat(1000));
+    let raw = simple_message(
+        &[
+            "list-id: Weekly",
+            " <weekly.lists.example.org>",
+            "LIST-ID: <second.example.org>",
+            "List-Unsubscribe: <mailto:leave@lists.example.org>",
+            "List-Post: NO (announce only)",
+            "Precedence: \u{1b}[31mbulk",
+            &auto,
+        ],
+        "Body",
+        "text/plain; charset=utf-8",
+    );
+    let h = extract_provider_headers(&raw, &MimeLimits::default()).unwrap();
+    assert_eq!(
+        h.list_id.as_deref(),
+        Some("Weekly <weekly.lists.example.org>")
+    );
+    assert!(h.list_unsubscribe);
+    assert!(!h.list_post);
+    let precedence = h.precedence.clone().unwrap();
+    assert!(!precedence.chars().any(char::is_control), "{precedence:?}");
+    assert!(precedence.ends_with("bulk"));
+    assert!(h.auto_submitted.as_ref().unwrap().len() <= 256);
+    let parsed = parse_message(&raw, &MimeLimits::default()).unwrap();
+    assert_eq!(
+        offtray_mail::mime::provider_headers_from_parsed(&parsed),
+        h,
+        "both entry points agree"
+    );
+    let plain = extract_provider_headers(
+        &simple_message(&[], "Body", "text/plain"),
+        &MimeLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(plain.list_id, None);
+    assert!(!plain.list_unsubscribe && !plain.list_post);
+}
+
 /* -------------------------------------------------------------- fixtures */
 
 #[test]

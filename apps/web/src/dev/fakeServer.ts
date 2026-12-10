@@ -698,6 +698,31 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
         changed('conversations');
         return json(200, result);
       }
+      case 'listFolders':
+        return json(200, { items: db.folderList() });
+      case 'createFolder': {
+        const folder = db.createFolder(body as never);
+        changed('folders');
+        return json(200, folder);
+      }
+      case 'updateFolder': {
+        const folder = db.updateFolder(p.folderId ?? '', body as never);
+        changed('folders');
+        return json(200, folder);
+      }
+      case 'deleteFolder':
+        db.deleteFolder(p.folderId ?? '');
+        changed('folders');
+        return json(204, undefined);
+      case 'createFolderRule': {
+        const result = db.createFolderRule(p.folderId ?? '', body as never);
+        changed('folders');
+        return json(200, result);
+      }
+      case 'deleteFolderRule':
+        db.deleteFolderRule(p.folderId ?? '', p.ruleId ?? '');
+        changed('folders');
+        return json(204, undefined);
       case 'listDrafts':
         return json(200, { items: [...db.drafts.values()] });
       case 'createDraft':
@@ -979,6 +1004,8 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       c.unread = true;
       const last = c.messages[c.messages.length - 1];
       if (last) last.at = Date.now();
+      // Rules run with the sync batch that stores the new message (ADR 0025).
+      db.routeNewMail(c);
       db.convs.sort((a, b) => (b.messages.at(-1)?.at ?? 0) - (a.messages.at(-1)?.at ?? 0));
       emit({ type: 'new_mail', accountId: c.accountId, count: 1 });
     },

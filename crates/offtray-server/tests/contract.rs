@@ -351,6 +351,40 @@ async fn every_route_answers_per_the_contract() {
         .await;
     k.check(RouteName::DeletePushSubscription, &r);
 
+    // App-only folders (ADR 0025): a real folder, a rule, then their removal.
+    let r = call(&app, &server, RouteName::CreateFolder).await;
+    k.check(RouteName::CreateFolder, &r);
+    let folder_id = r.json()["id"].as_str().unwrap().to_owned();
+    let folders = format!("/api/v1/folders/{folder_id}");
+    let r = app
+        .send(
+            &app.req("PATCH", &folders)
+                .json(&json!({ "name": "Paperwork", "position": 0 })),
+        )
+        .await;
+    k.check(RouteName::UpdateFolder, &r);
+    let r = app
+        .post(
+            &format!("{folders}/rules"),
+            &json!({
+                "kind": "sender",
+                "value": "Sender@Example.org",
+                "accountId": server.seed.account_a.to_string(),
+                "applyToExisting": true,
+            }),
+        )
+        .await;
+    k.check(RouteName::CreateFolderRule, &r);
+    let rule_id = r.json()["rule"]["id"].as_str().unwrap().to_owned();
+    let r = call(&app, &server, RouteName::ListFolders).await;
+    k.check(RouteName::ListFolders, &r);
+    let r = app
+        .send(&app.req("DELETE", &format!("{folders}/rules/{rule_id}")))
+        .await;
+    k.check(RouteName::DeleteFolderRule, &r);
+    let r = app.send(&app.req("DELETE", &folders)).await;
+    k.check(RouteName::DeleteFolder, &r);
+
     // Deletions and sign-out last.
     let r = app
         .send(&app.req("DELETE", "/api/v1/auth/pairing-codes"))

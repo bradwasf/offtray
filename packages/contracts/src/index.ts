@@ -10,3 +10,4 @@ export * from './desktop-ipc';
 export * from './provider';
 export * from './search';
 export * from './ai';
+export * from './folders';

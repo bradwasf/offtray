@@ -151,6 +151,24 @@ async fn migrates_a_synthetic_version_1_database_to_head_preserving_data() {
     // Re-opening at head applies nothing.
     let again = Store::open(options(&data, &k, &bk, &clock)).await.unwrap();
     assert!(again.migration().applied.is_empty());
+    again.close().await.unwrap();
+    // Migration 9 backfilled the structured From values; topics stay unknown.
+    let raw = raw_conn(&data.join("mail.db"), &k);
+    let row: (Option<String>, Option<String>, Option<String>) = raw
+        .query_row(
+            "SELECT from_address, from_domain, topic FROM messages WHERE id = 'MSG1'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        row,
+        (
+            Some("ada@example.com".to_owned()),
+            Some("example.com".to_owned()),
+            None
+        )
+    );
 }
 
 #[tokio::test]

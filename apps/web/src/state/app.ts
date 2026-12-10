@@ -4,6 +4,8 @@ import type {
   DraftContent,
   DraftKind,
   EmailAddress,
+  FolderId,
+  FolderRuleKind,
   MailboxId,
   MessageId,
   ViewId,
@@ -16,6 +18,8 @@ import { createStore, useStore } from '../lib/store';
 export type Location =
   | { kind: 'view'; view: ViewId; accountId?: AccountId }
   | { kind: 'mailbox'; mailboxId: MailboxId; accountId: AccountId }
+  /** An app-only folder (ADR 0025): spans every account. */
+  | { kind: 'folder'; folderId: FolderId }
   | { kind: 'search'; q: string; accountId?: AccountId };
 
 export interface Filters {
@@ -78,6 +82,7 @@ export function sameLocation(a: Location, b: Location): boolean {
   if (a.kind === 'view' && b.kind === 'view')
     return a.view === b.view && a.accountId === b.accountId;
   if (a.kind === 'mailbox' && b.kind === 'mailbox') return a.mailboxId === b.mailboxId;
+  if (a.kind === 'folder' && b.kind === 'folder') return a.folderId === b.folderId;
   if (a.kind === 'search' && b.kind === 'search') return a.q === b.q && a.accountId === b.accountId;
   return false;
 }
@@ -149,6 +154,7 @@ export type SettingsSection =
   | 'notifications'
   | 'accounts'
   | 'add-account'
+  | 'folders'
   | 'security'
   | 'hosting'
   | 'install'
@@ -161,11 +167,33 @@ export interface UiState {
   settings: SettingsSection | null;
   compose: (ComposeIntent & { key: number }) | null;
   composeFull: boolean;
-  /** Snooze or move picker for the given targets. */
-  picker: { type: 'snooze' | 'move'; ids: ConversationId[] } | null;
+  /** Snooze, move (provider folder) or app-only folder picker for the given targets. */
+  picker: { type: 'snooze' | 'move' | 'folder'; ids: ConversationId[] } | null;
+  /**
+   * Create (`folderId: null`) or edit an app-only folder. `fileIds`: conversations
+   * to file in the new folder once it exists (from the folder picker).
+   */
+  folderEdit: { folderId: FolderId | null; fileIds?: ConversationId[]; name?: string } | null;
+  /** "Always move mail from …": the routing-rule dialog, prefilled from a message. */
+  routeRule: RouteRuleIntent | null;
+  /** Settings › Folders opens with this folder's rules expanded. */
+  settingsFolderId: FolderId | null;
   searchFocusToken: number;
   /** Narrow layouts: sidebar drawer open. */
   drawer: boolean;
+}
+
+/** A routing rule the owner is about to create, prefilled from what they clicked. */
+export interface RouteRuleIntent {
+  kind: FolderRuleKind;
+  /** Lowercased address, domain or topic. */
+  value: string;
+  /** The account of the message it came from. */
+  accountId: AccountId;
+  /** The sender as the message showed it (display name is untrusted). */
+  sender?: EmailAddress;
+  /** Preselected folder (the AI's suggestion, or the folder being viewed). */
+  folderId?: FolderId;
 }
 
 export const uiStore = createStore<UiState>({
@@ -175,6 +203,9 @@ export const uiStore = createStore<UiState>({
   compose: null,
   composeFull: false,
   picker: null,
+  folderEdit: null,
+  routeRule: null,
+  settingsFolderId: null,
   searchFocusToken: 0,
   drawer: false,
 });

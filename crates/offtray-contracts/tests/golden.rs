@@ -22,6 +22,7 @@ use offtray_contracts::capabilities::*;
 use offtray_contracts::domain::*;
 use offtray_contracts::errors::*;
 use offtray_contracts::events::*;
+use offtray_contracts::folders::*;
 use offtray_contracts::ids::*;
 use offtray_contracts::push::*;
 use offtray_contracts::validate::Validate;
@@ -181,6 +182,20 @@ components! {
     "AiActionItem" => AiActionItem,
     "AiLabelSuggestion" => AiLabelSuggestion,
     "AiTaskResult" => AiTaskResult,
+    "AiFolderSuggestion" => AiFolderSuggestion,
+    // app-only folders
+    "FolderId" => FolderId,
+    "FolderRuleId" => FolderRuleId,
+    "Topic" => Topic,
+    "FolderName" => FolderName,
+    "FolderRuleKind" => FolderRuleKind,
+    "FolderRule" => FolderRule,
+    "Folder" => Folder,
+    "FolderList" => FolderList,
+    "CreateFolderRequest" => CreateFolderRequest,
+    "UpdateFolderRequest" => UpdateFolderRequest,
+    "CreateFolderRuleRequest" => CreateFolderRuleRequest,
+    "CreateFolderRuleResult" => CreateFolderRuleResult,
     // inline route schemas (synthesized names)
     "ListPasskeysResponse" => PasskeyList,
     "ListDevicesResponse" => DeviceList,

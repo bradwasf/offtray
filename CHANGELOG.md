@@ -65,6 +65,16 @@ once it makes releases. There are no releases yet.
   (loopback only, off by default): summaries, action items, label
   suggestions and suggested replies, with prompt-injection fixtures
   (ADR 0019).
+- App-only folders with routing rules (ADR 0025), server side: up to 100
+  folders spanning every account; `sender`, `domain` and `topic` rules (up
+  to 1,000), applied by specificity in the same transaction as the sync
+  batch. `skipInbox` folders leave the Inbox, Unread and Priority views and
+  counts and do not notify. The app-only, undoable `set_folder` action
+  records opt-outs. Topics (`newsletter`, `notification`, `mailing_list`) are
+  detected locally from the `List-*`, `Precedence` and `Auto-Submitted`
+  headers, which the IMAP, Gmail and mock adapters now fetch (Graph reports
+  `unsubscribeEnabled` only). A local AI `suggest_folder` task only
+  suggests. Schema version 9. Nothing is written to any provider.
 - Container image (distroless, non-root, no shell) with a hardened Compose
   example and smoke-test script, a sandboxed systemd unit, and
   `offtray-server healthcheck` and `backup-key`.

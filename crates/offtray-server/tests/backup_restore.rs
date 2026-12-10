@@ -195,6 +195,7 @@ async fn seed(data: &Path, key_dir: &Path) -> Seeded {
                     cc: Vec::new(),
                     bcc: Vec::new(),
                     reply_to: Vec::new(),
+                    ..ProviderMessageHeaders::default()
                 },
                 snippet: Some(format!("snippet {c}")),
                 has_attachments: Some(false),

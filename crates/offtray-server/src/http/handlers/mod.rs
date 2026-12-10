@@ -2,6 +2,7 @@
 //! [`super::dispatch`]; they validate their inputs with the contract types.
 
 mod auth;
+mod folders;
 mod mail;
 mod push;
 
@@ -98,6 +99,13 @@ pub async fn handle(ctx: Ctx) -> HandlerResult {
         R::ListOutbox => mail::list_outbox(&ctx).await,
         R::CancelOutboxItem => mail::cancel_outbox_item(&ctx).await,
         R::ResolveOutboxItem => mail::resolve_outbox_item(&ctx).await,
+        // app-only folders (ADR 0025)
+        R::ListFolders => folders::list_folders(&ctx).await,
+        R::CreateFolder => folders::create_folder(&ctx).await,
+        R::UpdateFolder => folders::update_folder(&ctx).await,
+        R::DeleteFolder => folders::delete_folder(&ctx).await,
+        R::CreateFolderRule => folders::create_folder_rule(&ctx).await,
+        R::DeleteFolderRule => folders::delete_folder_rule(&ctx).await,
         // local AI
         R::GetAiSettings => super::ai::get_ai_settings(&ctx).await,
         R::UpdateAiSettings => super::ai::update_ai_settings(&ctx).await,

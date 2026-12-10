@@ -1,10 +1,11 @@
-import type { ConversationId, Preferences } from '@offtray/contracts';
+import type { ConversationId, Folder, Preferences } from '@offtray/contracts';
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Kbd } from '@offtray/ui';
 import { ChevronRight } from 'lucide-react';
 import { keyLabel } from '../../lib/keyboard';
 import { snoozePresets } from '../../lib/snooze';
+import { qk } from '../../api/queries';
 import { navStore, setUi } from '../../state/app';
 import { canAll, type CommandContext, findSummary, triage } from '../commands/commands';
 
@@ -45,6 +46,13 @@ export function conversationMenu(
     () =>
       void triage(ctx, { type, ids, ...extra });
   const presets = snoozePresets(new Date(), prefs);
+  const inFolder = summaries.filter((s) => s.folderId);
+  const folderNames = new Set(
+    inFolder.map(
+      (s) => ctx.qc.getQueryData<Folder[]>(qk.folders)?.find((f) => f.id === s.folderId)?.name,
+    ),
+  );
+  const onlyFolder = folderNames.size === 1 ? [...folderNames][0] : undefined;
 
   const entries: MenuEntry[] = [
     {
@@ -97,6 +105,27 @@ export function conversationMenu(
       disabled: !canAll(ctx, ids, 'move'),
       run: () => setUi({ picker: { type: 'move', ids } }),
     },
+    {
+      key: 'folder',
+      label: 'Move to folder…',
+      shortcut: 'shift+v',
+      note: 'App-only',
+      run: () => setUi({ picker: { type: 'folder', ids } }),
+    },
+    ...(inFolder.length > 0
+      ? [
+          {
+            key: 'unfolder',
+            label: onlyFolder ? `Remove from ${onlyFolder}` : 'Remove from folder',
+            note: 'App-only',
+            run: go('set_folder', {
+              ids: inFolder.map((s) => s.id),
+              folderId: null,
+              message: onlyFolder ? `Removed from ${onlyFolder}` : 'Removed from folder',
+            }),
+          },
+        ]
+      : []),
     {
       key: 'read',
       label: anyUnread ? 'Mark read' : 'Mark unread',

@@ -11,8 +11,8 @@
 use std::time::Duration;
 
 use offtray_ai::{
-    AiError, AiService, ConversationInput, EndpointError, LabelChoice, MailMessage, TaskInput,
-    body_text,
+    AiError, AiService, ConversationInput, EndpointError, FolderChoice, LabelChoice, MailMessage,
+    TaskInput, body_text,
 };
 use offtray_contracts::ai::{AiModelList, AiSettings, AiTask, AiTaskPath, AiTaskRequest};
 use offtray_contracts::domain::{ConversationDetail, EmailAddress};
@@ -211,6 +211,23 @@ pub async fn run_ai_task(ctx: &Ctx) -> HandlerResult {
     } else {
         (Vec::new(), Vec::new())
     };
+    // suggest_folder chooses among the app-only folders (ADR 0025); the
+    // result is only a suggestion the owner applies with `set_folder`.
+    let folders = if req.task == AiTask::SuggestFolder {
+        ctx.state
+            .store
+            .read(|rx| rx.folders().list())
+            .await?
+            .into_iter()
+            .map(|f| FolderChoice {
+                folder_id: f.id,
+                name: f.name.0,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let current_folder = detail.conversation.folder_id.clone();
     let conversation = conversation_text(ctx, &detail).await;
     let result = ctx
         .state
@@ -223,6 +240,8 @@ pub async fn run_ai_task(ctx: &Ctx) -> HandlerResult {
                 conversation,
                 labels,
                 applied,
+                folders,
+                current_folder,
             },
             &ctx.state.shutdown,
         )

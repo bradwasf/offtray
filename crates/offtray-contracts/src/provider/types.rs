@@ -63,6 +63,91 @@ pub struct ProviderMessageHeaders {
     pub cc: Vec<EmailAddress>,
     pub bcc: Vec<EmailAddress>,
     pub reply_to: Vec<EmailAddress>,
+    /// `List-Id` (RFC 2919), bounded by [`header_signal`].
+    #[serde(default)]
+    pub list_id: Option<String>,
+    /// `List-Unsubscribe` (RFC 2369) is present (Graph: `unsubscribeEnabled`).
+    #[serde(default)]
+    pub list_unsubscribe: bool,
+    /// `List-Post` (RFC 2369) is present and not `NO`.
+    #[serde(default)]
+    pub list_post: bool,
+    /// `Precedence`, bounded by [`header_signal`].
+    #[serde(default)]
+    pub precedence: Option<String>,
+    /// `Auto-Submitted` (RFC 3834), bounded by [`header_signal`].
+    #[serde(default)]
+    pub auto_submitted: Option<String>,
+}
+
+/// Longest kept header signal value, in bytes.
+pub const HEADER_SIGNAL_MAX: usize = 256;
+
+/// The header fields that carry the topic signals (ADR 0025), as adapters
+/// request them.
+pub const SIGNAL_HEADERS: [&str; 5] = [
+    "List-Id",
+    "List-Unsubscribe",
+    "List-Post",
+    "Precedence",
+    "Auto-Submitted",
+];
+
+/// A header signal value made safe to keep: control characters replaced by
+/// spaces, trimmed, cut to [`HEADER_SIGNAL_MAX`] bytes on a character
+/// boundary. `None` when nothing is left.
+pub fn header_signal(raw: &str) -> Option<String> {
+    let mut out = String::new();
+    for c in raw.chars() {
+        let c = if c.is_control() { ' ' } else { c };
+        if out.len() + c.len_utf8() > HEADER_SIGNAL_MAX {
+            break;
+        }
+        out.push(c);
+    }
+    let trimmed = out.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+/// RFC 2369: `List-Post: NO` means posting is not allowed (an announcement
+/// list); any other present value is a postable list.
+pub fn list_post_allows(raw: &str) -> bool {
+    let value = raw.trim();
+    // `NO` may carry a comment: `NO (posting not allowed on this list)`.
+    let first = value
+        .split(|c: char| c.is_whitespace() || c == '(')
+        .next()
+        .unwrap_or_default();
+    !value.is_empty() && !first.eq_ignore_ascii_case("no")
+}
+
+impl ProviderMessageHeaders {
+    /// Record one header field if it is a topic signal (name compared
+    /// ignoring case). The first occurrence of a field wins. Returns true
+    /// when `name` is a signal header.
+    pub fn apply_signal(&mut self, name: &str, value: &str) -> bool {
+        let name = name.trim();
+        if name.eq_ignore_ascii_case("list-id") {
+            if self.list_id.is_none() {
+                self.list_id = header_signal(value);
+            }
+        } else if name.eq_ignore_ascii_case("list-unsubscribe") {
+            self.list_unsubscribe |= !value.trim().is_empty();
+        } else if name.eq_ignore_ascii_case("list-post") {
+            self.list_post |= list_post_allows(value);
+        } else if name.eq_ignore_ascii_case("precedence") {
+            if self.precedence.is_none() {
+                self.precedence = header_signal(value);
+            }
+        } else if name.eq_ignore_ascii_case("auto-submitted") {
+            if self.auto_submitted.is_none() {
+                self.auto_submitted = header_signal(value);
+            }
+        } else {
+            return false;
+        }
+        true
+    }
 }
 
 /// Message metadata as reported by the provider. For `folders` providers each
@@ -449,3 +534,45 @@ validated_string!(
     is_secret_key,
     "expected 1-128 characters of a-z, 0-9, '.', '_', '/' or '-', starting with a letter or digit"
 );
+
+#[cfg(test)]
+mod signal_tests {
+    use super::*;
+
+    #[test]
+    fn signals_are_bounded_and_first_wins() {
+        let mut h = ProviderMessageHeaders::default();
+        assert!(h.apply_signal(" LIST-ID ", "<a.example.org>"));
+        assert!(h.apply_signal("List-Id", "<b.example.org>"));
+        assert_eq!(h.list_id.as_deref(), Some("<a.example.org>"));
+        assert!(!h.apply_signal("X-List-Id", "<c.example.org>"));
+        assert!(!h.apply_signal("Subject", "List-Id: spoof"));
+        assert!(h.apply_signal("List-Unsubscribe", "   "));
+        assert!(!h.list_unsubscribe);
+        assert!(h.apply_signal("list-unsubscribe", "<https://example.org/u>"));
+        assert!(h.list_unsubscribe);
+        assert!(h.apply_signal("Precedence", "\u{0}\u{7}\r\n"));
+        assert_eq!(h.precedence, None, "only control characters: absent");
+        assert!(h.apply_signal("Precedence", "bulk\u{1b}"));
+        assert_eq!(h.precedence.as_deref(), Some("bulk"));
+        let huge = "é".repeat(1000);
+        assert!(h.apply_signal("Auto-Submitted", &huge));
+        let kept = h.auto_submitted.unwrap_or_default();
+        assert!(!kept.is_empty() && kept.len() <= HEADER_SIGNAL_MAX);
+        assert!(kept.chars().all(|c| c == 'é'));
+    }
+
+    #[test]
+    fn list_post_no_is_not_postable() {
+        assert!(list_post_allows("<mailto:dev@lists.example.org>"));
+        assert!(!list_post_allows("NO"));
+        assert!(!list_post_allows(" no (posting not allowed)"));
+        assert!(!list_post_allows("No(comment)"));
+        assert!(!list_post_allows(""));
+        assert!(list_post_allows("nothing-like-no"));
+        let mut h = ProviderMessageHeaders::default();
+        h.apply_signal("List-Post", "NO");
+        h.apply_signal("List-Post", "<mailto:x@example.org>");
+        assert!(h.list_post, "any postable List-Post field counts");
+    }
+}

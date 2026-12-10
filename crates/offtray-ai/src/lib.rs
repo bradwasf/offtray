@@ -18,7 +18,8 @@
 //! - **Mail as data** ([`prompt`]): fixed system rules, mail between
 //!   nonce-bearing markers, hidden characters removed, sizes bounded.
 //! - **Strict output** ([`output`]): exact JSON shapes, bounded lengths,
-//!   labels only from the allowed set, tool calls refused, plain text only.
+//!   labels and folders only from the allowed set, tool calls refused, plain
+//!   text only.
 //! - **Bounded** ([`service`]): one inference at a time, a small queue,
 //!   timeouts, cancellation, response size caps, short `keep_alive`.
 //! - **Private**: nothing is persisted, and prompts, outputs and mail are
@@ -29,7 +30,7 @@
 //! - [`AiService`]: `check_settings`, `list_models`, `run`, `cancel`.
 //! - [`OllamaClient`] (the real [`Backend`]) and [`MockBackend`].
 //! - [`LoopbackEndpoint`], [`ConversationInput`], [`MailMessage`],
-//!   [`LabelChoice`], [`body_text`], [`AiError`].
+//!   [`LabelChoice`], [`FolderChoice`], [`Choices`], [`body_text`], [`AiError`].
 
 pub mod client;
 pub mod endpoint;
@@ -48,5 +49,7 @@ pub use client::{
 pub use endpoint::{EndpointError, LoopbackEndpoint};
 pub use error::AiError;
 pub use mock::{MockBackend, MockReply};
-pub use prompt::{ConversationInput, LabelChoice, MailMessage, PromptLimits, body_text};
+pub use prompt::{
+    Choices, ConversationInput, FolderChoice, LabelChoice, MailMessage, PromptLimits, body_text,
+};
 pub use service::{AiService, DEFAULT_QUEUE, NonceSource, TaskInput};

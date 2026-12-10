@@ -256,6 +256,26 @@
           "priority": "low",
           "type": "set_priority"
         }
+      },
+      {
+        "name": "file in folder",
+        "value": {
+          "conversationIds": ["01JK3V7Q9ZCONV000000000001"],
+          "folderId": "01JK3V7Q9ZFLDR000000000001",
+          "messageIds": [],
+          "operationId": "op_7f3c9a1e-5b2d-4c8e-9f10-2a3b4c5d6e7f",
+          "type": "set_folder"
+        }
+      },
+      {
+        "name": "take out of folder",
+        "value": {
+          "conversationIds": ["01JK3V7Q9ZCONV000000000001"],
+          "folderId": null,
+          "messageIds": [],
+          "operationId": "op_7f3c9a1e-5b2d-4c8e-9f10-2a3b4c5d6e7f",
+          "type": "set_folder"
+        }
       }
     ],
     "ActionResult": [
@@ -293,6 +313,12 @@
         "value": { "due": "Friday noon", "text": "Send the revised floor plan" }
       },
       { "name": "no due", "value": { "due": null, "text": "Confirm the venue" } }
+    ],
+    "AiFolderSuggestion": [
+      {
+        "name": "folder",
+        "value": { "folderId": "01JK3V7Q9ZFLDR000000000001", "name": "Newsletters" }
+      }
     ],
     "AiLabelSuggestion": [
       {
@@ -359,6 +385,14 @@
           "task": "summarize",
           "taskId": "op_7f3c9a1e-5b2d-4c8e-9f10-2a3b4c5d6e7f"
         }
+      },
+      {
+        "name": "folder",
+        "value": {
+          "conversationId": "01JK3V7Q9ZCONV000000000001",
+          "task": "suggest_folder",
+          "taskId": "op_7f3c9a1e-5b2d-4c8e-9f10-2a3b4c5d6e7f"
+        }
       }
     ],
     "AiTaskResult": [
@@ -400,6 +434,26 @@
           "inputTruncated": false,
           "model": "synthetic-model:8b",
           "task": "draft_reply"
+        }
+      },
+      {
+        "name": "folder",
+        "value": {
+          "dropped": 0,
+          "folder": { "folderId": "01JK3V7Q9ZFLDR000000000001", "name": "Newsletters" },
+          "inputTruncated": false,
+          "model": "synthetic-model:8b",
+          "task": "suggest_folder"
+        }
+      },
+      {
+        "name": "no folder",
+        "value": {
+          "dropped": 1,
+          "folder": null,
+          "inputTruncated": false,
+          "model": "synthetic-model:8b",
+          "task": "suggest_folder"
         }
       }
     ],
@@ -447,6 +501,7 @@
             "accountId": "01JK3V7Q9ZACCT000000000001",
             "draftCount": 0,
             "failed": false,
+            "folderId": "01JK3V7Q9ZFLDR000000000001",
             "hasAttachments": true,
             "id": "01JK3V7Q9ZCONV000000000001",
             "lastMessageAt": "2026-01-31T10:15:42.123Z",
@@ -499,6 +554,7 @@
               "starred": false,
               "subject": "Quarterly planning notes",
               "to": [{ "address": "bob@example.org", "name": null }],
+              "topic": "newsletter",
               "unread": true
             },
             {
@@ -523,6 +579,7 @@
               "starred": false,
               "subject": "",
               "to": [],
+              "topic": null,
               "unread": false
             }
           ]
@@ -555,6 +612,14 @@
         "canonical": { "limit": 50, "view": "unread" },
         "name": "default limit",
         "value": { "view": "unread" }
+      },
+      {
+        "name": "folder",
+        "value": {
+          "accountId": "01JK3V7Q9ZACCT000000000001",
+          "folderId": "01JK3V7Q9ZFLDR000000000001",
+          "limit": 50
+        }
       }
     ],
     "ConversationPage": [
@@ -566,6 +631,7 @@
               "accountId": "01JK3V7Q9ZACCT000000000001",
               "draftCount": 0,
               "failed": false,
+              "folderId": "01JK3V7Q9ZFLDR000000000001",
               "hasAttachments": true,
               "id": "01JK3V7Q9ZCONV000000000001",
               "lastMessageAt": "2026-01-31T10:15:42.123Z",
@@ -589,6 +655,7 @@
               "accountId": "01JK3V7Q9ZACCT000000000001",
               "draftCount": 0,
               "failed": true,
+              "folderId": null,
               "hasAttachments": false,
               "id": "01JK3V7Q9ZCONV000000000002",
               "lastMessageAt": "2026-01-31T10:15:42.123Z",
@@ -618,6 +685,7 @@
           "accountId": "01JK3V7Q9ZACCT000000000001",
           "draftCount": 0,
           "failed": false,
+          "folderId": "01JK3V7Q9ZFLDR000000000001",
           "hasAttachments": true,
           "id": "01JK3V7Q9ZCONV000000000001",
           "lastMessageAt": "2026-01-31T10:15:42.123Z",
@@ -644,6 +712,7 @@
           "accountId": "01JK3V7Q9ZACCT000000000001",
           "draftCount": 0,
           "failed": true,
+          "folderId": null,
           "hasAttachments": false,
           "id": "01JK3V7Q9ZCONV000000000002",
           "lastMessageAt": "2026-01-31T10:15:42.123Z",
@@ -766,6 +835,54 @@
       {
         "name": "empty content",
         "value": { "accountId": "01JK3V7Q9ZACCT000000000001", "content": {}, "kind": "new" }
+      }
+    ],
+    "CreateFolderRequest": [
+      {
+        "canonical": { "colorIndex": 0, "name": "Receipts", "skipInbox": false },
+        "name": "default colour",
+        "value": { "name": "Receipts", "skipInbox": false }
+      },
+      {
+        "name": "everything",
+        "value": { "colorIndex": 4, "name": "Newsletters", "skipInbox": true }
+      }
+    ],
+    "CreateFolderRuleRequest": [
+      {
+        "canonical": {
+          "accountId": null,
+          "applyToExisting": false,
+          "kind": "domain",
+          "value": "shop.example.com"
+        },
+        "name": "domain, default",
+        "value": { "accountId": null, "kind": "domain", "value": "shop.example.com" }
+      },
+      {
+        "name": "sender, apply",
+        "value": {
+          "accountId": "01JK3V7Q9ZACCT000000000001",
+          "applyToExisting": true,
+          "kind": "sender",
+          "value": "news@example.org"
+        }
+      }
+    ],
+    "CreateFolderRuleResult": [
+      {
+        "name": "filed",
+        "value": {
+          "filedConversations": 12,
+          "rule": {
+            "accountId": "01JK3V7Q9ZACCT000000000001",
+            "createdAt": "2025-11-02T23:59:59.999Z",
+            "folderId": "01JK3V7Q9ZFLDR000000000001",
+            "id": "01JK3V7Q9ZFRUL000000000001",
+            "kind": "sender",
+            "value": "news@example.org"
+          }
+        }
       }
     ],
     "Cursor": [
@@ -951,6 +1068,133 @@
       { "name": "pairing", "value": { "code": "K7QF-2M9X-TD4P", "deviceName": "Phone browser" } }
     ],
     "ErrorCategory": [{ "name": "one", "value": "invalid_cursor" }],
+    "Folder": [
+      {
+        "name": "with rules",
+        "value": {
+          "colorIndex": 4,
+          "createdAt": "2025-11-02T23:59:59.999Z",
+          "id": "01JK3V7Q9ZFLDR000000000001",
+          "name": "Newsletters",
+          "position": 0,
+          "rules": [
+            {
+              "accountId": "01JK3V7Q9ZACCT000000000001",
+              "createdAt": "2025-11-02T23:59:59.999Z",
+              "folderId": "01JK3V7Q9ZFLDR000000000001",
+              "id": "01JK3V7Q9ZFRUL000000000001",
+              "kind": "sender",
+              "value": "news@example.org"
+            },
+            {
+              "accountId": null,
+              "createdAt": "2026-01-31T09:30:00.000Z",
+              "folderId": "01JK3V7Q9ZFLDR000000000001",
+              "id": "01JK3V7Q9ZFRUL000000000002",
+              "kind": "topic",
+              "value": "newsletter"
+            }
+          ],
+          "skipInbox": true,
+          "totalCount": 41,
+          "unreadCount": 5,
+          "updatedAt": "2026-01-31T09:30:00.000Z"
+        }
+      },
+      {
+        "name": "empty",
+        "value": {
+          "colorIndex": 0,
+          "createdAt": "2026-01-31T09:30:00.000Z",
+          "id": "01JK3V7Q9ZFLDR000000000002",
+          "name": "Receipts",
+          "position": 1,
+          "rules": [],
+          "skipInbox": false,
+          "totalCount": 0,
+          "unreadCount": 0,
+          "updatedAt": "2026-01-31T09:30:00.000Z"
+        }
+      }
+    ],
+    "FolderId": [{ "name": "ulid", "value": "01JK3V7Q9ZFLDR000000000001" }],
+    "FolderList": [
+      {
+        "name": "two",
+        "value": {
+          "items": [
+            {
+              "colorIndex": 4,
+              "createdAt": "2025-11-02T23:59:59.999Z",
+              "id": "01JK3V7Q9ZFLDR000000000001",
+              "name": "Newsletters",
+              "position": 0,
+              "rules": [
+                {
+                  "accountId": "01JK3V7Q9ZACCT000000000001",
+                  "createdAt": "2025-11-02T23:59:59.999Z",
+                  "folderId": "01JK3V7Q9ZFLDR000000000001",
+                  "id": "01JK3V7Q9ZFRUL000000000001",
+                  "kind": "sender",
+                  "value": "news@example.org"
+                },
+                {
+                  "accountId": null,
+                  "createdAt": "2026-01-31T09:30:00.000Z",
+                  "folderId": "01JK3V7Q9ZFLDR000000000001",
+                  "id": "01JK3V7Q9ZFRUL000000000002",
+                  "kind": "topic",
+                  "value": "newsletter"
+                }
+              ],
+              "skipInbox": true,
+              "totalCount": 41,
+              "unreadCount": 5,
+              "updatedAt": "2026-01-31T09:30:00.000Z"
+            },
+            {
+              "colorIndex": 0,
+              "createdAt": "2026-01-31T09:30:00.000Z",
+              "id": "01JK3V7Q9ZFLDR000000000002",
+              "name": "Receipts",
+              "position": 1,
+              "rules": [],
+              "skipInbox": false,
+              "totalCount": 0,
+              "unreadCount": 0,
+              "updatedAt": "2026-01-31T09:30:00.000Z"
+            }
+          ]
+        }
+      }
+    ],
+    "FolderName": [{ "name": "one", "value": "Receipts" }],
+    "FolderRule": [
+      {
+        "name": "sender, one account",
+        "value": {
+          "accountId": "01JK3V7Q9ZACCT000000000001",
+          "createdAt": "2025-11-02T23:59:59.999Z",
+          "folderId": "01JK3V7Q9ZFLDR000000000001",
+          "id": "01JK3V7Q9ZFRUL000000000001",
+          "kind": "sender",
+          "value": "news@example.org"
+        }
+      },
+      {
+        "name": "topic, every account",
+        "value": {
+          "accountId": null,
+          "createdAt": "2026-01-31T09:30:00.000Z",
+          "folderId": "01JK3V7Q9ZFLDR000000000001",
+          "id": "01JK3V7Q9ZFRUL000000000002",
+          "kind": "topic",
+          "value": "newsletter"
+        }
+      }
+    ],
+    "FolderRuleId": [{ "name": "ulid", "value": "01JK3V7Q9ZFRUL000000000001" }],
+    "FolderRuleKind": [{ "name": "one", "value": "domain" }],
     "GetAttachmentQuery": [
       { "name": "download", "value": {} },
       { "name": "inline", "value": { "inline": "false" } }
@@ -1330,6 +1574,7 @@
           "starred": false,
           "subject": "Quarterly planning notes",
           "to": [{ "address": "bob@example.org", "name": null }],
+          "topic": "newsletter",
           "unread": true
         }
       },
@@ -1357,6 +1602,7 @@
           "starred": false,
           "subject": "",
           "to": [],
+          "topic": null,
           "unread": false
         }
       }
@@ -1980,6 +2226,7 @@
               "accountId": "01JK3V7Q9ZACCT000000000001",
               "draftCount": 0,
               "failed": false,
+              "folderId": "01JK3V7Q9ZFLDR000000000001",
               "hasAttachments": true,
               "id": "01JK3V7Q9ZCONV000000000001",
               "lastMessageAt": "2026-01-31T10:15:42.123Z",
@@ -2111,6 +2358,15 @@
           "accountId": null,
           "conversationIds": null,
           "scope": "preferences",
+          "type": "changed"
+        }
+      },
+      {
+        "name": "folders changed",
+        "value": {
+          "accountId": null,
+          "conversationIds": null,
+          "scope": "folders",
           "type": "changed"
         }
       },
@@ -2304,6 +2560,7 @@
         }
       }
     ],
+    "Topic": [{ "name": "one", "value": "mailing_list" }],
     "TransportSecurity": [{ "name": "one", "value": "starttls" }],
     "UpdateAccountBody": [
       { "name": "empty", "value": {} },
@@ -2327,6 +2584,14 @@
           },
           "expectedRevision": 3
         }
+      }
+    ],
+    "UpdateFolderRequest": [
+      { "name": "rename", "value": { "name": "Reading" } },
+      { "name": "skip inbox", "value": { "skipInbox": true } },
+      {
+        "name": "everything",
+        "value": { "colorIndex": 2, "name": "Reading", "position": 0, "skipInbox": false }
       }
     ],
     "UpdateHostConfig": [
@@ -2384,6 +2649,7 @@
         "name": "counts",
         "value": {
           "accounts": { "01JK3V7Q9ZACCT000000000001": 9, "01JK3V7Q9ZACCT000000000002": 3 },
+          "folders": { "01JK3V7Q9ZFLDR000000000001": 5, "01JK3V7Q9ZFLDR000000000002": 0 },
           "totals": { "drafts": 1, "pinned": 2, "scheduled": 0, "snoozed": 4 },
           "unified": { "inbox": 12, "priority": 2, "unread": 30 }
         }

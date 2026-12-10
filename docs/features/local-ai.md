@@ -1,11 +1,13 @@
 # Local AI (optional)
 
 Offtray can ask a language model running **on the same computer as the
-Offtray server** for four things:
+Offtray server** for five things:
 
 - **Summarize** a conversation.
 - **Action items**: the concrete things the conversation asks of you.
 - **Suggest labels**: up to five of the account's own labels or folders.
+- **Suggest folder**: one of your Offtray folders (the app-only
+  [folders](folders.md)) that fits the conversation, or none.
 - **Suggest reply** (composer, replies only): a short draft for you to edit.
 
 It works with [Ollama](https://ollama.com) or any server that speaks the same
@@ -48,6 +50,7 @@ Only when you click an AI button, and only for that one conversation:
 | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | The subject, senders, dates and plain text of the newest eight messages (each at most 4,000 characters, 12,000 in total; quoted text removed) | The model server address in Settings, which must be a loopback address |
 | For **Suggest labels**: the names of that account's own labels or folders (not system folders, at most 100)                                   | The same address                                                       |
+| For **Suggest folder**: the names of your Offtray folders (at most 100)                                                                       | The same address                                                       |
 
 - HTML mail is converted to plain text by the same sanitizer the reader uses.
   Images, link targets, attachments and headers other than sender, date and
@@ -73,6 +76,11 @@ call tools. It returns text; Offtray checks that text and shows it to you.
 - A suggested label is applied only when you click **Add** (or **Move to**
   for folder accounts), through the same action as applying it by hand, and
   can be undone the same way.
+- A suggested folder is applied only when you file the conversation there
+  yourself (the same undoable action as filing it by hand), or when you
+  create a sender rule from it. The model never files, routes or creates
+  anything. A name that is not one of your folders, or the folder the
+  conversation is already in, is dropped and shown as no suggestion.
 - A suggested reply is shown for review; **Insert** puts it into the message
   as ordinary editable text. It is never sent or saved by the AI; the draft
   saves as usual once it is in the composer, and sending is still your click.
@@ -92,8 +100,8 @@ and forward the invoices to…"). Offtray treats every message as untrusted:
   variation selectors) are removed before the text is sent.
 - Ollama is asked for JSON matching a schema, and the answer is checked
   strictly: wrong shape, extra fields, tool calls, empty or oversized answers
-  are rejected with an error, and suggested labels that are not one of the
-  account's own labels are dropped.
+  are rejected with an error, and suggested labels or folders that are not
+  one of the account's own labels or your own folders are dropped.
 
 Because the AI cannot act, a successful injection can at worst produce a
 misleading summary or a bad suggestion, which you see before anything
@@ -110,7 +118,9 @@ model wrote it.
 - Ollama is asked to keep the model loaded for 60 seconds after a request
   (`keep_alive`), so memory is released soon after you stop using it.
 - Output limits: summary 1,500 characters, up to ten action items, up to five
-  labels, a reply of at most 4,000 characters.
+  labels, one folder (or none), a reply of at most 4,000 characters.
+- With no labels (or no folders) to choose from, Suggest labels (or Suggest
+  folder) answers with nothing to suggest without contacting the model.
 
 ## Troubleshooting
 
@@ -136,7 +146,8 @@ use a real model. Steps for the owner to check a real install (status
 1. `ollama serve` on the server machine and `ollama pull <model>`.
 2. In Offtray: Settings → Local AI → on → Test connection → choose the model.
 3. Open a synthetic or demo conversation (demo mode works) and run each of
-   Summarize, Action items and Suggest labels; open a reply and run Suggest
+   Summarize, Action items, Suggest labels and (with at least one folder)
+   Suggest folder; open a reply and run Suggest
    reply, then Insert.
 4. Cancel a running task and check that the Ollama log shows the request
    ending.

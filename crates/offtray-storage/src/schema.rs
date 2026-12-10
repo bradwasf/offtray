@@ -635,3 +635,59 @@ CREATE TABLE draft_provider_deletes (
 CREATE INDEX draft_provider_deletes_due
   ON draft_provider_deletes (next_attempt_at) WHERE state = 'pending';
 ";
+
+/// Migration 9: app-only folders and routing rules (ADR 0025).
+///
+/// - `messages.topic`: the topic detected from headers when the message was
+///   first stored (`NULL` for mail stored before, never backfilled).
+///   `messages.from_address` / `from_domain`: the first From address and its
+///   domain, lowercased, the structured values rules match (backfilled from
+///   `from_json` by the migration).
+/// - `folders`: name (unique ignoring case through `name_key`), colour,
+///   position and `skip_inbox`.
+/// - `folder_rules`: `(kind, value, account)` is unique, with `NULL`
+///   (every account) as one value. Deleted with their folder or account.
+/// - `conversation_folders`: at most one row per conversation. `folder_id`
+///   `NULL` is an opt-out (taken out of a folder by hand). Deleted with the
+///   conversation (and so with the account) or the folder.
+pub(crate) const MIGRATION_FOLDERS: &str = r"
+ALTER TABLE messages ADD COLUMN topic TEXT
+  CHECK (topic IS NULL OR topic IN ('newsletter','notification','mailing_list'));
+ALTER TABLE messages ADD COLUMN from_address TEXT;
+ALTER TABLE messages ADD COLUMN from_domain TEXT;
+
+CREATE TABLE folders (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  color_index INTEGER NOT NULL DEFAULT 0 CHECK (color_index BETWEEN 0 AND 7),
+  skip_inbox INTEGER NOT NULL DEFAULT 0 CHECK (skip_inbox IN (0,1)),
+  position INTEGER NOT NULL CHECK (position >= 0),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX folders_name_key ON folders (name_key);
+CREATE INDEX folders_position ON folders (position, id);
+
+CREATE TABLE folder_rules (
+  id TEXT PRIMARY KEY,
+  folder_id TEXT NOT NULL REFERENCES folders (id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('sender','domain','topic')),
+  value TEXT NOT NULL CHECK (length(value) BETWEEN 1 AND 320),
+  account_id TEXT REFERENCES accounts (id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX folder_rules_match ON folder_rules (kind, value, coalesce(account_id, ''));
+CREATE INDEX folder_rules_folder ON folder_rules (folder_id, created_at, id);
+CREATE INDEX folder_rules_account ON folder_rules (account_id) WHERE account_id IS NOT NULL;
+
+CREATE TABLE conversation_folders (
+  conversation_id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL,
+  folder_id TEXT REFERENCES folders (id) ON DELETE CASCADE,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY (conversation_id, account_id) REFERENCES conversations (id, account_id) ON DELETE CASCADE
+) STRICT;
+CREATE INDEX conversation_folders_folder
+  ON conversation_folders (folder_id, conversation_id) WHERE folder_id IS NOT NULL;
+";

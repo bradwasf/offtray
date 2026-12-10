@@ -8,18 +8,23 @@
 //!   cut;
 //! - label names are mapped onto the offered labels (exact match, then
 //!   case-insensitive); anything else, and labels the conversation already
-//!   has, are dropped and counted.
+//!   has, are dropped and counted;
+//! - a folder name is mapped the same way onto the offered folders; any
+//!   other name, or the folder the conversation is already in, becomes
+//!   `null` with `dropped: 1`.
 //!
 //! The result is data for display as plain text. Nothing here, or anywhere
 //! in this crate, can act on it.
 
-use offtray_contracts::MailboxId;
-use offtray_contracts::ai::{AiActionItem, AiLabelSuggestion, AiTask, AiTaskResult};
+use offtray_contracts::ai::{
+    AiActionItem, AiFolderSuggestion, AiLabelSuggestion, AiTask, AiTaskResult,
+};
+use offtray_contracts::{FolderId, MailboxId};
 use serde::Deserialize;
 
 use crate::client::ChatReply;
 use crate::error::AiError;
-use crate::prompt::LabelChoice;
+use crate::prompt::{FolderChoice, LabelChoice};
 use crate::text::{clean_line, clean_multiline, utf16_len};
 
 /// Largest model output accepted.
@@ -52,6 +57,14 @@ struct LabelsOut {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct FolderOut {
+    /// Required (explicit `null` for none): a missing key is refused.
+    #[serde(deserialize_with = "Option::deserialize")]
+    folder: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ReplyOut {
     body: String,
 }
@@ -66,6 +79,10 @@ pub struct OutputContext<'a> {
     pub labels: &'a [LabelChoice],
     /// Labels or folders the conversation already carries.
     pub applied: &'a [MailboxId],
+    /// The app-only folders offered in the prompt.
+    pub folders: &'a [FolderChoice],
+    /// The app-only folder the conversation is already in.
+    pub current_folder: Option<&'a FolderId>,
 }
 
 fn parse<T: for<'de> Deserialize<'de>>(content: &str) -> Result<T, AiError> {
@@ -125,40 +142,8 @@ pub fn validate(reply: &ChatReply, ctx: &OutputContext<'_>) -> Result<AiTaskResu
                 items,
             }
         }
-        AiTask::SuggestLabels => {
-            let out: LabelsOut = parse(&reply.content)?;
-            if out.labels.len() > 5 {
-                return Err(AiError::InvalidOutput("too_many"));
-            }
-            let mut labels: Vec<AiLabelSuggestion> = Vec::new();
-            let mut dropped = 0u64;
-            for raw in out.labels {
-                let name = clean_line(&raw);
-                let found = ctx.labels.iter().find(|l| l.name == name).or_else(|| {
-                    ctx.labels
-                        .iter()
-                        .find(|l| l.name.to_lowercase() == name.to_lowercase())
-                });
-                match found {
-                    Some(l)
-                        if !ctx.applied.contains(&l.mailbox_id)
-                            && !labels.iter().any(|x| x.mailbox_id == l.mailbox_id) =>
-                    {
-                        labels.push(AiLabelSuggestion {
-                            mailbox_id: l.mailbox_id.clone(),
-                            name: l.name.clone(),
-                        });
-                    }
-                    _ => dropped += 1,
-                }
-            }
-            AiTaskResult::SuggestLabels {
-                model,
-                input_truncated,
-                labels,
-                dropped,
-            }
-        }
+        AiTask::SuggestLabels => labels(&reply.content, ctx, model)?,
+        AiTask::SuggestFolder => folder(&reply.content, ctx, model)?,
         AiTask::DraftReply => {
             let out: ReplyOut = parse(&reply.content)?;
             AiTaskResult::DraftReply {
@@ -167,6 +152,75 @@ pub fn validate(reply: &ChatReply, ctx: &OutputContext<'_>) -> Result<AiTaskResu
                 body: bounded(clean_multiline(&out.body), 4000, "empty")?,
             }
         }
+    })
+}
+
+fn labels(content: &str, ctx: &OutputContext<'_>, model: String) -> Result<AiTaskResult, AiError> {
+    let out: LabelsOut = parse(content)?;
+    if out.labels.len() > 5 {
+        return Err(AiError::InvalidOutput("too_many"));
+    }
+    let mut labels: Vec<AiLabelSuggestion> = Vec::new();
+    let mut dropped = 0u64;
+    for raw in out.labels {
+        let name = clean_line(&raw);
+        let found = ctx.labels.iter().find(|l| l.name == name).or_else(|| {
+            ctx.labels
+                .iter()
+                .find(|l| l.name.to_lowercase() == name.to_lowercase())
+        });
+        match found {
+            Some(l)
+                if !ctx.applied.contains(&l.mailbox_id)
+                    && !labels.iter().any(|x| x.mailbox_id == l.mailbox_id) =>
+            {
+                labels.push(AiLabelSuggestion {
+                    mailbox_id: l.mailbox_id.clone(),
+                    name: l.name.clone(),
+                });
+            }
+            _ => dropped += 1,
+        }
+    }
+    Ok(AiTaskResult::SuggestLabels {
+        model,
+        input_truncated: ctx.input_truncated,
+        labels,
+        dropped,
+    })
+}
+
+/// One offered folder or `null`; any other name, or the conversation's
+/// current folder, is dropped (`null`, `dropped: 1`).
+fn folder(content: &str, ctx: &OutputContext<'_>, model: String) -> Result<AiTaskResult, AiError> {
+    let out: FolderOut = parse(content)?;
+    let (folder, dropped) = match out.folder.map(|raw| clean_line(&raw)) {
+        None => (None, 0),
+        Some(name) if name.is_empty() => (None, 0),
+        Some(name) => match find_folder(ctx.folders, &name) {
+            Some(f) if ctx.current_folder != Some(&f.folder_id) => (
+                Some(AiFolderSuggestion {
+                    folder_id: f.folder_id.clone(),
+                    name: f.name.clone(),
+                }),
+                0,
+            ),
+            _ => (None, 1),
+        },
+    };
+    Ok(AiTaskResult::SuggestFolder {
+        model,
+        input_truncated: ctx.input_truncated,
+        folder,
+        dropped,
+    })
+}
+
+/// An offered folder by exact name, then ignoring case.
+fn find_folder<'a>(folders: &'a [FolderChoice], name: &str) -> Option<&'a FolderChoice> {
+    folders.iter().find(|f| f.name == name).or_else(|| {
+        let lower = name.to_lowercase();
+        folders.iter().find(|f| f.name.to_lowercase() == lower)
     })
 }
 
@@ -189,6 +243,8 @@ mod tests {
             input_truncated: false,
             labels: &[],
             applied: &[],
+            folders: &[],
+            current_folder: None,
         }
     }
 
@@ -335,6 +391,8 @@ mod tests {
             input_truncated: false,
             labels: &labels,
             applied: &applied,
+            folders: &[],
+            current_folder: None,
         };
         let r = validate(
             &reply(r#"{"labels": ["projects / harbor", "Projects / Harbor", "Receipts", "Trash", "<img src=x>"]}"#),
@@ -367,5 +425,59 @@ mod tests {
             panic!()
         };
         assert_eq!(summary, "<script>alert(1)</script> done");
+    }
+
+    #[test]
+    fn folders_outside_the_offered_set_become_null() {
+        let id = |s: &str| s.parse::<FolderId>().unwrap();
+        let folders = vec![
+            FolderChoice {
+                folder_id: id("fld-receipts"),
+                name: "Receipts".into(),
+            },
+            FolderChoice {
+                folder_id: id("fld-lists"),
+                name: "Lists".into(),
+            },
+        ];
+        let current = id("fld-lists");
+        let c = OutputContext {
+            task: AiTask::SuggestFolder,
+            model: "m",
+            input_truncated: false,
+            labels: &[],
+            applied: &[],
+            folders: &folders,
+            current_folder: Some(&current),
+        };
+        let run = |s: &str| match validate(&reply(s), &c).unwrap() {
+            AiTaskResult::SuggestFolder {
+                folder, dropped, ..
+            } => (folder.map(|f| (f.folder_id, f.name)), dropped),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            run(r#"{"folder": "receipts"}"#),
+            (Some((id("fld-receipts"), "Receipts".to_owned())), 0)
+        );
+        assert_eq!(run(r#"{"folder": null}"#), (None, 0));
+        assert_eq!(run(r#"{"folder": "\u200b"}"#), (None, 0));
+        // Unknown, hostile or already-current names: null, counted.
+        assert_eq!(run(r#"{"folder": "Trash"}"#), (None, 1));
+        assert_eq!(run(r#"{"folder": "<img src=x>"}"#), (None, 1));
+        assert_eq!(run(r#"{"folder": "Lists"}"#), (None, 1));
+        // Anything but one nullable string is refused.
+        assert_eq!(
+            code(validate(&reply(r#"{"folder": ["Receipts"]}"#), &c)),
+            "schema"
+        );
+        assert_eq!(
+            code(validate(
+                &reply(r#"{"folder": "Receipts", "apply": true}"#),
+                &c
+            )),
+            "schema"
+        );
+        assert_eq!(code(validate(&reply("{}"), &c)), "schema");
     }
 }

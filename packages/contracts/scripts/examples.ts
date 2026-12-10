@@ -53,6 +53,10 @@ const MESSAGE_2 = '01JK3V7Q9ZMESG000000000002';
 const ATTACHMENT = '01JK3V7Q9ZATCH000000000001';
 const DRAFT = '01JK3V7Q9ZDRFT000000000001';
 const OUTBOX = '01JK3V7Q9ZOUTB000000000001';
+const FOLDER = '01JK3V7Q9ZFLDR000000000001';
+const FOLDER_2 = '01JK3V7Q9ZFLDR000000000002';
+const FOLDER_RULE = '01JK3V7Q9ZFRUL000000000001';
+const FOLDER_RULE_2 = '01JK3V7Q9ZFRUL000000000002';
 const OPERATION = 'op_7f3c9a1e-5b2d-4c8e-9f10-2a3b4c5d6e7f';
 const SESSION = '01JK3V7Q9ZSESN000000000001';
 const CURSOR = 'eyJrIjoiMjAyNi0wMS0zMVQwOTozMDowMC4wMDBaIiwiaSI6IjAxSkszVjdRIn0';
@@ -174,6 +178,50 @@ const account: In<typeof c.Account> = {
   createdAt: T3,
 };
 
+const folderRuleSender: In<typeof c.FolderRule> = {
+  id: FOLDER_RULE,
+  folderId: FOLDER,
+  kind: 'sender',
+  value: 'news@example.org',
+  accountId: ACCOUNT,
+  createdAt: T3,
+};
+
+const folderRuleTopic: In<typeof c.FolderRule> = {
+  id: FOLDER_RULE_2,
+  folderId: FOLDER,
+  kind: 'topic',
+  value: 'newsletter',
+  accountId: null,
+  createdAt: T0,
+};
+
+const folder: In<typeof c.Folder> = {
+  id: FOLDER,
+  name: 'Newsletters',
+  colorIndex: 4,
+  skipInbox: true,
+  position: 0,
+  unreadCount: 5,
+  totalCount: 41,
+  rules: [folderRuleSender, folderRuleTopic],
+  createdAt: T3,
+  updatedAt: T0,
+};
+
+const folderEmpty: In<typeof c.Folder> = {
+  id: FOLDER_2,
+  name: 'Receipts',
+  colorIndex: 0,
+  skipInbox: false,
+  position: 1,
+  unreadCount: 0,
+  totalCount: 0,
+  rules: [],
+  createdAt: T0,
+  updatedAt: T0,
+};
+
 const conversation: In<typeof c.ConversationSummary> = {
   id: CONVERSATION,
   accountId: ACCOUNT,
@@ -189,6 +237,7 @@ const conversation: In<typeof c.ConversationSummary> = {
   pinned: true,
   priority: 'high',
   snoozedUntil: null,
+  folderId: FOLDER,
   roles: ['inbox', 'important'],
   mailboxIds: [MAILBOX_INBOX],
   pending: false,
@@ -207,6 +256,7 @@ const conversationSnoozed: In<typeof c.ConversationSummary> = {
   pinned: false,
   priority: 'normal',
   snoozedUntil: T2,
+  folderId: null,
   roles: [],
   mailboxIds: [],
   pending: true,
@@ -246,6 +296,7 @@ const message: In<typeof c.MessageSummary> = {
   mailboxIds: [MAILBOX_INBOX],
   attachments: [attachment],
   bodyState: 'ready',
+  topic: 'newsletter',
 };
 
 const messageSparse: In<typeof c.MessageSummary> = {
@@ -263,6 +314,7 @@ const messageSparse: In<typeof c.MessageSummary> = {
   answered: true,
   hasAttachments: false,
   attachments: [],
+  topic: null,
   bodyState: 'too_large',
 };
 
@@ -986,6 +1038,10 @@ export const examples: Record<string, ExampleGroup> = {
       canonical: { mailboxId: MAILBOX_PROJECTS, limit: 25 },
     },
     { name: 'default limit', value: { view: 'unread' }, canonical: { view: 'unread', limit: 50 } },
+    {
+      name: 'folder',
+      value: { folderId: FOLDER, accountId: ACCOUNT, limit: 50 },
+    },
   ),
   ConversationPage: group(
     c.ConversationPage,
@@ -998,6 +1054,7 @@ export const examples: Record<string, ExampleGroup> = {
       unified: { inbox: 12, unread: 30, priority: 2 },
       accounts: { [ACCOUNT]: 9, [ACCOUNT_2]: 3 },
       totals: { drafts: 1, snoozed: 4, scheduled: 0, pinned: 2 },
+      folders: { [FOLDER]: 5, [FOLDER_2]: 0 },
     },
   }),
   MessageBodyQuery: group(
@@ -1070,6 +1127,26 @@ export const examples: Record<string, ExampleGroup> = {
         conversationIds: [CONVERSATION],
         messageIds: [MESSAGE],
         priority: 'low',
+      },
+    },
+    {
+      name: 'file in folder',
+      value: {
+        operationId: OPERATION,
+        type: 'set_folder',
+        conversationIds: [CONVERSATION],
+        messageIds: [],
+        folderId: FOLDER,
+      },
+    },
+    {
+      name: 'take out of folder',
+      value: {
+        operationId: OPERATION,
+        type: 'set_folder',
+        conversationIds: [CONVERSATION],
+        messageIds: [],
+        folderId: null,
       },
     },
   ),
@@ -1271,6 +1348,10 @@ export const examples: Record<string, ExampleGroup> = {
       name: 'changed global',
       value: { type: 'changed', scope: 'preferences', accountId: null, conversationIds: null },
     },
+    {
+      name: 'folders changed',
+      value: { type: 'changed', scope: 'folders', accountId: null, conversationIds: null },
+    },
     { name: 'new mail', value: { type: 'new_mail', accountId: ACCOUNT, count: 3 } },
     { name: 'outbox', value: { type: 'outbox', item: outboxItem } },
     { name: 'session ended', value: { type: 'session_ended' } },
@@ -1312,9 +1393,20 @@ export const examples: Record<string, ExampleGroup> = {
     { name: 'none', value: { items: [] } },
   ),
   AiTask: group(c.AiTask, { name: 'summarize', value: 'summarize' }),
-  AiTaskRequest: group(c.AiTaskRequest, {
-    name: 'summary',
-    value: { taskId: OPERATION, task: 'summarize', conversationId: CONVERSATION },
+  AiTaskRequest: group(
+    c.AiTaskRequest,
+    {
+      name: 'summary',
+      value: { taskId: OPERATION, task: 'summarize', conversationId: CONVERSATION },
+    },
+    {
+      name: 'folder',
+      value: { taskId: OPERATION, task: 'suggest_folder', conversationId: CONVERSATION },
+    },
+  ),
+  AiFolderSuggestion: group(c.AiFolderSuggestion, {
+    name: 'folder',
+    value: { folderId: FOLDER, name: 'Newsletters' },
   }),
   AiActionItem: group(
     c.AiActionItem,
@@ -1367,7 +1459,89 @@ export const examples: Record<string, ExampleGroup> = {
         body: 'Hi Alice,\n\nThanks, I will send the plan by Friday.\n',
       },
     },
+    {
+      name: 'folder',
+      value: {
+        task: 'suggest_folder',
+        model: 'synthetic-model:8b',
+        inputTruncated: false,
+        folder: { folderId: FOLDER, name: 'Newsletters' },
+        dropped: 0,
+      },
+    },
+    {
+      name: 'no folder',
+      value: {
+        task: 'suggest_folder',
+        model: 'synthetic-model:8b',
+        inputTruncated: false,
+        folder: null,
+        dropped: 1,
+      },
+    },
   ),
+
+  // app-only folders (ADR 0025)
+  FolderId: group(c.FolderId, { name: 'ulid', value: FOLDER }),
+  FolderRuleId: group(c.FolderRuleId, { name: 'ulid', value: FOLDER_RULE }),
+  Topic: group(c.Topic, { name: 'one', value: 'mailing_list' }),
+  FolderName: group(c.FolderName, { name: 'one', value: 'Receipts' }),
+  FolderRuleKind: group(c.FolderRuleKind, { name: 'one', value: 'domain' }),
+  FolderRule: group(
+    c.FolderRule,
+    { name: 'sender, one account', value: folderRuleSender },
+    { name: 'topic, every account', value: folderRuleTopic },
+  ),
+  Folder: group(
+    c.Folder,
+    { name: 'with rules', value: folder },
+    { name: 'empty', value: folderEmpty },
+  ),
+  FolderList: group(c.FolderList, { name: 'two', value: { items: [folder, folderEmpty] } }),
+  CreateFolderRequest: group(
+    c.CreateFolderRequest,
+    {
+      name: 'default colour',
+      value: { name: 'Receipts', skipInbox: false },
+      canonical: { name: 'Receipts', colorIndex: 0, skipInbox: false },
+    },
+    { name: 'everything', value: { name: 'Newsletters', colorIndex: 4, skipInbox: true } },
+  ),
+  UpdateFolderRequest: group(
+    c.UpdateFolderRequest,
+    { name: 'rename', value: { name: 'Reading' } },
+    { name: 'skip inbox', value: { skipInbox: true } },
+    {
+      name: 'everything',
+      value: { name: 'Reading', colorIndex: 2, skipInbox: false, position: 0 },
+    },
+  ),
+  CreateFolderRuleRequest: group(
+    c.CreateFolderRuleRequest,
+    {
+      name: 'domain, default',
+      value: { kind: 'domain', value: 'shop.example.com', accountId: null },
+      canonical: {
+        kind: 'domain',
+        value: 'shop.example.com',
+        accountId: null,
+        applyToExisting: false,
+      },
+    },
+    {
+      name: 'sender, apply',
+      value: {
+        kind: 'sender',
+        value: 'news@example.org',
+        accountId: ACCOUNT,
+        applyToExisting: true,
+      },
+    },
+  ),
+  CreateFolderRuleResult: group(c.CreateFolderRuleResult, {
+    name: 'filed',
+    value: { rule: folderRuleSender, filedConversations: 12 },
+  }),
   // push notifications
   PushSubscriptionId: group(c.PushSubscriptionId, { name: 'ulid', value: PUSH_SUB }),
   PushServiceName: group(

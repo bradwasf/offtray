@@ -57,6 +57,7 @@ import { listSpecFor } from '../triage/doneAll';
 import { ContextMenuItems, conversationMenu } from '../triage/menuModel';
 import { ConversationRow, type QuickAction } from './ConversationRow';
 import { ListHeader, locationTitle } from './ListHeader';
+import { useFolders } from '../folders/api';
 import { DraftsPanel, OutboxPanel } from './OutboxPanel';
 
 type Item =
@@ -82,6 +83,7 @@ export function ConversationList({ mode }: { mode: LayoutMode }) {
   const { ctx } = useCommands();
   const { data: accounts = [] } = useAccounts();
   const { data: mailboxes = [] } = useMailboxes();
+  const { data: folders = [] } = useFolders();
   const counts = useCounts().data;
   const connection = useStore(connectionStore, (s) => s.status);
   const now = useMinuteClock();
@@ -285,13 +287,15 @@ export function ConversationList({ mode }: { mode: LayoutMode }) {
     if (!a && !o && first) setActive(first);
   };
 
-  const { title, context } = locationTitle(location, accounts, mailboxes);
+  const { title, context } = locationTitle(location, accounts, mailboxes, folders);
   const unread =
-    location.kind === 'view' && !location.accountId
-      ? (counts?.unified[location.view] ?? 0)
-      : location.kind === 'view' && location.accountId && location.view === 'inbox'
-        ? (counts?.accounts[location.accountId] ?? 0)
-        : 0;
+    location.kind === 'folder'
+      ? (counts?.folders?.[location.folderId] ?? 0)
+      : location.kind === 'view' && !location.accountId
+        ? (counts?.unified[location.view] ?? 0)
+        : location.kind === 'view' && location.accountId && location.view === 'inbox'
+          ? (counts?.accounts[location.accountId] ?? 0)
+          : 0;
   const activeDescendant =
     activeId && order.includes(activeId)
       ? `conv-${activeId}`
@@ -351,7 +355,7 @@ export function ConversationList({ mode }: { mode: LayoutMode }) {
         icon={<Inbox />}
         title={`Nothing in ${title}`}
         body={
-          EMPTY_HINTS[location.kind === 'view' ? location.view : 'other'] ??
+          EMPTY_HINTS[location.kind === 'view' ? location.view : location.kind] ??
           'Conversations will appear here.'
         }
       />
@@ -503,6 +507,8 @@ const EMPTY_HINTS: Partial<Record<string, string>> = {
   priority: 'Conversations you mark as high priority appear here.',
   junk: 'Nothing has been marked as junk.',
   trash: 'Trash is empty.',
+  folder:
+    'Move conversations here with Move to folder (Shift V), or add a rule so new mail lands here on its own.',
 };
 
 function EmptyState({

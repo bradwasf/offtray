@@ -28,7 +28,7 @@ To change the contract: edit `packages/contracts/src`, add examples in
 
 - `ids`: `AccountId`, `IdentityId`, `MailboxId`, `ConversationId`,
   `MessageId`, `AttachmentId`, `DraftId`, `OutboxId`, `OperationId`,
-  `SessionId` (validated newtypes: `new`, `FromStr`, `TryFrom`, `Display`,
+  `SessionId`, `FolderId`, `FolderRuleId` (validated newtypes: `new`, `FromStr`, `TryFrom`, `Display`,
   `AsRef<str>`, `Ord`, `Hash`), `Cursor`, and `Instant` (epoch milliseconds,
   RFC 3339 `...000Z` on the wire, `from_millis`/`as_millis`).
 - `errors`: `ApiError`/`ApiErrorBody`/`ErrorDetail`, `ApiErrorCode` with
@@ -36,6 +36,10 @@ To change the contract: edit `packages/contracts/src`, add examples in
 - `capabilities`, `domain`, `api`, `events`, `search`: the wire types, one
   per Zod schema; `default_preferences()`; `ServerEvent` tagged by `type`,
   `CreateAccountRequest` tagged by `provider`.
+- `folders` (ADR 0025): `Topic`, `FolderName`, `FolderRuleKind`,
+  `FolderRule`, `Folder`, `FolderList`, the create/update requests and
+  `CreateFolderRuleResult`, the path types, and the bounds `MAX_FOLDERS`,
+  `MAX_FOLDER_RULES`, `MAX_APPLY_TO_EXISTING`.
 - `routes`: `ROUTES`, `RouteName`, `Route { name, method, path, auth }`,
   `API_PREFIX`, `CSRF_HEADER`, `SESSION_COOKIE`, `SESSION_COOKIE_SECURE`.
 - `validate`: `Validate` (one entry point, `validate()`, returning field-path
@@ -44,6 +48,11 @@ To change the contract: edit `packages/contracts/src`, add examples in
   `CredentialSink`, `AdapterStateStore`, `Clock`/`SystemClock`,
   `AdapterContext`, `ProviderError` (with a cancellation marker), the sync,
   mutation, draft and send types, `SecretJson`, `SecretKey`.
+  `ProviderMessageHeaders` carries the topic signals (`list_id`,
+  `list_unsubscribe`, `list_post`, `precedence`, `auto_submitted`; additive,
+  defaulted); adapters record them with `apply_signal` (first field wins,
+  values cleaned and cut to `HEADER_SIGNAL_MAX`), requesting
+  `SIGNAL_HEADERS`.
 
 ## Rules for users of this crate
 

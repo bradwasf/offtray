@@ -12,16 +12,16 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
-use offtray_contracts::MailboxId;
 use offtray_contracts::ai::{AiModel, AiSettings, AiTask, AiTaskResult};
 use offtray_contracts::provider::CancellationToken;
+use offtray_contracts::{FolderId, MailboxId};
 use tokio::sync::Semaphore;
 
 use crate::client::{Backend, is_valid_model_name};
 use crate::endpoint::LoopbackEndpoint;
 use crate::error::AiError;
 use crate::output::{self, OutputContext};
-use crate::prompt::{self, ConversationInput, LabelChoice, PromptLimits};
+use crate::prompt::{self, Choices, ConversationInput, FolderChoice, LabelChoice, PromptLimits};
 
 /// Tasks that may wait behind the running one before new ones are refused.
 pub const DEFAULT_QUEUE: usize = 2;
@@ -35,6 +35,10 @@ pub struct TaskInput {
     pub labels: Vec<LabelChoice>,
     /// For [`AiTask::SuggestLabels`]: those the conversation already has.
     pub applied: Vec<MailboxId>,
+    /// For [`AiTask::SuggestFolder`]: every app-only folder.
+    pub folders: Vec<FolderChoice>,
+    /// For [`AiTask::SuggestFolder`]: the folder the conversation is in.
+    pub current_folder: Option<FolderId>,
 }
 
 /// A source of per-request nonces (random in production, fixed in tests).
@@ -184,6 +188,16 @@ impl AiService {
                 dropped: 0,
             });
         }
+        if task == AiTask::SuggestFolder
+            && prompt::offered_folders(&input.folders, &self.limits).is_empty()
+        {
+            return Ok(AiTaskResult::SuggestFolder {
+                model,
+                input_truncated: false,
+                folder: None,
+                dropped: 0,
+            });
+        }
 
         let token = cancel.child_token();
         let _admission = self.admit(task_id, &token)?;
@@ -198,7 +212,10 @@ impl AiService {
                 task,
                 &model,
                 &input.conversation,
-                &input.labels,
+                Choices {
+                    labels: &input.labels,
+                    folders: &input.folders,
+                },
                 &nonce,
                 &self.limits,
             );
@@ -214,6 +231,8 @@ impl AiService {
                     input_truncated: prompt.input_truncated,
                     labels: &prompt.labels,
                     applied: &input.applied,
+                    folders: &prompt.folders,
+                    current_folder: input.current_folder.as_ref(),
                 },
             )
         }

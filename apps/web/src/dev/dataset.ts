@@ -8,6 +8,10 @@ import type {
   AccountId,
   ConversationId,
   EmailAddress,
+  Folder,
+  FolderId,
+  FolderRule,
+  FolderRuleId,
   Mailbox,
   MailboxId,
   MailboxRole,
@@ -15,6 +19,7 @@ import type {
   Priority,
   ProviderCapabilities,
   SyncState,
+  Topic,
 } from '@offtray/contracts';
 
 export type Location = 'inbox' | 'archive' | 'sent' | 'drafts' | 'junk' | 'trash';
@@ -46,6 +51,12 @@ export interface SeedConversation {
   bodyKind: BodyKind;
   blockedImages: number;
   messages: SeedMessage[];
+  /** Detected from headers when stored (ADR 0025); the fake keeps one per conversation. */
+  topic?: Topic | null;
+  /** App-only folder membership. */
+  folderId?: FolderId | null;
+  /** Taken out of a folder by hand: rules leave it alone. */
+  folderOptOut?: boolean;
   /** Custom HTML body (hostile corpus). */
   rawHtml?: string;
 }
@@ -351,6 +362,9 @@ interface Curated {
   bodyKind?: BodyKind;
   blockedImages?: number;
   snoozedFor?: number;
+  topic?: Topic;
+  /** A seeded app-only folder (`fld_<key>`). */
+  folder?: 'travel' | 'receipts';
   pending?: boolean;
   failed?: boolean;
   cc?: EmailAddress[];
@@ -472,6 +486,7 @@ const CURATED: Curated[] = [
   {
     acct: 'work',
     subject: 'Quick question about the sync API',
+    topic: 'mailing_list',
     from: [P.elena],
     ago: 28 * HOUR,
     text: 'Is the cursor in the list endpoint safe to store between sessions, or should clients always start fresh after a restart? Asking for the mobile prototype.',
@@ -527,6 +542,7 @@ const CURATED: Curated[] = [
     text: 'Good news: your order is on its way. Estimated delivery is Wednesday. Track your parcel from your order page.',
     bodyKind: 'notification',
     labels: ['receipts'],
+    folder: 'receipts',
   },
   {
     acct: 'personal',
@@ -537,6 +553,7 @@ const CURATED: Curated[] = [
     attachments: [pdf('itinerary.pdf', 140), pdf('boarding-pass.pdf', 88)],
     labels: ['lisbon'],
     bodyKind: 'notification',
+    folder: 'travel',
   },
   {
     acct: 'personal',
@@ -652,6 +669,15 @@ export function seedConversations(now: number, opts: { large?: boolean } = {}): 
       bodyKind: c.bodyKind ?? 'conversation',
       blockedImages: c.blockedImages ?? 0,
       messages,
+      topic:
+        c.topic ??
+        (c.bodyKind === 'newsletter'
+          ? 'newsletter'
+          : c.bodyKind === 'notification'
+            ? 'notification'
+            : null),
+      folderId: c.folder ? id<FolderId>(`fld_${c.folder}`) : null,
+      folderOptOut: false,
     });
   });
 
@@ -703,3 +729,53 @@ export function seedConversations(now: number, opts: { large?: boolean } = {}): 
 }
 
 export const messageIdOf = (conv: ConversationId, i: number) => `${conv}_m${i}` as MessageId;
+
+/* ------------------------------------------------------------ app folders */
+
+/** A folder as the fake stores it; counts and rules are computed when listed. */
+export type SeedFolder = Omit<Folder, 'unreadCount' | 'totalCount' | 'rules'>;
+
+/** Two synthetic app-only folders: one beside the Inbox, one that skips it. */
+export function seedFolders(now: number): { folders: SeedFolder[]; rules: FolderRule[] } {
+  const at = new Date(now - 20 * DAY).toISOString();
+  return {
+    folders: [
+      {
+        id: id<FolderId>('fld_travel'),
+        name: 'Travel',
+        colorIndex: 2,
+        skipInbox: false,
+        position: 0,
+        createdAt: at,
+        updatedAt: at,
+      },
+      {
+        id: id<FolderId>('fld_receipts'),
+        name: 'Receipts',
+        colorIndex: 5,
+        skipInbox: true,
+        position: 1,
+        createdAt: at,
+        updatedAt: at,
+      },
+    ],
+    rules: [
+      {
+        id: id<FolderRuleId>('frl_travel_desk'),
+        folderId: id<FolderId>('fld_travel'),
+        kind: 'sender',
+        value: 'trips@travel.example.net',
+        accountId: null,
+        createdAt: at,
+      },
+      {
+        id: id<FolderRuleId>('frl_shop'),
+        folderId: id<FolderId>('fld_receipts'),
+        kind: 'domain',
+        value: 'shop.example.com',
+        accountId: id<AccountId>('acc_personal'),
+        createdAt: at,
+      },
+    ],
+  };
+}

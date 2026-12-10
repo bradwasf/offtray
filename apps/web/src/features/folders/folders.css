@@ -1,0 +1,251 @@
+/* App-only folders (ADR 0025): dialogs, picker, reader chips and Settings. */
+
+.folder-dialog {
+  width: min(480px, calc(100vw - 32px));
+  overflow: auto;
+}
+.folder-form {
+  display: grid;
+  gap: var(--space-3);
+}
+.folder-form__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+.folder-form__field {
+  display: grid;
+  gap: 6px;
+}
+.folder-form__label {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+.folder-form__nested {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.folder-form__fieldset {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.folder-form__fieldset legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+.folder-form__note {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-base);
+}
+.folder-form__error {
+  color: var(--danger);
+  font-size: var(--text-sm);
+  line-height: var(--leading-base);
+}
+.folder-form select.ui-input,
+.folder-settings select.ui-input {
+  width: 100%;
+  padding-right: 8px;
+}
+
+.check-line {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  line-height: var(--leading-base);
+}
+.check-line input {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+  transform: translateY(2px);
+}
+.check-line__muted {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.folder-colours {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.folder-colours__item {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+}
+.folder-colours__item:hover {
+  background: var(--bg-hover);
+}
+.folder-colours__item[aria-checked='true'] {
+  border-color: var(--text-secondary);
+}
+.folder-colours__item .ui-acct {
+  width: 12px;
+  height: 12px;
+}
+
+.folder-picker__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The real address beside an untrusted display name. */
+.route-sender__name {
+  font-weight: var(--weight-medium);
+  color: var(--text);
+}
+.route-sender__address {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+/* Reader: the folder a conversation is in, and a message's detected topic. */
+.meta-chip--button {
+  border: 0;
+  cursor: pointer;
+}
+.meta-chip--button:hover {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.topic-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.topic-chip:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.topic-chip svg {
+  width: 11px;
+  height: 11px;
+}
+
+/* Settings › Folders */
+.folder-settings {
+  display: grid;
+  gap: var(--space-3);
+}
+.folder-card {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.folder-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+.folder-card__name {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.folder-card__count {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.folder-card__rules {
+  display: grid;
+  gap: 4px;
+}
+.folder-rule {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 32px;
+  padding: 0 4px 0 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+}
+.folder-rule__text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.folder-rule__scope {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.folder-rule-form {
+  display: grid;
+  grid-template-columns: minmax(96px, 0.7fr) minmax(0, 2fr) minmax(0, 1.2fr) auto;
+  gap: var(--space-2);
+  align-items: end;
+}
+.folder-rule-form__check {
+  grid-column: 1 / -1;
+}
+.folder-rule-form__error {
+  grid-column: 1 / -1;
+}
+@container app (max-width: 640px) {
+  .folder-rule-form {
+    grid-template-columns: 1fr;
+  }
+}
+.folder-new {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+}
+
+/* Sidebar: the heading with its "New folder" button. */
+.sidebar__heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  padding-right: 2px;
+}
+.sidebar__heading-row .sidebar__heading {
+  padding-bottom: 0;
+}
+.nav-item__hint {
+  display: inline-flex;
+  color: var(--text-muted);
+}
+.nav-item__hint svg {
+  width: 12px;
+  height: 12px;
+}
+.message__from .topic-chip {
+  margin-left: 6px;
+  vertical-align: 1px;
+}

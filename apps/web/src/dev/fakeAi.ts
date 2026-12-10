@@ -13,7 +13,7 @@ import {
   type AiTaskResult,
   DEFAULT_AI_SETTINGS,
 } from '@offtray/contracts';
-import { type FakeDb, HttpError } from './fakeDb';
+import { type FakeDb, FieldError, HttpError } from './fakeDb';
 
 export const FAKE_AI_MODEL = 'synthetic-model:8b';
 
@@ -151,16 +151,24 @@ export class FakeAi {
           ...base,
           body: 'Thanks for the note. Friday works for me; I will send the details by Thursday.',
         } satisfies AiTaskResult;
+      case 'suggest_folder': {
+        // Like the real server: only an existing folder survives validation.
+        const folders = db.folderList();
+        if (folders.length === 0) throw new HttpError(409, 'conflict', 'Create a folder first.');
+        const c = db.conv(conversationId);
+        const pick =
+          folders.find((f) => f.id === db.routeFor(c)) ??
+          folders.find((f) => f.id !== detail.conversation.folderId) ??
+          folders[0];
+        return {
+          task,
+          ...base,
+          folder: pick ? { folderId: pick.id, name: pick.name } : null,
+          dropped: 0,
+        } satisfies AiTaskResult;
+      }
     }
   }
 }
 
-/** A `validation_failed` naming one field. */
-export class FieldError extends Error {
-  constructor(
-    readonly path: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { FieldError };

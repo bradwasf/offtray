@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ConversationId, MailboxId, OperationId } from './ids';
+import { ConversationId, FolderId, MailboxId, OperationId } from './ids';
 
 /*
  * Optional local AI features through an Ollama-compatible server on the same
@@ -48,7 +48,14 @@ export type AiModel = z.infer<typeof AiModel>;
 export const AiModelList = z.object({ items: z.array(AiModel).max(200) });
 export type AiModelList = z.infer<typeof AiModelList>;
 
-export const AiTask = z.enum(['summarize', 'action_items', 'suggest_labels', 'draft_reply']);
+export const AiTask = z.enum([
+  'summarize',
+  'action_items',
+  'suggest_labels',
+  'draft_reply',
+  /** Which of the owner's app-only folders fits (ADR 0025). Applied only by the owner's click. */
+  'suggest_folder',
+]);
 export type AiTask = z.infer<typeof AiTask>;
 
 export const AiTaskRequest = z.object({
@@ -74,6 +81,13 @@ export const AiLabelSuggestion = z.object({
   name: z.string().min(1).max(1024),
 });
 export type AiLabelSuggestion = z.infer<typeof AiLabelSuggestion>;
+
+/** An existing app-only folder. */
+export const AiFolderSuggestion = z.object({
+  folderId: FolderId,
+  name: z.string().min(1).max(64),
+});
+export type AiFolderSuggestion = z.infer<typeof AiFolderSuggestion>;
 
 const resultBase = {
   /** The model that produced the result. */
@@ -108,6 +122,13 @@ export const AiTaskResult = z.discriminatedUnion('task', [
     task: z.literal('draft_reply'),
     ...resultBase,
     body: z.string().min(1).max(4000),
+  }),
+  z.object({
+    task: z.literal('suggest_folder'),
+    ...resultBase,
+    /** `null` when the model chose none, or named a folder that does not exist (then `dropped` is 1). */
+    folder: AiFolderSuggestion.nullable(),
+    dropped: z.number().int().min(0).max(1),
   }),
 ]);
 export type AiTaskResult = z.infer<typeof AiTaskResult>;

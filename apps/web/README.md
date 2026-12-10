@@ -52,6 +52,7 @@ binary is `tests/e2e` (`corepack pnpm --filter @offtray/e2e test`).
 | `src/features/list`     | Virtualized, cursor-paginated conversation list, search, filters, bulk bar, Mark all done                                                                                                                                                                                     |
 | `src/features/commands` | One command registry for shortcuts, the palette, menus and native `shell-command` events                                                                                                                                                                                      |
 | `src/features/compose`  | Composer (lazy chunk)                                                                                                                                                                                                                                                         |
+| `src/features/folders`  | App-only folders and routing rules (ADR 0025): folder queries and mutations, “Move to folder…” picker (`Shift V`), create/edit dialog, “Always move mail from …” rule dialog, folder view options, Settings › Folders                                                         |
 | `src/app/boot.ts`       | Boot and sign-in state machine: `getMeta` + `getSession` decide between the error screens, first-run setup, sign-in and the app (`resolveBoot` is pure and unit-tested)                                                                                                       |
 | `src/app/BootScreens`   | Unreachable / offline / not-Offtray / incompatible screens, the wordmark and the full-window frame. Main bundle on purpose: lazy chunks can't load when the server is gone                                                                                                    |
 | `src/features/auth`     | Sign in: passkey, pairing code, recovery code (lazy chunk)                                                                                                                                                                                                                    |
@@ -109,7 +110,10 @@ service worker, which fake builds otherwise skip).
 Test controls are on `window.__FAKE_API__` (`failNext(route, 'http'|'result')`,
 `setEventsDown`, `deliverNewMail`, `touchDraft`, `setupCode`, `recoveryCodes`,
 `issuePairingCode`, `redeemPairing`, `endSession`, `setMeta`, `setOAuthOutcome`,
-`setServerVersion` (the version the next `hello` event reports), …).
+`setServerVersion` (the version the next `hello` event reports), …). The default scenario
+seeds two app-only folders, “Travel” (beside the Inbox) and “Receipts” (hides its mail from
+the Inbox), with one rule each, and gives some messages a detected `topic`; `deliverNewMail`
+runs the routing rules like the server's sync batch.
 Passkeys: the fake checks the browser's real client data (type, challenge,
 origin) but no signatures; Chromium e2e runs WebAuthn against a CDP virtual
 authenticator on `http://localhost`, WebKit takes the no-passkey path on

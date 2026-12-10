@@ -39,6 +39,7 @@ import * as capabilitiesModule from '../src/capabilities';
 import * as domainModule from '../src/domain';
 import * as errorsModule from '../src/errors';
 import * as eventsModule from '../src/events';
+import * as foldersModule from '../src/folders';
 import * as microsoftModule from '../src/microsoft';
 import * as idsModule from '../src/ids';
 import * as pushModule from '../src/push';
@@ -60,6 +61,7 @@ const SOURCE_MODULES: Record<string, Record<string, unknown>> = {
   api: apiModule,
   events: eventsModule,
   ai: aiModule,
+  folders: foldersModule,
   push: pushModule,
   microsoft: microsoftModule,
 };

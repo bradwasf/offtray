@@ -51,6 +51,8 @@ fn input(task: AiTask) -> TaskInput {
         },
         labels: vec![],
         applied: vec![],
+        folders: vec![],
+        current_folder: None,
     }
 }
 

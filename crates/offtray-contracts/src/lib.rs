@@ -33,6 +33,7 @@
 //! - [`errors`]: [`ApiError`], [`ApiErrorCode`] (with its HTTP status), [`ErrorCategory`].
 //! - [`capabilities`], [`domain`], [`api`], [`events`], [`search`], [`push`]: wire types.
 //! - [`ai`]: the optional local AI features.
+//! - [`folders`]: app-only folders and routing rules (ADR 0025).
 //! - [`routes`]: the route table and header/cookie constants.
 //! - [`provider`]: the provider adapter and factory traits.
 //! - [`validate`]: the [`Validate`] trait and [`parse_json`].
@@ -55,6 +56,7 @@ pub mod capabilities;
 pub mod domain;
 pub mod errors;
 pub mod events;
+pub mod folders;
 pub mod ids;
 pub mod microsoft;
 pub mod provider;
@@ -66,8 +68,8 @@ pub mod wire;
 
 pub use errors::{ApiError, ApiErrorBody, ApiErrorCode, ErrorCategory, ErrorDetail};
 pub use ids::{
-    AccountId, AttachmentId, ConversationId, Cursor, DraftId, IdentityId, Instant, InstantError,
-    InvalidId, MailboxId, MessageId, OperationId, OutboxId, SessionId,
+    AccountId, AttachmentId, ConversationId, Cursor, DraftId, FolderId, FolderRuleId, IdentityId,
+    Instant, InstantError, InvalidId, MailboxId, MessageId, OperationId, OutboxId, SessionId,
 };
 pub use routes::{
     API_PREFIX, CSRF_HEADER, Method, ROUTES, Route, RouteAuth, RouteName, SESSION_COOKIE,

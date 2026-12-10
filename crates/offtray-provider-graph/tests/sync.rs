@@ -459,3 +459,46 @@ async fn a_sync_call_is_bounded_in_requests() {
         .count();
     assert!(deltas >= 40, "{deltas}");
 }
+
+/// Graph reports only `unsubscribeEnabled` (ADR 0025): it maps to
+/// `list_unsubscribe`, and nothing else is invented.
+#[tokio::test]
+async fn unsubscribe_enabled_is_the_only_list_signal() {
+    let fake = common::fake().await;
+    for (id, extra) in [
+        (
+            "news",
+            "List-Unsubscribe: <mailto:leave@news.example.org>\r\nList-Id: <news.example.org>\r\nList-Post: <mailto:post@news.example.org>\r\nPrecedence: bulk\r\n",
+        ),
+        ("plain", ""),
+    ] {
+        fake.deliver(
+            common::raw_message(id, &format!("Subject {id}"), extra),
+            &offtray_testkit_graph::DeliverOptions {
+                folder: "inbox".to_owned(),
+                received_ms: Some(T0),
+                ..offtray_testkit_graph::DeliverOptions::default()
+            },
+        );
+    }
+    let a = common::connected(&fake).await;
+    let batches = common::pull_all(&*a.adapter, None, 50).await;
+    let headers: BTreeMap<String, _> = batches
+        .iter()
+        .flat_map(|b| &b.changes)
+        .filter_map(|c| match c {
+            SyncChange::MessageUpsert { message } => Some((
+                message.headers.message_id.clone().unwrap(),
+                message.headers.clone(),
+            )),
+            _ => None,
+        })
+        .collect();
+    let news = &headers["<news@mailbox.example>"];
+    assert!(news.list_unsubscribe);
+    assert_eq!(news.list_id, None);
+    assert!(!news.list_post);
+    assert_eq!(news.precedence, None);
+    assert_eq!(news.auto_submitted, None);
+    assert!(!headers["<plain@mailbox.example>"].list_unsubscribe);
+}

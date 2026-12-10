@@ -95,6 +95,10 @@ pub(crate) fn to_provider(folder: &str, m: &MessageJson) -> Option<ProviderMessa
             cc: addresses(m.cc_recipients.as_ref()),
             bcc: addresses(m.bcc_recipients.as_ref()),
             reply_to: addresses(m.reply_to.as_ref()),
+            // Graph exposes only `unsubscribeEnabled`: no List-Id, List-Post,
+            // Precedence or Auto-Submitted (ADR 0025).
+            list_unsubscribe: m.unsubscribe_enabled.unwrap_or(false),
+            ..ProviderMessageHeaders::default()
         },
         snippet: m
             .body_preview

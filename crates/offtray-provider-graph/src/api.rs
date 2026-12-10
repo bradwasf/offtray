@@ -38,7 +38,7 @@ const MAX_RAW_BODY: usize = 150 * 1024 * 1024;
 pub(crate) const MAX_LINK_LEN: usize = 8 * 1024;
 
 /// Properties requested for messages in delta queries and reads.
-pub(crate) const MESSAGE_SELECT: &str = "id,internetMessageId,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,receivedDateTime,isRead,isDraft,flag,conversationId,bodyPreview,hasAttachments,parentFolderId";
+pub(crate) const MESSAGE_SELECT: &str = "id,internetMessageId,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,receivedDateTime,isRead,isDraft,flag,conversationId,bodyPreview,hasAttachments,parentFolderId,unsubscribeEnabled";
 /// Properties needed to plan a mutation.
 pub(crate) const STATE_SELECT: &str = "id,parentFolderId,isRead,isDraft,flag";
 
@@ -131,6 +131,10 @@ pub(crate) struct MessageJson {
     pub has_attachments: Option<bool>,
     #[serde(default)]
     pub parent_folder_id: Option<String>,
+    /// True when the message carries a usable `List-Unsubscribe` header.
+    /// The only list signal Graph exposes (ADR 0025).
+    #[serde(default)]
+    pub unsubscribe_enabled: Option<bool>,
 }
 
 /// A mail folder as Graph reports it.

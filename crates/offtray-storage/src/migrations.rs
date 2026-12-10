@@ -61,10 +61,20 @@ pub const MIGRATIONS: &[Migration] = &[
                 .map_err(Into::into)
         },
     },
+    Migration {
+        version: 9,
+        name: "app-only folders and routing rules",
+        up: migration_9,
+    },
 ];
 
 /// Schema version this build creates and understands.
-pub const SCHEMA_VERSION: i64 = 8;
+pub const SCHEMA_VERSION: i64 = 9;
+
+fn migration_9(c: &Connection) -> Result<()> {
+    c.execute_batch(schema::MIGRATION_FOLDERS)?;
+    crate::repos::folders::backfill_senders(c)
+}
 
 fn migration_2(c: &Connection) -> Result<()> {
     c.execute_batch(schema::MIGRATION_2)?;

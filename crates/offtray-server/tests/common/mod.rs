@@ -357,6 +357,7 @@ fn message(key: &str, from: &str, subject: &str) -> ProviderMessage {
             cc: Vec::new(),
             bcc: Vec::new(),
             reply_to: Vec::new(),
+            ..ProviderMessageHeaders::default()
         },
         snippet: Some("synthetic".to_owned()),
         has_attachments: Some(true),

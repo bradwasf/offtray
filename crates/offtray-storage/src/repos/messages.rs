@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 use offtray_contracts::domain::{
     AttachmentMeta, AttachmentPreview, BodyState, EmailAddress, MessageSummary,
 };
+use offtray_contracts::folders::Topic;
 use offtray_contracts::ids::{AccountId, AttachmentId, ConversationId, MailboxId, MessageId};
 use offtray_contracts::provider::{ProviderMessage, ProviderMessageFlags};
 use rusqlite::{OptionalExtension, Row, params};
@@ -36,6 +37,9 @@ pub struct UpsertOptions {
     /// Receiving alias, when established reliably.
     pub delivered_to: Option<String>,
     pub body_state: Option<BodyState>,
+    /// Topic detected from the headers (ADR 0025). Stored only when the
+    /// message is first inserted; a later upsert never changes it.
+    pub topic: Option<Topic>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -179,7 +183,7 @@ fn by_id(rx: &Rx<'_>, id: &str, scope: Scope<'_>) -> Result<Option<Existing>> {
 const MESSAGE_SELECT: &str = "SELECT m.id, m.account_id, m.conversation_id, m.from_json, m.to_json,
   m.cc_json, m.bcc_json, m.reply_to_json, m.delivered_to, m.subject, m.snippet, m.sent_at,
   m.received_at, m.unread, m.starred, m.answered, m.is_draft, m.has_attachments, m.size_bytes,
-  m.body_state FROM messages m";
+  m.body_state, m.topic FROM messages m";
 
 fn message_row(r: &Row<'_>) -> rusqlite::Result<MessageSummary> {
     let from_json: Option<String> = r.get(3)?;
@@ -206,6 +210,11 @@ fn message_row(r: &Row<'_>) -> rusqlite::Result<MessageSummary> {
         mailbox_ids: Vec::new(),
         attachments: Vec::new(),
         body_state: util::enum_col(r, 19)?,
+        // An unknown stored value reads as no topic.
+        topic: r
+            .get::<_, Option<String>>(20)?
+            .as_deref()
+            .and_then(Topic::parse),
     })
 }
 
@@ -819,6 +828,9 @@ fn upsert(
     let h = &msg.headers;
     let from = h.from.first();
     let from_json = from.map(util::to_json).transpose()?;
+    let (from_address, from_domain) = from
+        .and_then(|f| super::folders::sender_values(&f.address))
+        .map_or((None, None), |(a, d)| (Some(a), d));
     let to_json = util::to_json(&h.to)?;
     let cc_json = util::to_json(&h.cc)?;
     let bcc_json = util::to_json(&h.bcc)?;
@@ -839,7 +851,8 @@ fn upsert(
                snippet = coalesce(?13, snippet), sent_at = ?14, received_at = ?15,
                unread = ?16, starred = ?17, answered = ?18, is_draft = ?19,
                size_bytes = ?20, has_attachments = coalesce(?21, has_attachments),
-               body_state = coalesce(?22, body_state), updated_at = ?23
+               body_state = coalesce(?22, body_state), updated_at = ?23,
+               from_address = ?25, from_domain = ?26
              WHERE pk = ?24",
             )?
             .execute(params![
@@ -866,7 +879,9 @@ fn upsert(
                 has_att,
                 body_state,
                 tx.now,
-                e.pk
+                e.pk,
+                from_address,
+                from_domain
             ])?;
         if e.conversation_id != conversation_id {
             tx.mark_dirty(&e.conversation_id);
@@ -878,10 +893,11 @@ fn upsert(
             "INSERT INTO messages (id, account_id, conversation_id, provider_key, provider_thread_key,
                rfc_message_id, in_reply_to, references_json, subject, from_json, to_json, cc_json,
                bcc_json, reply_to_json, delivered_to, snippet, sent_at, received_at, unread, starred,
-               answered, is_draft, size_bytes, has_attachments, body_state, created_at, updated_at)
+               answered, is_draft, size_bytes, has_attachments, body_state, created_at, updated_at,
+               from_address, from_domain, topic)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
                coalesce(?16, ''), ?17, ?18, ?19, ?20, ?21, ?22, ?23, coalesce(?24, 0),
-               coalesce(?25, 'pending'), ?26, ?26)",
+               coalesce(?25, 'pending'), ?26, ?26, ?27, ?28, ?29)",
         )?
         .execute(params![
             id.as_str(),
@@ -909,7 +925,10 @@ fn upsert(
             size,
             has_att,
             body_state,
-            tx.now
+            tx.now,
+            from_address,
+            from_domain,
+            options.topic.map(Topic::as_str)
         ])?;
         (id.into_inner(), tx.conn.last_insert_rowid(), true)
     };

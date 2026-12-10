@@ -33,6 +33,7 @@ import { useDevices, useHostConfig, usePasskeys, useRecoveryStatus } from '../se
 import { RecoveryCodesReveal } from '../setup/Recovery';
 import '../setup/setup.css';
 import { AiSettingsSection } from '../ai/AiSettings';
+import { FoldersSettings } from '../folders/FoldersSettings';
 import { AddAccount, TlsLine } from './AddAccount';
 import { InstallSection } from './InstallSection';
 import NotificationsSection from '../notifications/NotificationsSection';
@@ -42,6 +43,7 @@ const SECTIONS: { id: Exclude<SettingsSection, 'add-account'>; label: string }[]
   { id: 'behaviour', label: 'Behaviour' },
   { id: 'notifications', label: 'Notifications' },
   { id: 'accounts', label: 'Accounts' },
+  { id: 'folders', label: 'Folders' },
   { id: 'security', label: 'Devices & security' },
   { id: 'hosting', label: 'Hosting' },
   { id: 'ai', label: 'Local AI' },
@@ -102,6 +104,7 @@ export default function Settings({ section }: { section: SettingsSection }) {
               {current === 'behaviour' ? <Behaviour /> : null}
               {current === 'notifications' ? <NotificationsSection /> : null}
               {current === 'accounts' ? <Accounts adding={section === 'add-account'} /> : null}
+              {current === 'folders' ? <FoldersSettings /> : null}
               {current === 'security' ? <Security /> : null}
               {current === 'hosting' ? <Hosting /> : null}
               {current === 'ai' ? <AiSettingsSection /> : null}

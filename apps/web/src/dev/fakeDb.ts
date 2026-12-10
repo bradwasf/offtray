@@ -13,7 +13,16 @@ import {
   type Draft,
   type DraftContent,
   type CreateDraftRequest,
+  type CreateFolderRequest,
+  type CreateFolderRuleRequest,
+  type CreateFolderRuleResult,
   type EmailAddress,
+  type Folder,
+  type FolderId,
+  type FolderRule,
+  type FolderRuleId,
+  MAX_FOLDER_RULES,
+  MAX_FOLDERS,
   type Mailbox,
   type MailboxId,
   type MailboxRole,
@@ -25,6 +34,8 @@ import {
   type Preferences,
   type SearchPage,
   type ServerEvent,
+  Topic,
+  type UpdateFolderRequest,
   type ViewCounts,
   type ViewId,
 } from '@offtray/contracts';
@@ -33,8 +44,10 @@ import {
   messageIdOf,
   ME,
   type SeedConversation,
+  type SeedFolder,
   seedAccounts,
   seedConversations,
+  seedFolders,
   seedMailboxes,
 } from './dataset';
 import { HOSTILE_DOCUMENTS, HOSTILE_FRAGMENTS, HOSTILE_SUBJECT } from './hostile';
@@ -61,8 +74,26 @@ export class HttpError extends Error {
   }
 }
 
+/** A `validation_failed` naming one field. */
+export class FieldError extends Error {
+  constructor(
+    readonly path: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Existing conversations one `applyToExisting` files at most (ADR 0025). */
+const APPLY_TO_EXISTING_LIMIT = 5000;
+const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/;
+
 export class FakeDb {
   accounts: Account[] = [];
+  /** App-only folders (ADR 0025); counts and rules are computed when listed. */
+  folders: SeedFolder[] = [];
+  folderRules: FolderRule[] = [];
   mailboxes: Mailbox[] = [];
   convs: SeedConversation[] = [];
   drafts = new Map<string, Draft>();
@@ -146,6 +177,9 @@ export class FakeDb {
       }));
     } else {
       this.convs = seedConversations(t, { large: scenario === 'large' });
+      const seeded = seedFolders(t);
+      this.folders = seeded.folders;
+      this.folderRules = seeded.rules;
     }
     this.sort();
   }
@@ -219,6 +253,7 @@ export class FakeDb {
       pinned: c.pinned,
       priority: c.priority,
       snoozedUntil: c.snoozedUntil ? iso(c.snoozedUntil) : null,
+      folderId: c.folderId ?? null,
       roles,
       mailboxIds: [...(locMb ? [locMb] : []), ...c.labels],
       pending: c.pending,
@@ -226,16 +261,29 @@ export class FakeDb {
     };
   }
 
+  /** In a folder that hides its conversations from the Inbox, Unread and Priority views. */
+  skipsInbox(c: SeedConversation): boolean {
+    if (!c.folderId) return false;
+    return this.folders.find((f) => f.id === c.folderId)?.skipInbox ?? false;
+  }
+
+  /** What a folder view lists: its conversations not snoozed and not only in trash or junk. */
+  inFolder(c: SeedConversation, folderId: string): boolean {
+    const snoozed = c.snoozedUntil !== null && c.snoozedUntil > this.now();
+    return c.folderId === folderId && !snoozed && c.location !== 'junk' && c.location !== 'trash';
+  }
+
   inView(c: SeedConversation, view: ViewId): boolean {
     const snoozed = c.snoozedUntil !== null && c.snoozedUntil > this.now();
     const live = c.location !== 'junk' && c.location !== 'trash';
+    const hidden = this.skipsInbox(c);
     switch (view) {
       case 'inbox':
-        return c.location === 'inbox' && !snoozed;
+        return c.location === 'inbox' && !snoozed && !hidden;
       case 'unread':
-        return c.unread && live && !snoozed && c.location !== 'sent';
+        return c.unread && live && !snoozed && c.location !== 'sent' && !hidden;
       case 'priority':
-        return c.priority === 'high' && c.location === 'inbox' && !snoozed;
+        return c.priority === 'high' && c.location === 'inbox' && !snoozed && !hidden;
       case 'pinned':
         return c.pinned && live;
       case 'snoozed':
@@ -260,6 +308,7 @@ export class FakeDb {
   list(q: {
     view?: ViewId;
     mailboxId?: string;
+    folderId?: string;
     accountId?: string;
     unread?: boolean;
     starred?: boolean;
@@ -267,9 +316,13 @@ export class FakeDb {
     cursor?: string;
     limit: number;
   }): { items: ConversationSummary[]; nextCursor: string | null } {
+    if (q.folderId && !this.folders.some((f) => f.id === q.folderId))
+      throw new HttpError(404, 'not_found', 'Folder not found.');
     const rows = this.convs.filter((c) => {
       if (q.accountId && c.accountId !== q.accountId) return false;
-      if (q.mailboxId) {
+      if (q.folderId) {
+        if (!this.inFolder(c, q.folderId)) return false;
+      } else if (q.mailboxId) {
         if (!this.summary(c).mailboxIds.includes(q.mailboxId as MailboxId)) return false;
       } else if (!this.inView(c, q.view ?? 'inbox')) return false;
       if (q.unread && !c.unread) return false;
@@ -320,7 +373,183 @@ export class FakeDb {
     for (const v of ['drafts', 'snoozed', 'scheduled', 'pinned'] as const) {
       totals[v] = this.convs.filter((c) => this.inView(c, v)).length;
     }
-    return { unified, accounts, totals };
+    const folders: Record<string, number> = {};
+    for (const f of this.folders) {
+      folders[f.id] = this.convs.filter((c) => c.unread && this.inFolder(c, f.id)).length;
+    }
+    return { unified, accounts, totals, folders };
+  }
+
+  /* ------------------------------------------------------ app-only folders */
+
+  folderList(): Folder[] {
+    return [...this.folders]
+      .sort((a, b) => a.position - b.position)
+      .map((f) => {
+        const rows = this.convs.filter((c) => this.inFolder(c, f.id));
+        return {
+          ...f,
+          unreadCount: rows.filter((c) => c.unread).length,
+          totalCount: rows.length,
+          rules: this.folderRules.filter((r) => r.folderId === f.id),
+        };
+      });
+  }
+
+  folder(id: string): Folder {
+    const f = this.folderList().find((x) => x.id === id);
+    if (!f) throw new HttpError(404, 'not_found', 'Folder not found.');
+    return f;
+  }
+
+  private nameTaken(name: string, except?: string): boolean {
+    const n = name.trim().toLowerCase();
+    return this.folders.some((f) => f.id !== except && f.name.toLowerCase() === n);
+  }
+
+  createFolder(req: CreateFolderRequest): Folder {
+    if (this.folders.length >= MAX_FOLDERS)
+      throw new HttpError(409, 'conflict', `You can have up to ${MAX_FOLDERS} folders.`);
+    if (this.nameTaken(req.name))
+      throw new HttpError(409, 'conflict', 'A folder with that name already exists.');
+    const at = iso(this.now());
+    const f: SeedFolder = {
+      id: this.nextId('fld') as FolderId,
+      name: req.name.trim(),
+      colorIndex: req.colorIndex,
+      skipInbox: req.skipInbox,
+      position: this.folders.length,
+      createdAt: at,
+      updatedAt: at,
+    };
+    this.folders.push(f);
+    return this.folder(f.id);
+  }
+
+  updateFolder(id: string, req: UpdateFolderRequest): Folder {
+    const f = this.folders.find((x) => x.id === id);
+    if (!f) throw new HttpError(404, 'not_found', 'Folder not found.');
+    if (req.name !== undefined && this.nameTaken(req.name, id))
+      throw new HttpError(409, 'conflict', 'A folder with that name already exists.');
+    if (req.name !== undefined) f.name = req.name.trim();
+    if (req.colorIndex !== undefined) f.colorIndex = req.colorIndex;
+    if (req.skipInbox !== undefined) f.skipInbox = req.skipInbox;
+    if (req.position !== undefined) {
+      const order = [...this.folders].sort((a, b) => a.position - b.position);
+      const rest = order.filter((x) => x.id !== id);
+      rest.splice(Math.min(req.position, rest.length), 0, f);
+      rest.forEach((x, i) => {
+        x.position = i;
+      });
+    }
+    f.updatedAt = iso(this.now());
+    return this.folder(id);
+  }
+
+  /** Deletes the folder, its rules and its memberships; nothing changes at a provider. */
+  deleteFolder(id: string): void {
+    if (!this.folders.some((f) => f.id === id))
+      throw new HttpError(404, 'not_found', 'Folder not found.');
+    this.folders = this.folders.filter((f) => f.id !== id).sort((a, b) => a.position - b.position);
+    this.folders.forEach((f, i) => {
+      f.position = i;
+    });
+    this.folderRules = this.folderRules.filter((r) => r.folderId !== id);
+    for (const c of this.convs) if (c.folderId === id) c.folderId = null;
+  }
+
+  createFolderRule(folderId: string, req: CreateFolderRuleRequest): CreateFolderRuleResult {
+    const folder = this.folders.find((f) => f.id === folderId);
+    if (!folder) throw new HttpError(404, 'not_found', 'Folder not found.');
+    const value = req.value.trim().toLowerCase();
+    if (req.kind === 'sender' && !ADDRESS.test(value))
+      throw new FieldError('value', 'Enter a full email address, such as name@example.com.');
+    if (req.kind === 'domain' && !DOMAIN.test(value))
+      throw new FieldError('value', 'Enter a domain without “@”, such as example.com.');
+    if (req.kind === 'topic' && !Topic.safeParse(value).success)
+      throw new FieldError('value', 'Choose newsletter, notification or mailing list.');
+    if (req.accountId !== null) this.account(req.accountId);
+    const clash = this.folderRules.find(
+      (r) => r.kind === req.kind && r.value === value && r.accountId === req.accountId,
+    );
+    if (clash) {
+      const other = this.folders.find((f) => f.id === clash.folderId)?.name ?? 'another folder';
+      throw new HttpError(409, 'conflict', `That rule already sends mail to “${other}”.`);
+    }
+    if (this.folderRules.length >= MAX_FOLDER_RULES)
+      throw new HttpError(409, 'conflict', `You can have up to ${MAX_FOLDER_RULES} rules.`);
+    const rule: FolderRule = {
+      id: this.nextId('frl') as FolderRuleId,
+      folderId: folder.id,
+      kind: req.kind,
+      value,
+      accountId: req.accountId,
+      createdAt: iso(this.now()),
+    };
+    this.folderRules.push(rule);
+    let filed = 0;
+    if (req.applyToExisting) {
+      for (const c of this.convs) {
+        if (filed >= APPLY_TO_EXISTING_LIMIT) break;
+        if (!this.routable(c) || !this.ruleMatches(rule, c)) continue;
+        c.folderId = folder.id;
+        filed += 1;
+      }
+    }
+    return { rule, filedConversations: filed };
+  }
+
+  deleteFolderRule(folderId: string, ruleId: string): void {
+    const before = this.folderRules.length;
+    this.folderRules = this.folderRules.filter(
+      (r) => !(r.id === ruleId && r.folderId === folderId),
+    );
+    if (this.folderRules.length === before)
+      throw new HttpError(404, 'not_found', 'Rule not found.');
+  }
+
+  /** Rules route only inbox mail in no folder that was not taken out of one by hand. */
+  private routable(c: SeedConversation): boolean {
+    return c.location === 'inbox' && !c.folderId && !c.folderOptOut;
+  }
+
+  /** The From address of the latest message, lowercased. */
+  private senderOf(c: SeedConversation): string {
+    return (c.messages.at(-1)?.from.address ?? '').toLowerCase();
+  }
+
+  private ruleMatches(r: FolderRule, c: SeedConversation): boolean {
+    if (r.accountId !== null && r.accountId !== c.accountId) return false;
+    const from = this.senderOf(c);
+    const domain = from.slice(from.lastIndexOf('@') + 1);
+    switch (r.kind) {
+      case 'sender':
+        return from === r.value;
+      case 'domain':
+        return domain === r.value || domain.endsWith(`.${r.value}`);
+      case 'topic':
+        return (c.topic ?? null) === r.value;
+    }
+  }
+
+  /** The folder new mail goes to: sender, then the longest domain, then topic; account rules first. */
+  routeFor(c: SeedConversation): FolderId | null {
+    const kinds = { sender: 3, domain: 2, topic: 1 } as const;
+    const best = this.folderRules
+      .filter((r) => this.ruleMatches(r, c))
+      .sort(
+        (a, b) =>
+          kinds[b.kind] - kinds[a.kind] ||
+          (a.kind === 'domain' ? b.value.length - a.value.length : 0) ||
+          (b.accountId ? 1 : 0) - (a.accountId ? 1 : 0),
+      )[0];
+    return best?.folderId ?? null;
+  }
+
+  /** Runs the rules over a conversation that just received inbox mail. */
+  routeNewMail(c: SeedConversation): void {
+    if (!this.routable(c)) return;
+    c.folderId = this.routeFor(c);
   }
 
   /** Correspondents from local mail matching `q`, most frequent first. */
@@ -405,6 +634,7 @@ export class FakeDb {
         mailboxIds: [...(locMb ? [locMb] : []), ...c.labels],
         attachments,
         bodyState: 'ready',
+        topic: c.topic ?? null,
       };
     });
   }
@@ -498,6 +728,12 @@ export class FakeDb {
   perform(req: ActionRequest): ActionResult {
     const prior = this.ops.get(req.operationId);
     if (prior) return prior;
+    if (
+      req.type === 'set_folder' &&
+      req.folderId &&
+      !this.folders.some((f) => f.id === req.folderId)
+    )
+      throw new HttpError(404, 'not_found', 'Folder not found.');
     const failures: ActionResult['failures'] = [];
     const affected: ConversationId[] = [];
     const snapshot: SeedConversation[] = [];
@@ -595,6 +831,16 @@ export class FakeDb {
         return;
       case 'remove_label':
         c.labels = c.labels.filter((l) => l !== req.mailboxId);
+        return;
+      case 'set_folder':
+        // Taking a conversation out by hand is an opt-out; filing it replaces one (ADR 0025).
+        if (req.folderId) {
+          c.folderId = req.folderId;
+          c.folderOptOut = false;
+        } else if (c.folderId) {
+          c.folderId = null;
+          c.folderOptOut = true;
+        }
         return;
     }
   }

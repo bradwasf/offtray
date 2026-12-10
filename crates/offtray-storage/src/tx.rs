@@ -19,7 +19,7 @@ use crate::blobs::BlobId;
 use crate::error::{Result, StorageError};
 use crate::repos::{
     accounts, ai_settings, auth, blobs as blob_repo, conversations, correspondents, drafts,
-    mailboxes, messages, push, queues, search, settings, snoozes, sync,
+    folders, mailboxes, messages, push, queues, search, settings, snoozes, sync,
 };
 use crate::util;
 
@@ -61,6 +61,9 @@ impl<'c> Rx<'c> {
     }
     pub fn drafts(&self) -> drafts::Drafts<'_> {
         drafts::Drafts { rx: self }
+    }
+    pub fn folders(&self) -> folders::Folders<'_> {
+        folders::Folders { rx: self }
     }
     pub fn mutations(&self) -> queues::Mutations<'_> {
         queues::Mutations { rx: self }
@@ -234,6 +237,9 @@ impl<'c> Tx<'c> {
     }
     pub fn drafts(&self) -> drafts::DraftsMut<'_> {
         drafts::DraftsMut::new(self)
+    }
+    pub fn folders(&self) -> folders::FoldersMut<'_> {
+        folders::FoldersMut::new(self)
     }
     pub fn mutations(&self) -> queues::MutationsMut<'_> {
         queues::MutationsMut::new(self)

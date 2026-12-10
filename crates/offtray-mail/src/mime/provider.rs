@@ -34,13 +34,50 @@ fn to_contract(h: &ParsedHeaders) -> ProviderMessageHeaders {
         cc: h.cc.clone(),
         bcc: h.bcc.clone(),
         reply_to: h.reply_to.clone(),
+        ..ProviderMessageHeaders::default()
+    }
+}
+
+/// Records the topic signal fields (ADR 0025) of a raw header block, as
+/// lossy text, in `out`. Folded lines are unfolded; at most 2,000 fields
+/// are looked at.
+fn apply_signals(block: &str, out: &mut ProviderMessageHeaders) {
+    let mut current: Option<(String, String)> = None;
+    let mut fields = 0usize;
+    for line in block.split('\n') {
+        let line = line.trim_end_matches('\r');
+        if line.starts_with([' ', '\t']) {
+            // Continuations past a few KiB cannot change a bounded signal.
+            if let Some((_, value)) = current.as_mut()
+                && value.len() < 4 * 1024
+            {
+                value.push(' ');
+                value.push_str(line.trim());
+            }
+            continue;
+        }
+        if let Some((name, value)) = current.take() {
+            out.apply_signal(&name, &value);
+        }
+        fields += 1;
+        if fields > 2_000 {
+            return;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            current = Some((name.to_owned(), value.trim().to_owned()));
+        }
+    }
+    if let Some((name, value)) = current {
+        out.apply_signal(&name, &value);
     }
 }
 
 /// The header part of a `ProviderMessage` from an already parsed message.
 /// Message-IDs keep their angle brackets.
 pub fn provider_headers_from_parsed(parsed: &ParsedMessage<'_>) -> ProviderMessageHeaders {
-    to_contract(&parsed.headers)
+    let mut out = to_contract(&parsed.headers);
+    apply_signals(&parsed.raw_headers, &mut out);
+    out
 }
 
 /// The header part of a `ProviderMessage` straight from raw bytes. Only the
@@ -58,7 +95,12 @@ pub fn extract_provider_headers(
         return Err(MailParseError::HeadersTooLarge);
     }
     let mut truncation = Truncation::default();
-    Ok(to_contract(&headers_of(&message, limits, &mut truncation)))
+    let mut out = to_contract(&headers_of(&message, limits, &mut truncation));
+    apply_signals(
+        &String::from_utf8_lossy(message.root_part().raw_headers()),
+        &mut out,
+    );
+    Ok(out)
 }
 
 /// Builds a `ProviderMessage` from raw RFC 5322 bytes plus provider

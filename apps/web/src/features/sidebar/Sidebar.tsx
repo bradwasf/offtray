@@ -11,6 +11,7 @@ import {
   CircleCheck,
   FileText,
   Folder,
+  FolderPlus,
   Inbox,
   KeyRound,
   Layers,
@@ -42,6 +43,8 @@ import {
 } from '../../state/app';
 import type { LayoutMode } from '../layout/MailApp';
 import { Wordmark } from '../../app/BootScreens';
+import { byPosition, useFolders } from '../folders/api';
+import '../folders/folders.css';
 import { ConnectionStatus } from './ConnectionStatus';
 
 interface ViewDef {
@@ -86,6 +89,8 @@ export function Sidebar({ visible, mode }: { visible: boolean; mode: LayoutMode 
   const counts = useCounts().data;
   const { data: accounts } = useAccounts();
   const { data: mailboxes } = useMailboxes();
+  const hasAccounts = (accounts?.length ?? 0) > 0;
+  const { data: folders } = useFolders(hasAccounts);
   const location = useNav((s) => s.location);
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -175,6 +180,53 @@ export function Sidebar({ visible, mode }: { visible: boolean; mode: LayoutMode 
             : null}
         </ul>
 
+        {hasAccounts ? (
+          <section className="sidebar__section" aria-labelledby="folders-heading">
+            <div className="sidebar__heading-row">
+              <h2 id="folders-heading" className="sidebar__heading">
+                Folders
+              </h2>
+              {folders && folders.length > 0 ? (
+                <IconButton
+                  size="sm"
+                  label="New folder"
+                  onClick={() => setUi({ folderEdit: { folderId: null } })}
+                >
+                  <FolderPlus />
+                </IconButton>
+              ) : null}
+            </div>
+            <ul className="nav-list" aria-label="Folders">
+              {byPosition(folders ?? []).map((f) => (
+                <NavItem
+                  key={f.id}
+                  icon={<Folder />}
+                  folderColor={f.colorIndex}
+                  label={f.name}
+                  count={counts?.folders?.[f.id] ?? 0}
+                  title={f.skipInbox ? `${f.name} · hidden from Inbox` : undefined}
+                  current={sameLocation(location, { kind: 'folder', folderId: f.id })}
+                  onClick={() => go({ kind: 'folder', folderId: f.id })}
+                />
+              ))}
+              {folders && folders.length === 0 ? (
+                <li>
+                  <button
+                    type="button"
+                    className="nav-item nav-item--muted"
+                    onClick={() => setUi({ folderEdit: { folderId: null } })}
+                  >
+                    <span className="nav-item__icon" aria-hidden="true">
+                      <FolderPlus />
+                    </span>
+                    <span className="nav-item__label">New folder</span>
+                  </button>
+                </li>
+              ) : null}
+            </ul>
+          </section>
+        ) : null}
+
         {accounts && accounts.length > 0 ? (
           <section className="sidebar__section" aria-labelledby="accounts-heading">
             <h2 id="accounts-heading" className="sidebar__heading">
@@ -219,6 +271,8 @@ function NavItem({
   depth = 0,
   trailing,
   accountColor,
+  folderColor,
+  title,
 }: {
   icon: ReactNode;
   label: string;
@@ -231,6 +285,9 @@ function NavItem({
   depth?: number;
   trailing?: ReactNode;
   accountColor?: number;
+  /** An app-only folder's colour (a round dot, unlike an account's square). */
+  folderColor?: number;
+  title?: string;
 }) {
   return (
     <li>
@@ -239,11 +296,14 @@ function NavItem({
         className={cx('nav-item', current && 'is-current')}
         aria-current={current ? 'page' : undefined}
         onClick={onClick}
+        title={title}
         style={depth ? { paddingLeft: 8 + depth * 14 } : undefined}
       >
         <span className="nav-item__icon" aria-hidden="true">
           {accountColor !== undefined ? (
             <AccountDot colorIndex={accountColor} shape="square" />
+          ) : folderColor !== undefined ? (
+            <AccountDot colorIndex={folderColor} />
           ) : (
             icon
           )}

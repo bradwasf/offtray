@@ -150,3 +150,13 @@
     padding-left: 16px;
   }
 }
+
+/* suggest_folder: one suggestion, applied only by the owner's click. */
+.ai-folder {
+  display: grid;
+  gap: 8px;
+}
+.ai-folder .ai-card__actions {
+  flex-wrap: wrap;
+  margin-left: 0;
+}

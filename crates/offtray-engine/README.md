@@ -185,7 +185,16 @@ subjects, bodies, addresses, filenames or credentials.
 
 - `new_mail` events for newly arrived unread inbox mail (one logical message
   per copy group), never during a full pass (initial sync, reconciliation,
-  backfill).
+  backfill), and never for mail whose conversation is in a `skipInbox`
+  folder (ADR 0025). Web Push and native notifications follow `new_mail`.
+- **Topics and routing (ADR 0025).** When a message is first stored its
+  topic is classified from the header signals
+  (`offtray_mail::folders::classify_topic`); re-syncs never change it. In
+  the same transaction, `folders().route_new_message` applies the routing
+  rules (sender, then the longest domain, then topic; account-specific
+  before every-account) when the new message is inbox-placed and its
+  conversation has no membership and no opt-out. A routed batch emits
+  `changed` with scope `folders`. Nothing is written to the provider.
 - A new message that lands in the inbox of a **snoozed** conversation
   cancels the snooze (the conversation returns to the inbox).
 - **Done, then a reply.** Done archives only the conversation's inbox
@@ -228,6 +237,7 @@ conversation failures.
 | `move` (`mailboxId`)                                                 | not already there, not sent or drafts                                    | `Move`                                                   | `move`; target not Sent/Drafts                                             |
 | `add_label` / `remove_label` (`mailboxId`)                           | lacking / carrying the label                                             | `AddMailbox` / `RemoveMailbox`                           | labels model and a label (folders: `unsupported`, never a copy or expunge) |
 | `pin`, `unpin`, `set_priority`, `snooze` (`snoozeUntil`), `unsnooze` | conversation-level, app-only                                             | none, ever                                               | -                                                                          |
+| `set_folder` (`folderId`, or `null` to take out and opt out)         | conversation-level, app-only; the folder must exist (`not_found`)        | none, ever                                               | -                                                                          |
 
 `done`, `trash`, `spam` and `move` also cancel an active snooze of the
 conversation (restored by undo).
@@ -258,8 +268,8 @@ again, so genuine later changes by other clients win.
 original). Every action that changed something is undoable. The inverse is
 computed at action time from each message's previous state: flags back,
 labels re-added/removed, folder copies moved back to their previous folder;
-app-only metadata (pin, priority, snooze, and a snooze cancelled by the
-action) restored. If the original mutation is still queued it is cancelled
+app-only metadata (pin, priority, snooze, a snooze cancelled by the
+action, and folder membership, including "none" and an opt-out) restored. If the original mutation is still queued it is cancelled
 instead (no provider round trip); if it already failed there is nothing to
 do; otherwise the inverse is queued behind it.
 
@@ -491,6 +501,9 @@ or rotate credentials.
   `auth_required` isolating one account, Retry-After, a virtual week idle
   with zero adapter calls and zero timer wake-ups, bounded retries under a
   day of persistent failure, initial window and backfill coverage.
+- `folders.rs`: topic detection and routing at ingest through the mock
+  provider, no `new_mail` for a `skipInbox` folder, `set_folder` with its
+  validation, `changed` event and undo (no provider calls).
 - `actions.rs`: every action in both models asserting the mock server's
   state, capability refusal, idempotent replay, undo of every undoable
   action (labels and folders) and cancel-while-queued, stale-state

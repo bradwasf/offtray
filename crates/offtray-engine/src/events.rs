@@ -95,6 +95,7 @@ const fn scope_rank(scope: ChangeScope) -> u8 {
         ChangeScope::Drafts => 3,
         ChangeScope::Outbox => 4,
         ChangeScope::Preferences => 5,
+        ChangeScope::Folders => 6,
     }
 }
 

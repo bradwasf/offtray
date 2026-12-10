@@ -80,10 +80,11 @@ pub use tokio_util::sync::CancellationToken;
 
 pub use error::ProviderError;
 pub use types::{
-    ChangeWait, Envelope, MutableFlag, MutationItemOutcome, MutationItemStatus, MutationOutcome,
-    OutcomeError, ProviderIdentity, ProviderMailbox, ProviderMessage, ProviderMessageFlags,
-    ProviderMessageHeaders, ProviderMutation, SaveDraftRequest, SavedDraft, SecretJson, SecretKey,
-    SendOutcome, SendRequest, SendStatus, SentCopy, SyncBatch, SyncChange, SyncRequest,
+    ChangeWait, Envelope, HEADER_SIGNAL_MAX, MutableFlag, MutationItemOutcome, MutationItemStatus,
+    MutationOutcome, OutcomeError, ProviderIdentity, ProviderMailbox, ProviderMessage,
+    ProviderMessageFlags, ProviderMessageHeaders, ProviderMutation, SIGNAL_HEADERS,
+    SaveDraftRequest, SavedDraft, SecretJson, SecretKey, SendOutcome, SendRequest, SendStatus,
+    SentCopy, SyncBatch, SyncChange, SyncRequest, header_signal, list_post_allows,
 };
 
 use crate::api::{AccountTestResult, CreateAccountRequest, ImapSmtpSettings};

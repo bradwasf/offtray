@@ -8,6 +8,7 @@ import {
   ChevronUp,
   CircleCheck,
   Ellipsis,
+  FolderInput,
   Forward,
   Mail,
   MailOpen,
@@ -23,7 +24,16 @@ import { useAccountMap, useConversation, usePrefs } from '../../api/queries';
 import { cx } from '../../lib/cx';
 import { keyLabel } from '../../lib/keyboard';
 import { formatUpcoming } from '../../lib/time';
-import { openCompose, openConversation, setUi, useNav, useSelection } from '../../state/app';
+import {
+  navigate,
+  openCompose,
+  openConversation,
+  setUi,
+  useNav,
+  useSelection,
+} from '../../state/app';
+import { useFolderMap } from '../folders/api';
+import '../folders/folders.css';
 import { AiPanel } from '../ai/AiPanel';
 import { canAll, step, triage } from '../commands/commands';
 import { useCommands } from '../commands/CommandsProvider';
@@ -87,6 +97,8 @@ function ConversationView({ id, mode }: { id: ConversationId; mode: LayoutMode }
   const detail = q.data;
   const conv = detail?.conversation;
   const account = conv ? accounts.get(conv.accountId) : undefined;
+  const folders = useFolderMap();
+  const folder = conv?.folderId ? folders.get(conv.folderId) : undefined;
 
   // Mark read after a short dwell, so arrowing through the list doesn't mark
   // everything read. Once per time a conversation is opened, and again only
@@ -178,6 +190,17 @@ function ConversationView({ id, mode }: { id: ConversationId; mode: LayoutMode }
             ) : null}
             {conv.messageCount > 1 ? (
               <span className="meta-chip">{conv.messageCount} messages</span>
+            ) : null}
+            {folder ? (
+              <button
+                type="button"
+                className="meta-chip meta-chip--button"
+                title="Offtray folder; other mail apps don’t see it. Open the folder"
+                onClick={() => navigate({ kind: 'folder', folderId: folder.id })}
+              >
+                <AccountDot colorIndex={folder.colorIndex} />
+                <bdi dir="auto">{folder.name}</bdi>
+              </button>
             ) : null}
             {conv.pinned ? (
               <span className="meta-chip" title="Pins are kept by this app only">
@@ -347,6 +370,13 @@ function ReaderToolbar({
         onClick={() => setUi({ picker: { type: 'snooze', ids } })}
       >
         <AlarmClock />
+      </IconButton>
+      <IconButton
+        label="Move to folder…"
+        shortcut={keyLabel('shift+v').join(' ')}
+        onClick={() => setUi({ picker: { type: 'folder', ids } })}
+      >
+        <FolderInput />
       </IconButton>
       <IconButton
         label="Move to Trash"

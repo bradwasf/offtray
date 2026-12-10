@@ -74,7 +74,7 @@ function defaultAccount(intent: ComposeIntent, accounts: Account[]): Account | u
   if (intent.accountId) return accounts.find((a) => a.id === intent.accountId);
   const loc = navStore.get().location;
   const fromLoc =
-    loc.kind !== 'search' && loc.accountId
+    (loc.kind === 'view' || loc.kind === 'mailbox') && loc.accountId
       ? accounts.find((a) => a.id === loc.accountId)
       : undefined;
   return fromLoc ?? accounts[0];

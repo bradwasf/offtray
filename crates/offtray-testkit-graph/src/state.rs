@@ -667,6 +667,9 @@ impl Mailbox {
             "ccRecipients": recipients(&fields, "cc"),
             "bccRecipients": recipients(&fields, "bcc"),
             "replyTo": recipients(&fields, "reply-to"),
+            // Graph's only list signal: true when List-Unsubscribe is usable.
+            "unsubscribeEnabled": mime::field(&fields, "list-unsubscribe")
+                .is_some_and(|v| !v.trim().is_empty()),
         });
         if let (Some(select), Some(obj)) = (select, v.as_object_mut()) {
             let keep: Vec<&str> = select.split(',').map(str::trim).collect();

@@ -589,3 +589,47 @@ async fn fetch_raw_is_not_found_when_gone_or_reset() {
     );
     h.finish().await;
 }
+
+/// Topic signals (ADR 0025) come with the metadata fetch (folded, bounded,
+/// first field wins) and never from anything else.
+#[tokio::test]
+async fn list_and_automation_headers_reach_the_message_headers() {
+    let h = harness!(Profile::full());
+    let list = SyntheticMessage::new("List")
+        .message_id("<list@example.test>")
+        .header("List-Id", "Dev\r\n <dev.lists.example.test>")
+        .header("List-Id", "<second.example.test>")
+        .header("List-Post", "<mailto:dev@lists.example.test>")
+        .header("List-Unsubscribe", "<mailto:leave@lists.example.test>");
+    let bulk = SyntheticMessage::new("Bulk")
+        .message_id("<bulk@example.test>")
+        .header("Precedence", "bulk")
+        .header("List-Post", "NO")
+        .header("Auto-Submitted", "auto-replied")
+        .header("List-Unsubscribe", " ");
+    let long = SyntheticMessage::new("Long")
+        .message_id("<long@example.test>")
+        .header("List-Id", &format!("<{}.example.test>", "y".repeat(600)));
+    let plain = SyntheticMessage::new("Plain").message_id("<plain@example.test>");
+    for m in [&list, &bulk, &long, &plain] {
+        h.deliver("INBOX", m, &[]).await;
+    }
+    let adapter = h.connected().await;
+    let batches = drain(&adapter, None, None, 50).await;
+    let got: std::collections::HashMap<String, _> = upserts(&changes(&batches))
+        .into_iter()
+        .map(|m| (m.headers.message_id.clone().unwrap(), m.headers))
+        .collect();
+    let l = &got["<list@example.test>"];
+    assert_eq!(l.list_id.as_deref(), Some("Dev <dev.lists.example.test>"));
+    assert!(l.list_post && l.list_unsubscribe);
+    let b = &got["<bulk@example.test>"];
+    assert_eq!(b.precedence.as_deref(), Some("bulk"));
+    assert_eq!(b.auto_submitted.as_deref(), Some("auto-replied"));
+    assert!(!b.list_post && !b.list_unsubscribe);
+    let long = got["<long@example.test>"].list_id.clone().unwrap();
+    assert!(long.len() <= offtray_contracts::provider::HEADER_SIGNAL_MAX);
+    let p = &got["<plain@example.test>"];
+    assert_eq!(p.list_id, None);
+    assert!(!p.list_post && !p.list_unsubscribe);
+}

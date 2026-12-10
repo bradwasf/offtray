@@ -252,6 +252,7 @@ impl LargeSeed {
                 cc: Vec::new(),
                 bcc: Vec::new(),
                 reply_to: Vec::new(),
+                ..ProviderMessageHeaders::default()
             },
             snippet: make_snippet(&text),
             raw,
