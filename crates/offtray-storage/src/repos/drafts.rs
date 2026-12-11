@@ -704,18 +704,6 @@ impl Drafts<'_> {
         }
         Ok(marks)
     }
-
-    /// Whether a pending provider delete exists for `key`.
-    pub fn provider_delete_pending(&self, account: &AccountId, key: &str) -> Result<bool> {
-        Ok(self
-            .rx
-            .conn
-            .prepare_cached(
-                "SELECT 1 FROM draft_provider_deletes
-                 WHERE account_id = ?1 AND provider_key = ?2 AND state = 'pending'",
-            )?
-            .exists([account.as_str(), key])?)
-    }
 }
 
 impl DraftsMut<'_> {
