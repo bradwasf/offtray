@@ -12,8 +12,9 @@ use offtray_contracts::api::{
     AccountFilterQuery, AccountPath, ActionRequest, ConversationListQuery, ConversationPath,
     CreateAccountRequest, CreateDraftRequest, DraftAttachmentPath, DraftPath, ImapSmtpSettings,
     ItemList, MessageBodyQuery, MessagePath, OAuthAuthorizationPath, OAuthCallbackQuery,
-    OAuthRedirect, OperationPath, OutboxPath, RecipientSuggestQuery, SearchQuery, SendDraftRequest,
-    ServerStatus, StartOAuthRequest, UpdateAccountRequest, UpdateDraftRequest,
+    OAuthRedirect, OperationPath, OutboxPath, ReauthorizeAccountRequest, RecipientSuggestQuery,
+    SearchQuery, SendDraftRequest, ServerStatus, StartOAuthRequest, UpdateAccountRequest,
+    UpdateDraftRequest,
 };
 use offtray_contracts::domain::PreferencesPatch;
 use offtray_contracts::events::{ChangeScope, ServerEvent};
@@ -133,6 +134,32 @@ pub async fn delete_account(ctx: &Ctx) -> HandlerResult {
         })
         .await;
     Ok(no_content())
+}
+
+/// New credentials for an existing account, keeping its local data. Like
+/// removing an account, a sensitive change: it needs a recent sign-in. The
+/// body (a password, or a reference to an OAuth grant) is never logged and
+/// the response is the account, which carries no credentials.
+pub async fn reauthorize_account(ctx: &Ctx) -> HandlerResult {
+    let path: AccountPath = request::path(&ctx.params)?;
+    let s = ctx.session()?;
+    if !ctx.state.auth.is_fresh(&s.record) {
+        return Err(super::needs_recent_sign_in());
+    }
+    let req: ReauthorizeAccountRequest = request::json(&ctx.body)?;
+    let account = ctx
+        .state
+        .engine
+        .reauthorize_account(&path.account_id, req)
+        .await?;
+    ctx.state.counts.invalidate();
+    ctx.state
+        .auth
+        .record(SecurityEvent::AccountReauthorized {
+            account_id: account.id.clone(),
+        })
+        .await;
+    ok(&account)
 }
 
 pub async fn sync_account(ctx: &Ctx) -> HandlerResult {

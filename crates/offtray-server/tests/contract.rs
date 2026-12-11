@@ -271,6 +271,7 @@ async fn every_route_answers_per_the_contract() {
         RouteName::CreateAccount,
         RouteName::UpdateAccount,
         RouteName::SyncAccount,
+        RouteName::ReauthorizeAccount,
         RouteName::ListMailboxes,
         RouteName::GetOAuthRedirect,
         RouteName::StartOAuth,

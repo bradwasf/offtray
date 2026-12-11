@@ -75,6 +75,10 @@ pub fn sample(route: &Route, seed: &Seed) -> Sample {
             p(&[("accountId", seed.account_a.to_string())]),
             Some(json!({ "displayName": "Renamed" })),
         ),
+        R::ReauthorizeAccount => (
+            p(&[("accountId", seed.account_a.to_string())]),
+            Some(json!({ "provider": "imap-smtp", "password": "synthetic-app-pass" })),
+        ),
         R::DeleteAccount | R::SyncAccount => {
             (p(&[("accountId", seed.account_a.to_string())]), None)
         }
