@@ -421,3 +421,43 @@ async fn a_draft_that_changes_before_the_delete_is_kept() {
     assert!(fake.message(&id).is_some(), "the sent message must survive");
     assert_eq!(fake.deletes().len(), 0);
 }
+
+/// Review G-01, follow-up: a draft whose etag is missing cannot be deleted
+/// conditionally, so it is kept instead of deleted without a precondition.
+#[tokio::test]
+async fn a_draft_without_an_etag_is_kept() {
+    let fake = common::fake().await;
+    let a = common::connected(&fake).await;
+    let cancel = CancellationToken::new();
+    let saved = a
+        .adapter
+        .save_draft(
+            SaveDraftRequest {
+                raw: message("noetag1", OWNER, "rowan@mailbox.example", ""),
+                replace_key: None,
+            },
+            &cancel,
+        )
+        .await
+        .unwrap();
+    let id = saved.key.split('~').nth(1).unwrap().to_owned();
+    fake.inject(Fault::new(
+        FaultMatch::route(Route::MessageGet),
+        FaultAction::Json {
+            status: 200,
+            body: serde_json::json!({ "id": id, "isDraft": true }),
+            retry_after: None,
+        },
+    ));
+    let e = a.adapter.delete_draft(&saved.key, &cancel).await.unwrap_err();
+    assert_eq!(e.category, ErrorCategory::Conflict);
+    assert!(fake.message(&id).is_some(), "the draft must be kept");
+    assert_eq!(fake.deletes().len(), 0);
+    assert!(
+        !fake
+            .requests()
+            .iter()
+            .any(|r| r.route == Route::MessageDelete),
+        "no DELETE may be sent"
+    );
+}
