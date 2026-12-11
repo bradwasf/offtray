@@ -2380,8 +2380,6 @@ dependencies = [
  "ciborium",
  "futures-util",
  "http",
- "http-body",
- "http-body-util",
  "hyper",
  "hyper-util",
  "jsonschema",
@@ -2445,7 +2443,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "tokio-util",
 ]
 
 [[package]]
@@ -2462,7 +2459,6 @@ dependencies = [
  "offtray-tls",
  "rcgen",
  "rustls",
- "serde",
  "serde_json",
  "tokio",
  "tokio-rustls",
