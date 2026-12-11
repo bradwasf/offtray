@@ -117,5 +117,3 @@ export async function secondDevice(
 
 export const conversationList = (page: Page) =>
   page.getByRole('listbox', { name: /conversations/i });
-export const rowByText = (page: Page, text: string | RegExp) =>
-  conversationList(page).getByRole('option', { name: text });

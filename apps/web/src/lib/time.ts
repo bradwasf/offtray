@@ -16,16 +16,6 @@ export interface ZonedParts {
 const partsFormatters = new Map<string, Intl.DateTimeFormat>();
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-export function safeTimeZone(tz: string | undefined): string {
-  if (!tz) return 'UTC';
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    return tz;
-  } catch {
-    return 'UTC';
-  }
-}
-
 export function zonedParts(date: Date, timeZone: string): ZonedParts {
   let f = partsFormatters.get(timeZone);
   if (!f) {

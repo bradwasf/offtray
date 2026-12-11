@@ -73,10 +73,6 @@ export function pauseToasts(paused: boolean): void {
   }
 }
 
-export function updateToast(id: number, patch: Partial<Omit<Toast, 'id'>>): void {
-  toastStore.set((list) => list.map((t) => (t.id === id ? { ...t, ...patch } : t)));
-}
-
 /** The most recent toast offering an action (the global Undo shortcut runs it). */
 export function latestUndo(): Toast | undefined {
   return [...toastStore.get()].reverse().find((t) => t.action);
