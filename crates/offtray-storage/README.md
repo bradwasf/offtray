@@ -447,7 +447,7 @@ covers local mail only: report `coverage()` in `SearchPage`.
 
 ## Tests
 
-`cargo test -p offtray-storage`: 87 integration tests plus one doctest, all
+`cargo test -p offtray-storage`: integration tests plus one doctest, all
 against real encrypted files in temp directories (no SQLite mocks):
 
 - `encryption`: canaries in subjects, bodies, HTML, raw headers, FTS, raw
@@ -531,9 +531,8 @@ Apple M5 Pro (18 cores, 48 GB), macOS 27.2, release build, default options
   read rounds (list + counts + search) completed with p50 0.77 ms and the
   worst lateness of a 5 ms Tokio timer was 4 ms.
 
-The legacy README records no numbers ("rerun rather than quoting"), and the
-legacy package is not part of the pnpm workspace any more (its dependencies
-are not installed), so no side-by-side run was made.
+The legacy TypeScript store recorded no numbers ("rerun rather than
+quoting") and has since been removed, so no side-by-side run was made.
 
 ## Deviations from the legacy store
 
