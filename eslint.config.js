@@ -8,8 +8,6 @@ export default tseslint.config(
       '**/dist/**',
       '**/build/**',
       '**/node_modules/**',
-      '**/.build/**',
-      '**/DerivedData/**',
       '**/coverage/**',
       '**/playwright-report/**',
       '**/test-results/**',
