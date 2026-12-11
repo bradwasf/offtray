@@ -5,7 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use offtray_contracts::api::{
     AccountTestResult, AccountTestStep, AccountTestStepName, CreateAccountRequest,
-    ImapSmtpSettings, PasswordAuth,
+    ImapSmtpAccountRequest, ImapSmtpSettings, PasswordAuth, ReauthorizeAccountRequest,
 };
 use offtray_contracts::capabilities::{ProviderKind, ProviderPreset, TlsInfo};
 use offtray_contracts::errors::ErrorCategory;
@@ -450,6 +450,74 @@ impl ProviderFactory for ImapSmtpProviderFactory {
         ctx: AdapterContext,
     ) -> Result<Arc<dyn ProviderAdapter>, ProviderError> {
         Ok(Arc::new(self.build_adapter(&ctx)?))
+    }
+
+    /// Signs in to IMAP and SMTP with the new password exactly as `setup`
+    /// does, with the account's own address, IMAP user name, servers and
+    /// trust settings (none of which the request can change), so the result
+    /// is the same mailbox. Only the password and, when given, the SMTP user
+    /// name change.
+    async fn reauthorize(
+        &self,
+        config: &serde_json::Value,
+        request: &ReauthorizeAccountRequest,
+        ctx: &ProviderSetupContext,
+    ) -> Result<ProviderAccountSetup, ProviderError> {
+        let ReauthorizeAccountRequest::ImapSmtp(request) = request else {
+            return Err(invalid(
+                "This request is not for an IMAP/SMTP account.",
+                "provider",
+            ));
+        };
+        if request.validate().is_err() {
+            return Err(invalid("The new credentials are invalid.", "validation"));
+        }
+        let current = ImapSmtpConfig::from_json(config)?;
+        let display_name = if current.display_name.trim().is_empty() {
+            current.email_address.clone()
+        } else {
+            current.display_name.chars().take(128).collect()
+        };
+        let create = CreateAccountRequest::ImapSmtp(ImapSmtpAccountRequest {
+            preset_id: current.preset_id.clone(),
+            display_name,
+            email_address: current.email_address.clone(),
+            settings: ImapSmtpSettings {
+                imap: current.imap.clone(),
+                smtp: current.smtp.clone(),
+                auth: PasswordAuth {
+                    auth_type: offtray_contracts::api::PasswordAuthType::Password,
+                    username: current.username.clone(),
+                    smtp_username: request
+                        .smtp_username
+                        .clone()
+                        .or_else(|| current.smtp_username.clone()),
+                    // The stored user name already is the form that worked.
+                    imap_username_fallback: None,
+                    password: request.password.clone(),
+                },
+                allow_private_network: current.allow_private_network,
+                extra_ca_pem: current.extra_ca_pem.clone(),
+            },
+        });
+        let mut setup = self.setup(&create, ctx).await?;
+        let mut renewed = ImapSmtpConfig::from_json(&setup.config)?;
+        if !renewed
+            .email_address
+            .eq_ignore_ascii_case(&current.email_address)
+            || renewed.username != current.username
+        {
+            return Err(
+                ProviderError::conflict("These credentials are for another mailbox.")
+                    .with_diagnostic("reauthorize:identity"),
+            );
+        }
+        // Keep what the original setup learned about the user name.
+        renewed.imap_username_form = current.imap_username_form;
+        renewed.display_name = current.display_name;
+        setup.config = serde_json::to_value(&renewed)
+            .map_err(|_| ProviderError::permanent("The account settings could not be stored."))?;
+        Ok(setup)
     }
 
     async fn test_connection(
