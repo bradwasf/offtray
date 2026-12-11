@@ -177,6 +177,7 @@ route_table! {
     UpdateAccount => "updateAccount", Patch, "/accounts/{accountId}", Session;
     DeleteAccount => "deleteAccount", Delete, "/accounts/{accountId}", Session;
     SyncAccount => "syncAccount", Post, "/accounts/{accountId}/sync", Session;
+    ReauthorizeAccount => "reauthorizeAccount", Post, "/accounts/{accountId}/reauthorize", Session;
     ListMailboxes => "listMailboxes", Get, "/mailboxes", Session;
     // provider authorization
     GetOAuthRedirect => "getOAuthRedirect", Get, "/oauth/redirect-uri", Session;

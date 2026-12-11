@@ -306,6 +306,47 @@ export const CreateAccountRequest = z.discriminatedUnion('provider', [
 ]);
 export type CreateAccountRequest = z.infer<typeof CreateAccountRequest>;
 
+/**
+ * New credentials for an existing account (re-authorisation), keeping its
+ * local data: messages, folders, pins, snoozes, drafts and settings. For an
+ * account restored without credentials, or whose password or OAuth grant
+ * was revoked or changed. `provider` must be the account's own provider
+ * (`validation_failed` otherwise). The new credentials are checked first (an
+ * IMAP and SMTP sign-in, or the provider profile of an OAuth grant; a
+ * failure is `provider_error`), they must belong to the same mailbox
+ * (`conflict` otherwise), and nothing changes unless every check passes.
+ * Needs a recent sign-in. Demo (mock) accounts have no credentials to renew.
+ */
+export const ReauthorizeAccountRequest = z.discriminatedUnion('provider', [
+  z.object({
+    provider: z.literal('imap-smtp'),
+    /**
+     * The new password or app password. Stored in the secret store, never in
+     * the database, logs or responses. The IMAP user name, servers and
+     * address stay as they are.
+     */
+    password: z.string().min(1).max(1024),
+    /**
+     * A new SMTP user name, when the provider uses a different one for
+     * sending. Absent: keep the account's current SMTP user name. The IMAP
+     * user name itself: the SMTP user name is the IMAP one again. Not a
+     * secret.
+     */
+    smtpUsername: z.string().min(1).max(320).optional(),
+  }),
+  z.object({
+    provider: z.literal('gmail'),
+    /** A completed OAuth authorization (`startOAuth`) for the account's own mailbox. */
+    authorizationId: z.string().min(1).max(128),
+  }),
+  z.object({
+    provider: z.literal('microsoft-graph'),
+    /** A completed OAuth authorization (`startOAuth`) for the account's own mailbox. */
+    authorizationId: z.string().min(1).max(128),
+  }),
+]);
+export type ReauthorizeAccountRequest = z.infer<typeof ReauthorizeAccountRequest>;
+
 /** Result of a connection test. Never sends mail. */
 export const AccountTestResult = z.object({
   ok: z.boolean(),
@@ -799,6 +840,19 @@ export const routes = {
     path: '/accounts/:accountId/sync',
     auth: 'session',
     params: accountParams,
+  }),
+  /**
+   * Gives an existing account new credentials and keeps its local data. A
+   * sensitive change: `403 forbidden` without a recent sign-in. On success
+   * its sync resumes (unless paused) and the error state is cleared.
+   */
+  reauthorizeAccount: route({
+    method: 'POST',
+    path: '/accounts/:accountId/reauthorize',
+    auth: 'session',
+    params: accountParams,
+    body: ReauthorizeAccountRequest,
+    response: Account,
   }),
   listMailboxes: route({
     method: 'GET',

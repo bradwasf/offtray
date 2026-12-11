@@ -143,6 +143,7 @@ components! {
     "PasswordAuth" => PasswordAuth,
     "ImapSmtpSettings" => ImapSmtpSettings,
     "CreateAccountRequest" => CreateAccountRequest,
+    "ReauthorizeAccountRequest" => ReauthorizeAccountRequest,
     "AccountTestResult" => AccountTestResult,
     "ProviderCatalog" => ProviderCatalog,
     "ViewId" => ViewId,

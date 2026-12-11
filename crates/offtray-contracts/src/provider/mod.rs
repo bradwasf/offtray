@@ -87,7 +87,9 @@ pub use types::{
     SentCopy, SyncBatch, SyncChange, SyncRequest, header_signal, list_post_allows,
 };
 
-use crate::api::{AccountTestResult, CreateAccountRequest, ImapSmtpSettings};
+use crate::api::{
+    AccountTestResult, CreateAccountRequest, ImapSmtpSettings, ReauthorizeAccountRequest,
+};
 use crate::capabilities::{ProviderCapabilities, ProviderKind, ProviderPreset, TlsInfo};
 use crate::ids::Instant;
 
@@ -379,6 +381,32 @@ pub trait ProviderFactory: Send + Sync + fmt::Debug {
         let _ = (settings, cancel);
         Err(ProviderError::unsupported(
             "This provider has no connection test.",
+        ))
+    }
+
+    /// New credentials for an existing account (re-authorisation), checked
+    /// without touching the account: sign in as [`Self::setup`] does (IMAP
+    /// and SMTP, or the profile behind an OAuth grant) from the account's
+    /// persisted `config` and the owner's `request`, and derive the config
+    /// and credentials to store in place of the old ones. `ctx.authorization`
+    /// is this factory's own completed OAuth result when the request names
+    /// one.
+    ///
+    /// Must bind to the same mailbox: credentials of another one fail with
+    /// category `conflict`, and the returned `email_address` is the
+    /// account's (the host compares it too). Nothing is persisted here; a
+    /// failure leaves the account as it was. The default fails with
+    /// category `unsupported` (providers without credentials, such as the
+    /// mock provider).
+    async fn reauthorize(
+        &self,
+        config: &serde_json::Value,
+        request: &ReauthorizeAccountRequest,
+        ctx: &ProviderSetupContext,
+    ) -> Result<ProviderAccountSetup, ProviderError> {
+        let _ = (config, request, ctx);
+        Err(ProviderError::unsupported(
+            "This account has no credentials to renew.",
         ))
     }
 
