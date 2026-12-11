@@ -12,7 +12,6 @@ import {
   liveDemoMessage,
   PERSONAS,
 } from '../src';
-import { buildConformanceFixture } from '../src/conformance';
 
 const NOW = Date.UTC(2026, 10, 30, 14, 0, 0);
 
@@ -98,7 +97,7 @@ describe('fabricated data only', () => {
     for (const f of allFixtures(NOW)) expect(await unreserved(f.raw), f.id).toEqual([]);
   });
 
-  it('every domain in the large dataset, live demo and conformance fixture is reserved', async () => {
+  it('every domain in the large dataset and live demo is reserved', async () => {
     const large = await createDataset({ dataset: 'large', now: NOW, count: 3000 });
     for (const m of large.messages())
       expect(findUnreservedDomains(Buffer.from(m.raw()).toString('utf8')), m.id).toEqual([]);
@@ -108,7 +107,5 @@ describe('fabricated data only', () => {
         expect(await unreserved(m.raw())).toEqual([]);
       }
     }
-    for (const m of (await buildConformanceFixture(NOW)).messages)
-      expect(await unreserved(m.raw)).toEqual([]);
   });
 });

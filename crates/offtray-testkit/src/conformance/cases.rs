@@ -1,7 +1,7 @@
-//! The conformance cases, ported from the TypeScript suite
-//! (`packages/testing/src/conformance/suite.ts`) to the pull-based sync
-//! contract. Each case gets a fresh account; assertions return a
-//! [`CaseFailure`] instead of panicking.
+//! The conformance cases, ported from the former TypeScript suite (removed
+//! with the TypeScript backend) to the pull-based sync contract. Each case
+//! gets a fresh account; assertions return a [`CaseFailure`] instead of
+//! panicking.
 
 use std::collections::BTreeSet;
 use std::future::Future;
