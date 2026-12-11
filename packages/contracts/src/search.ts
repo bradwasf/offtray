@@ -1,6 +1,6 @@
 /**
- * Structured search produced by the query parser in `@offtray/mail-core` and
- * executed by `@offtray/storage`. It carries values only: the storage layer binds
+ * Structured search produced by the query parser in `offtray-mail` and
+ * executed by `offtray-storage`. It carries values only: the storage layer binds
  * every value as a parameter and quotes full-text terms itself.
  */
 export interface SearchFilter {
