@@ -8,8 +8,8 @@ use bytes::Bytes;
 use offtray_contracts::api::{
     AccountStatus, AccountTestResult, ActionRequest, ActionResult, CreateAccountRequest,
     CreateDraftRequest, ImapSmtpSettings, OAuthAuthorization, OAuthCallbackQuery, ProviderCatalog,
-    RawHeaders, RecipientSuggestQuery, SearchPage, SearchQuery, SendDraftRequest,
-    StartOAuthRequest, UpdateAccountRequest, UpdateDraftRequest,
+    RawHeaders, ReauthorizeAccountRequest, RecipientSuggestQuery, SearchPage, SearchQuery,
+    SendDraftRequest, StartOAuthRequest, UpdateAccountRequest, UpdateDraftRequest,
 };
 use offtray_contracts::domain::{
     Account, AttachmentMeta, Draft, EmailAddress, MessageBody, OutboxItem,
@@ -99,6 +99,17 @@ pub trait MailEngine: Send + Sync + std::fmt::Debug {
     /// Stops the worker, deletes credentials from the secret store and purges
     /// local data. Never touches mail at the provider.
     async fn remove_account(&self, account: &AccountId) -> Result<(), EngineError>;
+
+    /// New credentials for an existing account, keeping its local data
+    /// (re-authorisation). The provider checks them first and they must be
+    /// for the same mailbox (`conflict` otherwise); nothing changes on any
+    /// failure. On success the credentials replace the old ones in the secret
+    /// store, the error state is cleared and the account's workers resume.
+    async fn reauthorize_account(
+        &self,
+        account: &AccountId,
+        request: ReauthorizeAccountRequest,
+    ) -> Result<Account, EngineError>;
 
     /// Ask for a sync soon. Coalesces with one already running; never overlaps.
     async fn request_sync(&self, account: &AccountId) -> Result<(), EngineError>;

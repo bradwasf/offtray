@@ -8,9 +8,9 @@ use async_trait::async_trait;
 use offtray_contracts::api::{
     AccountStatus, AccountTestResult, ActionRequest, ActionResult, CreateAccountRequest,
     CreateDraftRequest, ImapSmtpSettings, OAuthAuthorization, OAuthCallbackQuery, OAuthProvider,
-    OAuthStatus, ProviderCatalog, RawHeaders, RecipientSuggestQuery, SearchFilterEntry,
-    SearchInterpretation, SearchPage, SearchQuery, SendDraftRequest, StartOAuthRequest,
-    UpdateAccountRequest, UpdateDraftRequest,
+    OAuthStatus, ProviderCatalog, RawHeaders, ReauthorizeAccountRequest, RecipientSuggestQuery,
+    SearchFilterEntry, SearchInterpretation, SearchPage, SearchQuery, SendDraftRequest,
+    StartOAuthRequest, UpdateAccountRequest, UpdateDraftRequest,
 };
 use offtray_contracts::capabilities::ProviderKind;
 use offtray_contracts::domain::{Account, Draft, EmailAddress, MessageBody, OutboxItem};
@@ -189,6 +189,14 @@ impl MailEngine for Engine {
 
     async fn remove_account(&self, account: &AccountId) -> Result<(), EngineError> {
         crate::accounts::remove_account(&self.shared, account).await
+    }
+
+    async fn reauthorize_account(
+        &self,
+        account: &AccountId,
+        request: ReauthorizeAccountRequest,
+    ) -> Result<Account, EngineError> {
+        crate::accounts::reauthorize_account(&self.shared, account, request).await
     }
 
     async fn request_sync(&self, account: &AccountId) -> Result<(), EngineError> {
