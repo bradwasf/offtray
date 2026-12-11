@@ -39,6 +39,20 @@
 set -euo pipefail
 set +x
 
+# Notarization credentials stay in this shell: they are taken out of the
+# environment so that nothing this script starts (pnpm, cargo build scripts,
+# tauri, the smoke test) inherits them (security review N-2). notarize()
+# reads these shell copies. The certificate itself never reaches this script;
+# it is in the keychain.
+notary_api_key="${APPLE_API_KEY:-}"
+notary_api_issuer="${APPLE_API_ISSUER:-}"
+notary_api_key_path="${APPLE_API_KEY_PATH:-}"
+notary_apple_id="${APPLE_ID:-}"
+notary_password="${APPLE_PASSWORD:-}"
+notary_team_id="${APPLE_TEAM_ID:-}"
+unset APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID \
+  APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD
+
 here="$(cd "$(dirname "$0")/.." && pwd)"
 root="$(cd "$here/../.." && pwd)"
 tauri_dir="$here/src-tauri"
@@ -217,12 +231,12 @@ codesign -d --entitlements - --xml "$app/Contents/MacOS/offtray-server" 2>/dev/n
 # 4. Notarize and staple (Developer ID + credentials only).
 notarize() {
   local target="$1"
-  if [ -n "${APPLE_API_KEY:-}" ] && [ -n "${APPLE_API_ISSUER:-}" ] && [ -n "${APPLE_API_KEY_PATH:-}" ]; then
-    xcrun notarytool submit "$target" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" \
-      --issuer "$APPLE_API_ISSUER" --wait
-  elif [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
-    xcrun notarytool submit "$target" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" \
-      --team-id "$APPLE_TEAM_ID" --wait
+  if [ -n "$notary_api_key" ] && [ -n "$notary_api_issuer" ] && [ -n "$notary_api_key_path" ]; then
+    xcrun notarytool submit "$target" --key "$notary_api_key_path" --key-id "$notary_api_key" \
+      --issuer "$notary_api_issuer" --wait
+  elif [ -n "$notary_apple_id" ] && [ -n "$notary_password" ] && [ -n "$notary_team_id" ]; then
+    xcrun notarytool submit "$target" --apple-id "$notary_apple_id" --password "$notary_password" \
+      --team-id "$notary_team_id" --wait
   else
     return 1
   fi
