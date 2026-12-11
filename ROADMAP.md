@@ -79,10 +79,8 @@ broker or telemetry.
 Small, real tasks found while writing the documentation. Each is
 self-contained; open an issue to claim one.
 
-1. Re-authorise an account in place (new credentials for an existing
-   account, keeping its local data). Today, after a restore, an account
-   without credentials has to be removed and added again.
+None open right now.
 
-The earlier items (a README for `packages/contracts`, the stale `legacy/...`
-paths, the `setup-code.txt` case on the claim screen and in the CLI help,
+The earlier items (re-authorising an account in place, a README for
+`packages/contracts`, the stale `legacy/...` paths, the `setup-code.txt` case on the claim screen and in the CLI help,
 Outlook on the desktop welcome screen, and a `restore` command) are done.

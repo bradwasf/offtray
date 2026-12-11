@@ -74,6 +74,10 @@ sync covers the last 90 days, then a second pass fetches older mail.
 - App passwords and OAuth tokens are stored only in the secret store (the
   macOS Keychain, or an encrypted `secrets.json` on key-file installs), never
   in the database.
+- When a provider refuses the saved credentials (a revoked app password, an
+  expired grant, or after a restore), **Re-authorise** in Settings > Accounts
+  replaces them in place for the same mailbox and keeps the account's local
+  data.
 - Use app-specific passwords where the provider offers them. Never use your
   main account password where an app password exists, never turn off
   two-factor authentication, and never turn off iCloud Advanced Data

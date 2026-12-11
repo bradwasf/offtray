@@ -103,7 +103,10 @@ your project.
 | No refresh token                         | Remove the app under Google Account > Security > Third-party apps, then sign in again                                             |
 
 After `invalid_grant` the adapter stops sending requests for that account
-until you sign in again.
+until you sign in again: **Re-authorise** in Settings > Accounts runs the
+sign-in again (with the same or a new OAuth client) and keeps the account's
+local data. Google must authorise the same address; a sign-in to another
+Google account is refused and changes nothing.
 
 ## Known limits
 
