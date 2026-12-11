@@ -30,6 +30,7 @@ use offtray_contracts::api::{
 use offtray_contracts::capabilities::{MailboxModel, ProviderKind};
 use offtray_contracts::domain::{DraftContentPatch, DraftKind, SyncPhase};
 use offtray_contracts::errors::ErrorCategory;
+use offtray_contracts::microsoft::MicrosoftTenant;
 use offtray_contracts::provider::ProviderMessageFlags;
 use offtray_engine::{DraftAttachmentUpload, ManualClock};
 use offtray_provider_mock::{DatasetSpec, DeliverOptions, FailureRule, Operation, Persona};
@@ -412,6 +413,42 @@ async fn oauth_with_a_bring_your_own_client() {
         .await
         .unwrap_err();
     assert_eq!(e.code, ApiErrorCode::Unsupported);
+    h.engine.stop().await;
+}
+
+/// Review G-05: a tenant sent with a Gmail sign-in never reaches the Gmail
+/// flow; only Microsoft has tenants.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tenant_on_a_gmail_sign_in_is_dropped() {
+    let clock = ManualClock::new(T0);
+    let gmail = TestFactory::of_kind(
+        clock.clone(),
+        ProviderKind::Gmail,
+        Some(FakeOAuth::default()),
+    );
+    let h = Harness::with_extra(
+        clock.clone(),
+        options(&clock),
+        TestFactory::new(clock),
+        vec![gmail.clone()],
+    )
+    .await;
+    h.start().await;
+    let request = StartOAuthRequest {
+        provider: OAuthProvider::Gmail,
+        client_id: "client-id-1234.apps.example.test".to_owned(),
+        client_secret: Some("synthetic-client-secret".to_owned()),
+        tenant: Some(MicrosoftTenant::new("contoso.example").unwrap()),
+    };
+    h.engine
+        .start_oauth(
+            request,
+            "http://127.0.0.1:47123/api/v1/oauth/callback".to_owned(),
+        )
+        .await
+        .unwrap();
+    let oauth = gmail.oauth.as_ref().unwrap();
+    assert_eq!(*oauth.tenants.lock().unwrap(), vec![None]);
     h.engine.stop().await;
 }
 

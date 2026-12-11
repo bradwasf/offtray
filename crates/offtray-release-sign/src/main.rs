@@ -36,7 +36,7 @@ Usage:
   offtray-release-sign sign --manifest FILE (--key-file FILE | --key-fd N)
                             [--passphrase-fd N] --out FILE
   offtray-release-sign verify --manifest FILE --signature FILE --public-key FILE
-                              --expect-release TAG [--artifacts DIR] [ARTIFACT...]
+                              [--expect-release TAG] [--artifacts DIR] [ARTIFACT...]
   offtray-release-sign fingerprint --public-key FILE
 
 The private key is sealed with a passphrase (Argon2id + AES-256-GCM). The
@@ -45,7 +45,8 @@ passphrase is read from the terminal, or from descriptor N with
 
 verify succeeds only if BOTH signatures verify under the public key, the
 manifest is for exactly the release given with --expect-release (always pass
-the tag you meant to download: an old release is validly signed too), and
+the tag you meant to download: an old release is validly signed too; without
+it, verify warns and checks no release), and
 every named artifact (or every listed one, with --artifacts) matches its
 size and SHA-512. Exit status: 0 verified/done, 1 failed, 2 usage error.
 ";

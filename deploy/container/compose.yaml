@@ -6,7 +6,9 @@
 # Secure by default:
 #   - the web interface is published on 127.0.0.1 only: reach it from other
 #     devices through Tailscale Serve or your own HTTPS reverse proxy, never
-#     by publishing the port on another address
+#     by publishing the port on another address. Needs Docker Engine 28 or
+#     later: older versions let other machines on the local network reach a
+#     port published on 127.0.0.1 (see docs/self-hosting/container.md)
 #   - read-only root filesystem, every capability dropped, no new privileges,
 #     a fixed non-root user, no Docker socket, CPU, memory and process limits
 #   - the keys are files on the host (./keys, 0700, owned by UID 65532),

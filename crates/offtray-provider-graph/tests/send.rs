@@ -449,7 +449,11 @@ async fn a_draft_without_an_etag_is_kept() {
             retry_after: None,
         },
     ));
-    let e = a.adapter.delete_draft(&saved.key, &cancel).await.unwrap_err();
+    let e = a
+        .adapter
+        .delete_draft(&saved.key, &cancel)
+        .await
+        .unwrap_err();
     assert_eq!(e.category, ErrorCategory::Conflict);
     assert!(fake.message(&id).is_some(), "the draft must be kept");
     assert_eq!(fake.deletes().len(), 0);

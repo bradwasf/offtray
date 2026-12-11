@@ -314,11 +314,14 @@ impl ProviderAdapter for PoisonAdapter {
 #[derive(Debug, Default)]
 pub struct FakeOAuth {
     pub begun: Mutex<u32>,
+    /// The tenant of every `begin` request, in order.
+    pub tenants: Mutex<Vec<Option<String>>>,
 }
 
 #[async_trait]
 impl ProviderOAuthFlow for FakeOAuth {
     fn begin(&self, request: &OAuthBeginRequest) -> Result<OAuthBegin, ProviderError> {
+        self.tenants.lock().unwrap().push(request.tenant.clone());
         let mut n = self.begun.lock().unwrap();
         *n += 1;
         Ok(OAuthBegin {
