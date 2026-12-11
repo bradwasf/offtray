@@ -2,20 +2,11 @@
 node_modules/
 dist/
 build/
-.build/
 coverage/
 *.tsbuildinfo
 .vite/
 playwright-report/
 test-results/
-
-# Xcode / Swift
-DerivedData/
-*.xcodeproj/
-*.xcworkspace/
-xcuserdata/
-*.dSYM/
-.swiftpm/
 
 # Local, private and runtime data: never commit
 .private/

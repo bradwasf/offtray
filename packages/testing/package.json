@@ -5,8 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./conformance": "./src/conformance/index.ts"
+    ".": "./src/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
@@ -20,9 +19,6 @@
     "postal-mime": "^4.2.1"
   },
   "devDependencies": {
-    "vitest": "^5.1.2"
-  },
-  "peerDependencies": {
     "vitest": "^5.1.2"
   }
 }

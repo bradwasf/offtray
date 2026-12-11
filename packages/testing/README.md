@@ -1,7 +1,7 @@
 # @offtray/testing
 
-Synthetic mail for tests, demo mode, screenshots and the public website, plus
-the provider adapter conformance suite.
+Synthetic mail for tests, demo mode, screenshots and the public website. The
+provider adapter conformance suite is Rust: `crates/offtray-testkit`.
 
 ## The fabricated-data rule
 
@@ -73,8 +73,8 @@ Pass a smaller `largeAttachmentBytes` in tests that fetch it.
 `SyntheticMessage` carries `id`, `threadId`, a provider-neutral `placement`
 (`location` plus user `labels`), `flags`, `receivedAt`, `sizeBytes`, `headers`
 (the contracts' `ProviderMessage['headers']`), `snippet`, `hasAttachments`,
-`tags` and `raw()`. `toProviderMessage`, `placementToLabels` and
-`placementToFolder` map placement to the two mailbox models.
+`tags` and `raw()`. `placementToLabels` and `placementToFolder` map placement
+to the two mailbox models.
 
 ### Factories
 
@@ -146,57 +146,6 @@ Options: `--dataset`, `--persona`, `--seed`, `--now <ISO>` (defaults to the
 current time), `--count`, `--large-attachment-bytes`. The output directory is
 required and must be outside the repository; files are grouped by mailbox
 with an `index.json`. `dumpDataset(dir, options)` is the programmatic form.
-
-## Adapter conformance suite (`@offtray/testing/conformance`)
-
-```ts
-import { defineAdapterConformance } from '@offtray/testing/conformance';
-
-defineAdapterConformance('imap-smtp on the fake IMAP server', {
-  capabilities, // what the adapter must report
-  createAdapter: async (fixture) => ({
-    // fresh, isolated account per test
-    adapter,
-    control: {
-      deliver,
-      setFlagsExternally,
-      removeExternally,
-      expireCursor,
-      resetInbox,
-      stall,
-      sentEnvelopes,
-    },
-    dispose,
-  }),
-  features: {
-    expireCursor: true,
-    resetInbox: true,
-    stall: true,
-    sentEnvelopes: true,
-    unconfirmedIdentity: true,
-  },
-  rawFidelity: 'exact',
-});
-```
-
-The harness seeds each account with the `ConformanceFixture` (23 messages in
-inbox, archive and sent, one user mailbox, a confirmed and an unconfirmed
-identity). Control methods address messages by Message-ID, so the suite is
-independent of each adapter's key scheme. Tests whose capability or control
-feature is missing are registered as skipped with the reason in the title.
-
-Coverage: connect/disconnect idempotence; capabilities; mailbox and identity
-invariants; initial sync exactly-once within `batchSize`, resumable from every
-intermediate cursor, honouring `since`, not losing mail delivered mid-sync;
-incremental new mail, external flag changes, removals, idle syncs; invalid and
-expired cursors; mailbox reset; `fetchRaw` fidelity without flag changes;
-every mutation with accurate `applied`/`noop`/`not_found` outcomes, `newKey`
-on folder moves, archive never deleting; `unsupported` for missing
-capabilities and for destructive substitutes; abort (pre-aborted and stalled);
-send with a single Sent copy and envelope recipients; unconfirmed identities;
-drafts; `waitForChanges`.
-
-`Mirror` and `runSync` are exported for adapter-specific tests.
 
 ## Adding fixtures
 

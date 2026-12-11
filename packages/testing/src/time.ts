@@ -57,9 +57,3 @@ export function parseAge(age: string): number {
   if (!matched) throw new Error(`Invalid age: ${age}`);
   return total;
 }
-
-/** Start of the UTC day containing `epochMs` shifted into a zone offset, returned as epoch ms. */
-export function startOfLocalDay(epochMs: number, offsetMinutes = 0): number {
-  const local = epochMs + offsetMinutes * MINUTE;
-  return local - (local % DAY) - offsetMinutes * MINUTE;
-}

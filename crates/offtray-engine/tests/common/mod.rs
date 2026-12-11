@@ -900,7 +900,3 @@ pub fn drain(rx: &mut broadcast::Receiver<ServerEvent>) -> Vec<ServerEvent> {
         }
     }
 }
-
-pub fn set_of<T: Ord + Clone>(v: &[T]) -> BTreeSet<T> {
-    v.iter().cloned().collect()
-}

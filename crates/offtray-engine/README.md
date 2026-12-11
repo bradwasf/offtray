@@ -485,7 +485,7 @@ carry subjects, bodies or addresses (outbox subjects are blanked).
 
 ## Tests
 
-`cargo test -p offtray-engine`: 57 tests against a real encrypted `Store`
+`cargo test -p offtray-engine`: tests against a real encrypted `Store`
 in temp directories, the real mock provider in both mailbox models (built on
 the test's `ManualClock`), an in-memory secret store, virtual time. Nothing
 of the engine or storage is mocked; a test factory hands out mock servers so

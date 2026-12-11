@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDataset, liveDemoMessage, type SyntheticDataset } from '../src';
-import { buildConformanceFixture } from '../src/conformance';
 
 const NOW = Date.UTC(2026, 10, 30, 14, 0, 0);
 
@@ -37,7 +36,6 @@ describe('determinism', () => {
     const large = await createDataset({ dataset: 'large', now: NOW, count: 300 });
     for (const m of large.messages()) m.raw();
     await liveDemoMessage({ persona: 'work', seed: 's', n: 3, now: NOW });
-    await buildConformanceFixture(NOW);
     expect(random).not.toHaveBeenCalled();
     expect(now).not.toHaveBeenCalled();
   });

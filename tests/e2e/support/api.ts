@@ -22,11 +22,8 @@ import type { z } from 'zod';
 
 type Routes = typeof routes;
 type Out<S> = S extends z.ZodType ? z.output<S> : undefined;
-type In<S> = S extends z.ZodType ? z.input<S> : undefined;
 export type ResponseOf<N extends RouteName> =
   Routes[N] extends RouteDef<infer _P, infer _Q, infer _B, infer R> ? Out<R> : never;
-export type BodyOf<N extends RouteName> =
-  Routes[N] extends RouteDef<infer _P, infer _Q, infer B, infer _R> ? In<B> : never;
 
 export interface CallOptions {
   params?: Record<string, string>;

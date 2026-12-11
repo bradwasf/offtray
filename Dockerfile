@@ -17,7 +17,8 @@
 #
 # Every base image is pinned by digest (multi-arch index); the tag is the
 # comment beside it. Keep the Rust and Node versions in step with
-# rust-toolchain.toml and .node-version (deploy/tests/check-deploy.sh checks).
+# rust-toolchain.toml and .node-version (checked by
+# crates/offtray-server/tests/deploy_hardening.rs).
 #
 # Secrets never enter this image: keys are mounted at run time (Compose
 # secrets or read-only bind mounts) and are never build arguments, ENV values

@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use offtray_contracts::IdentityId;
-use offtray_contracts::domain::{DraftKind, EmailAddress};
+use offtray_contracts::domain::EmailAddress;
 
 use super::subject::{forward_subject, reply_subject};
 use crate::mime::{ParsedHeaders, ParsedMessage, bound_references};
@@ -15,17 +15,6 @@ pub enum ReplyKind {
     Reply,
     ReplyAll,
     Forward,
-}
-
-impl ReplyKind {
-    /// The contract's draft kind.
-    pub const fn draft_kind(self) -> DraftKind {
-        match self {
-            Self::Reply => DraftKind::Reply,
-            Self::ReplyAll => DraftKind::ReplyAll,
-            Self::Forward => DraftKind::Forward,
-        }
-    }
 }
 
 /// An attachment of the source, by reference.

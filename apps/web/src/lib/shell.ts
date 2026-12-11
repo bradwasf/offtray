@@ -27,12 +27,6 @@ export function isMacShell(): boolean {
   return bridge() !== null;
 }
 
-/** Version string the desktop app reported, if any. */
-export function shellVersion(): string | null {
-  const v = bridge()?.version;
-  return typeof v === 'string' && v.length > 0 ? v : null;
-}
-
 /** Posts a validated message to the desktop app. Returns false when there is no shell or it can't take it. */
 export function postToShell(message: WebToShell): boolean {
   const s = bridge();
