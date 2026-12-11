@@ -105,6 +105,11 @@ export class FakeDb {
   ops = new Map<string, ActionResult>();
   undo = new Map<string, SeedConversation[]>();
   signedOut = false;
+  /**
+   * This device's sign-in is not recent: like the real server, sensitive
+   * account changes (re-authorising) answer `403 forbidden`.
+   */
+  signInStale = false;
   scheduledAt = new Map<string, number>();
   private seq = 0;
   emit: (ev: ServerEvent) => void = () => undefined;

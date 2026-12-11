@@ -178,6 +178,8 @@ export interface UiState {
   routeRule: RouteRuleIntent | null;
   /** Settings › Folders opens with this folder's rules expanded. */
   settingsFolderId: FolderId | null;
+  /** Settings › Accounts shows the re-authorisation flow for this account. */
+  reauthAccountId: AccountId | null;
   searchFocusToken: number;
   /** Narrow layouts: sidebar drawer open. */
   drawer: boolean;
@@ -206,6 +208,7 @@ export const uiStore = createStore<UiState>({
   folderEdit: null,
   routeRule: null,
   settingsFolderId: null,
+  reauthAccountId: null,
   searchFocusToken: 0,
   drawer: false,
 });

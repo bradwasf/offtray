@@ -13,7 +13,18 @@ import {
   Switch,
 } from '@offtray/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Info, Monitor, Moon, Plus, RefreshCw, Server, Smartphone, Sun, X } from 'lucide-react';
+import {
+  Info,
+  KeyRound,
+  Monitor,
+  Moon,
+  Plus,
+  RefreshCw,
+  Server,
+  Smartphone,
+  Sun,
+  X,
+} from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { offerReauth } from '../overlays/reauth';
 import { call, errorMessage } from '../../api/client';
@@ -23,7 +34,7 @@ import { PRODUCT_VERSION } from '../../app/identity';
 import { cx } from '../../lib/cx';
 import { isMacShell, showHostSettings } from '../../lib/shell';
 import { formatFull } from '../../lib/time';
-import { type SettingsSection, setUi } from '../../state/app';
+import { type SettingsSection, setUi, useUi } from '../../state/app';
 import { showToast } from '../../state/toasts';
 import { confirmAction } from '../overlays/Confirm';
 import { HostConfigEditor, HostingIntro, ListeningInfo, RemoteAccessGuide } from '../setup/Hosting';
@@ -36,6 +47,8 @@ import { AiSettingsSection } from '../ai/AiSettings';
 import { FoldersSettings } from '../folders/FoldersSettings';
 import { AddAccount, TlsLine } from './AddAccount';
 import { InstallSection } from './InstallSection';
+import { Reauthorize } from './Reauthorize';
+import { needsSignIn } from './reauthorizeShared';
 import NotificationsSection from '../notifications/NotificationsSection';
 
 const SECTIONS: { id: Exclude<SettingsSection, 'add-account'>; label: string }[] = [
@@ -63,7 +76,7 @@ const ACCENT_HEX: Record<Preferences['accent'], { dark: string; light: string }>
 };
 
 export default function Settings({ section }: { section: SettingsSection }) {
-  const close = () => setUi({ settings: null });
+  const close = () => setUi({ settings: null, reauthAccountId: null });
   const current = section === 'add-account' ? 'accounts' : section;
   return (
     <Dialog.Root open onOpenChange={(o) => (o ? undefined : close())}>
@@ -83,7 +96,7 @@ export default function Settings({ section }: { section: SettingsSection }) {
                     type="button"
                     className={cx('nav-item', current === s.id && 'is-current')}
                     aria-current={current === s.id ? 'page' : undefined}
-                    onClick={() => setUi({ settings: s.id })}
+                    onClick={() => setUi({ settings: s.id, reauthAccountId: null })}
                   >
                     <span className="nav-item__label">{s.label}</span>
                   </button>
@@ -413,6 +426,16 @@ const CAPS: [keyof Account['capabilities'], string][] = [
 
 function Accounts({ adding }: { adding: boolean }) {
   const { data: accounts, isPending } = useAccounts();
+  const reauthId = useUi((s) => s.reauthAccountId);
+  const renewing = reauthId ? accounts?.find((a) => a.id === reauthId) : undefined;
+  if (renewing && !adding) {
+    const back = () => setUi({ settings: 'accounts', reauthAccountId: null });
+    return (
+      <Section title="Re-authorise an account">
+        <Reauthorize key={renewing.id} account={renewing} onDone={back} onCancel={back} />
+      </Section>
+    );
+  }
   if (adding) {
     return (
       <Section title="Add an account">
@@ -513,6 +536,25 @@ function AccountItem({ account: a }: { account: Account }) {
         />
         <span className="account-item__email">{a.emailAddress}</span>
       </div>
+      {needsSignIn(a) ? (
+        <Banner
+          tone="danger"
+          icon={<KeyRound />}
+          actions={
+            <Button
+              size="sm"
+              variant="primary"
+              aria-label={`Re-authorise ${a.displayName}`}
+              onClick={() => setUi({ settings: 'accounts', reauthAccountId: a.id })}
+            >
+              Re-authorise…
+            </Button>
+          }
+        >
+          {a.emailAddress} needs a new sign-in before it can sync. Mail already on this server stays
+          available.
+        </Banner>
+      ) : null}
       <dl className="account-item__facts">
         <div>
           <dt>Connection</dt>

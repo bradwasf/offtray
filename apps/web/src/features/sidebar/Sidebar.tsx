@@ -45,6 +45,7 @@ import type { LayoutMode } from '../layout/MailApp';
 import { Wordmark } from '../../app/BootScreens';
 import { byPosition, useFolders } from '../folders/api';
 import '../folders/folders.css';
+import { needsSignIn } from '../settings/reauthorizeShared';
 import { ConnectionStatus } from './ConnectionStatus';
 
 interface ViewDef {
@@ -368,7 +369,7 @@ function SyncBadge({ account }: { account: Account }) {
     },
     auth_required: {
       icon: <KeyRound />,
-      text: 'Sign-in needed: open Settings › Accounts',
+      text: 'Sign-in needed: re-authorise in Settings › Accounts',
       tone: 'danger',
     },
     error: {
@@ -458,6 +459,16 @@ function AccountGroup({
             </span>
           ) : null}
         </button>
+        {needsSignIn(account) ? (
+          <IconButton
+            size="sm"
+            className="account-row__reauth"
+            label={`Re-authorise ${account.displayName}`}
+            onClick={() => setUi({ settings: 'accounts', reauthAccountId: account.id })}
+          >
+            <KeyRound />
+          </IconButton>
+        ) : null}
       </div>
       {open ? (
         <ul className="nav-list nav-list--tree">{tree.map((n) => renderNode(n, 1))}</ul>

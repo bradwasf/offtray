@@ -94,6 +94,8 @@ export class FakeAuth {
   lockedUntil = 0;
   /** Set by the test harness when the oauth state should be decided explicitly. */
   oauthOverride: OAuthAuthorization['status'] | null = null;
+  /** The mailbox an OAuth sign-in completes as (tests sign in as another one). */
+  oauthEmail = 'sam.rivera@example.com';
 
   constructor(
     private readonly now: () => number,
@@ -426,7 +428,7 @@ export class FakeAuth {
       if (decided && decided !== 'pending') {
         a.status = decided;
         a.authorizationUrl = null;
-        if (decided === 'complete') a.emailAddress = 'sam.rivera@example.com';
+        if (decided === 'complete') a.emailAddress = this.oauthEmail;
         if (decided === 'denied') a.message = 'Access was denied on the consent screen.';
         if (decided === 'failed') a.message = 'The provider returned an error.';
       }
