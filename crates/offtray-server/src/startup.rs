@@ -3,6 +3,7 @@
 //! the orderly shutdown.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use offtray_contracts::api::{
     CreateAccountRequest, ListenInfo, ListenTls, MockAccountRequest, MockDataset, ServerMode,
@@ -88,6 +89,7 @@ pub struct Running {
     pub port: u16,
     server: JoinHandle<()>,
     pump: JoinHandle<()>,
+    upkeep: JoinHandle<()>,
 }
 
 async fn host_config(
@@ -156,9 +158,8 @@ pub async fn start(setup: Setup) -> Result<Running, StartError> {
         trusted_proxies: setup.trusted_proxies,
     })?;
 
-    // Upkeep at start: expired sessions and spent codes.
-    let _ = state.auth.sessions.prune_expired().await;
-    let _ = state.auth.codes.prune().await;
+    // Upkeep at start, then once a day (see `upkeep`).
+    upkeep(&state).await;
 
     let router = crate::http::router(Arc::clone(&state));
     let server = tokio::spawn(serve(
@@ -169,6 +170,7 @@ pub async fn start(setup: Setup) -> Result<Running, StartError> {
         setup.shutdown.clone(),
     ));
     let pump = tokio::spawn(invalidate_counts(Arc::clone(&state)));
+    let upkeep = tokio::spawn(daily_upkeep(Arc::clone(&state)));
 
     if let Err(e) = state.engine.start().await {
         tracing::warn!(target: "offtray_server", code = %e.code, "the mail engine did not start");
@@ -181,7 +183,61 @@ pub async fn start(setup: Setup) -> Result<Running, StartError> {
         state,
         server,
         pump,
+        upkeep,
     })
+}
+
+/// How long stored action results (replays, undo) and the provider changes
+/// they made are kept once done.
+const ACTION_HISTORY: Duration = Duration::from_hours(30 * 24);
+/// How long the security log is kept.
+const SECURITY_LOG: Duration = Duration::from_hours(365 * 24);
+const UPKEEP_INTERVAL: Duration = Duration::from_hours(24);
+
+/// Keeps the database from growing without bound: expired sessions, spent
+/// codes, and history past its retention. Failures are logged and retried at
+/// the next run; queued and failed changes are never removed.
+async fn upkeep(state: &AppState) {
+    let _ = state.auth.sessions.prune_expired().await;
+    let _ = state.auth.codes.prune().await;
+    let now = state.auth.clock.now();
+    let (Some(actions), Some(security)) = (
+        now.checked_sub(ACTION_HISTORY),
+        now.checked_sub(SECURITY_LOG),
+    ) else {
+        return;
+    };
+    let pruned = state
+        .store
+        .transaction(move |tx| {
+            Ok::<_, offtray_storage::StorageError>((
+                tx.mutations().prune_applied(actions)?,
+                tx.operations().prune(actions)?,
+                tx.security_events().prune(security)?,
+            ))
+        })
+        .await;
+    match pruned {
+        Ok((mutations, operations, events)) => tracing::debug!(
+            target: "offtray_server",
+            mutations,
+            operations,
+            events,
+            "upkeep: pruned history"
+        ),
+        Err(e) => {
+            tracing::warn!(target: "offtray_server", storage = e.code(), "upkeep: pruning history failed");
+        }
+    }
+}
+
+async fn daily_upkeep(state: Arc<AppState>) {
+    loop {
+        tokio::select! {
+            () = state.shutdown.cancelled() => return,
+            () = tokio::time::sleep(UPKEEP_INTERVAL) => upkeep(&state).await,
+        }
+    }
 }
 
 /// Drops cached view counts on every engine event (and on a lag).
@@ -229,6 +285,7 @@ impl Running {
         self.state.shutdown.cancel();
         let _ = self.server.await;
         let _ = self.pump.await;
+        let _ = self.upkeep.await;
         self.state.push.stop().await;
         self.state.engine.stop().await;
         if let Err(e) = self.state.store.close().await {

@@ -1061,3 +1061,94 @@ async fn unknown_and_held_sends_are_restored_and_raw_blobs_released() {
     })
     .await;
 }
+
+/// Retention: only applied mutations, stored operations and security events
+/// older than the cutoff go; queued and failed mutations always stay.
+#[tokio::test]
+async fn history_older_than_the_cutoff_is_pruned() {
+    let t = open_test_store().await;
+    let (a, _) = with_identity(&t).await;
+    let a2 = a.clone();
+    let (b, old_applied, old_failed, old_queued) = t
+        .w(move |tx| {
+            let b = labels_account(tx, "b");
+            let applied = tx
+                .mutations()
+                .enqueue(&mutation("p1", &a2, "star", vec![]))?;
+            assert_eq!(tx.mutations().claim_next(&a2)?.unwrap().id, applied.id);
+            tx.mutations().complete(&applied.id)?;
+            let failed = tx
+                .mutations()
+                .enqueue(&mutation("p2", &a2, "star", vec![]))?;
+            assert_eq!(tx.mutations().claim_next(&a2)?.unwrap().id, failed.id);
+            tx.mutations()
+                .fail(&failed.id, ErrorCategory::Permanent, "rejected", None)?;
+            let queued = tx
+                .mutations()
+                .enqueue(&mutation("p3", &b, "star", vec![]))?;
+            tx.operations().run_once(
+                &OperationId::new("old-op").unwrap(),
+                "action",
+                None,
+                |_| Ok::<_, StorageError>(json!({})),
+            )?;
+            tx.security_events()
+                .append("session_created", None, None, &serde_json::Map::new())?;
+            Ok((b, applied.id, failed.id, queued.id))
+        })
+        .await;
+    t.clock.advance(31 * common::DAY);
+    let a2 = a.clone();
+    let recent_applied = t
+        .w(move |tx| {
+            let m = tx
+                .mutations()
+                .enqueue(&mutation("p4", &a2, "star", vec![]))?;
+            assert_eq!(tx.mutations().claim_next(&a2)?.unwrap().id, m.id);
+            tx.mutations().complete(&m.id)?;
+            tx.operations().run_once(
+                &OperationId::new("new-op").unwrap(),
+                "action",
+                None,
+                |_| Ok::<_, StorageError>(json!({})),
+            )?;
+            tx.security_events()
+                .append("session_created", None, None, &serde_json::Map::new())?;
+            Ok(m.id)
+        })
+        .await;
+    let (pruned_mutations, pruned_operations, pruned_events) = t
+        .w(move |tx| {
+            let cutoff = at(tx.now().as_millis() - 30 * common::DAY);
+            Ok((
+                tx.mutations().prune_applied(cutoff)?,
+                tx.operations().prune(cutoff)?,
+                tx.security_events().prune(cutoff)?,
+            ))
+        })
+        .await;
+    assert_eq!(
+        (pruned_mutations, pruned_operations, pruned_events),
+        (1, 1, 1)
+    );
+    t.w(move |tx| {
+        assert!(tx.mutations().get(&old_applied)?.is_none());
+        assert!(tx.mutations().get(&old_failed)?.is_some(), "failed stays");
+        assert!(tx.mutations().get(&old_queued)?.is_some(), "queued stays");
+        assert!(tx.mutations().get(&recent_applied)?.is_some());
+        assert_eq!(tx.mutations().claim_next(&b)?.unwrap().id, old_queued);
+        assert!(
+            tx.operations()
+                .get(&OperationId::new("old-op").unwrap())?
+                .is_none()
+        );
+        assert!(
+            tx.operations()
+                .get(&OperationId::new("new-op").unwrap())?
+                .is_some()
+        );
+        assert_eq!(tx.security_events().list(10, None)?.len(), 1);
+        Ok(())
+    })
+    .await;
+}
