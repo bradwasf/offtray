@@ -337,13 +337,6 @@ string_newtype!(
     check_has_scheme
 );
 
-impl SecretKey {
-    /// `Debug` must not reveal the key; this is the safe summary.
-    pub fn redacted_len(&self) -> usize {
-        self.0.len()
-    }
-}
-
 /// A secret string without a length bound (`secret.result.value`).
 #[derive(Clone, PartialEq, Eq)]
 pub struct RedactedString(String);

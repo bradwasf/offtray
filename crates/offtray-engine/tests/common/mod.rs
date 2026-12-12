@@ -26,7 +26,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use offtray_contracts::api::{
     ActionRequest, ActionResult, ActionType, ConversationListQuery, CreateAccountRequest,
-    MockAccountRequest, MockDataset, ViewId,
+    MockAccountRequest, MockDataset, ReauthorizeAccountRequest, ViewId,
 };
 use offtray_contracts::capabilities::{MailboxModel, ProviderKind, ProviderPreset};
 use offtray_contracts::domain::{Account, ConversationSummary, EmailAddress, SyncPhase};
@@ -67,6 +67,8 @@ pub struct TestFactory {
     queue: Mutex<Vec<String>>,
     pub oauth: Option<FakeOAuth>,
     pub kind: ProviderKind,
+    /// Calls of `reauthorize`.
+    pub reauthorizations: std::sync::atomic::AtomicU32,
 }
 
 impl fmt::Debug for TestFactory {
@@ -94,6 +96,7 @@ impl TestFactory {
             queue: Mutex::new(Vec::new()),
             oauth,
             kind,
+            reauthorizations: std::sync::atomic::AtomicU32::new(0),
         })
     }
 
@@ -162,6 +165,8 @@ impl ProviderFactory for TestFactory {
         let mut credentials = serde_json::json!({});
         if let Some(auth) = &ctx.authorization {
             credentials = auth.expose().clone();
+        } else if self.kind == ProviderKind::ImapSmtp {
+            credentials = serde_json::json!({ "password": IMAP_PASSWORD });
         }
         Ok(ProviderAccountSetup {
             config: serde_json::json!({ "server": name }),
@@ -176,6 +181,17 @@ impl ProviderFactory for TestFactory {
         &self,
         ctx: AdapterContext,
     ) -> Result<Arc<dyn ProviderAdapter>, ProviderError> {
+        // A provider with credentials cannot connect without them (an
+        // account restored from a backup, whose secrets never travel).
+        if self.kind != ProviderKind::Mock
+            && ctx
+                .credentials
+                .expose()
+                .as_object()
+                .is_none_or(serde_json::Map::is_empty)
+        {
+            return Err(ProviderError::auth("No credentials are stored."));
+        }
         let name = ctx.config["server"]
             .as_str()
             .ok_or_else(|| ProviderError::permanent("config"))?
@@ -200,7 +216,67 @@ impl ProviderFactory for TestFactory {
     fn oauth(&self) -> Option<&dyn ProviderOAuthFlow> {
         self.oauth.as_ref().map(|o| o as &dyn ProviderOAuthFlow)
     }
+
+    /// Like a real provider: the password must be [`IMAP_PASSWORD_NEW`],
+    /// an OAuth grant is accepted as it is, and the address returned is the
+    /// one the credentials are for (the OAuth grant's own address), so the
+    /// engine's same-mailbox check is exercised.
+    async fn reauthorize(
+        &self,
+        config: &serde_json::Value,
+        request: &ReauthorizeAccountRequest,
+        ctx: &ProviderSetupContext,
+    ) -> Result<ProviderAccountSetup, ProviderError> {
+        self.reauthorizations
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let name = config["server"]
+            .as_str()
+            .ok_or_else(|| ProviderError::permanent("config"))?
+            .to_owned();
+        let server = self
+            .servers
+            .lock()
+            .unwrap()
+            .get(&name)
+            .cloned()
+            .ok_or_else(|| ProviderError::permanent("unknown server"))?;
+        let (credentials, email) = match request {
+            ReauthorizeAccountRequest::ImapSmtp(r) => {
+                if r.password != IMAP_PASSWORD_NEW {
+                    return Err(ProviderError::auth("The server rejected the password."));
+                }
+                (
+                    serde_json::json!({ "password": r.password }),
+                    server.owner().address,
+                )
+            }
+            ReauthorizeAccountRequest::Gmail(_) | ReauthorizeAccountRequest::MicrosoftGraph(_) => {
+                let auth = ctx
+                    .authorization
+                    .as_ref()
+                    .ok_or_else(|| ProviderError::permanent("authorization missing"))?
+                    .expose()
+                    .clone();
+                let email = auth["emailAddress"]
+                    .as_str()
+                    .map_or_else(|| server.owner().address, str::to_owned);
+                (auth, email)
+            }
+        };
+        Ok(ProviderAccountSetup {
+            config: config.clone(),
+            credentials: SecretJson::new(credentials),
+            display_name: format!("Test {name}"),
+            email_address: email,
+            preset_id: None,
+        })
+    }
 }
+
+/// The password an `imap-smtp` test account is created with.
+pub const IMAP_PASSWORD: &str = "synthetic-first-pass";
+/// The only password `TestFactory::reauthorize` accepts.
+pub const IMAP_PASSWORD_NEW: &str = "synthetic-renewed-pass";
 
 /// The mock adapter, optionally appending an invalid change to sync batches.
 #[derive(Debug)]
@@ -314,11 +390,17 @@ impl ProviderAdapter for PoisonAdapter {
 #[derive(Debug, Default)]
 pub struct FakeOAuth {
     pub begun: Mutex<u32>,
+    /// The tenant of every `begin` request, in order.
+    pub tenants: Mutex<Vec<Option<String>>>,
+    /// The address the next completed authorization is for (default: the
+    /// personal demo persona's).
+    pub email: Mutex<Option<String>>,
 }
 
 #[async_trait]
 impl ProviderOAuthFlow for FakeOAuth {
     fn begin(&self, request: &OAuthBeginRequest) -> Result<OAuthBegin, ProviderError> {
+        self.tenants.lock().unwrap().push(request.tenant.clone());
         let mut n = self.begun.lock().unwrap();
         *n += 1;
         Ok(OAuthBegin {
@@ -341,12 +423,19 @@ impl ProviderOAuthFlow for FakeOAuth {
         if code != "good-code" {
             return Err(ProviderError::auth("The authorization code was refused."));
         }
+        let email = self
+            .email
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| "nora.castellan@example.com".to_owned());
         Ok(OAuthCompletion {
             authorization: SecretJson::new(serde_json::json!({
-                "refreshToken": "synthetic-refresh-token",
+                "refreshToken": format!("synthetic-refresh-token-{}", *self.begun.lock().unwrap()),
                 "clientSecret": pending.expose()["clientSecret"],
+                "emailAddress": email,
             })),
-            email_address: "nora.castellan@example.com".to_owned(),
+            email_address: email,
         })
     }
 }
@@ -896,8 +985,4 @@ pub fn drain(rx: &mut broadcast::Receiver<ServerEvent>) -> Vec<ServerEvent> {
             Err(_) => return out,
         }
     }
-}
-
-pub fn set_of<T: Ord + Clone>(v: &[T]) -> BTreeSet<T> {
-    v.iter().cloned().collect()
 }

@@ -160,6 +160,11 @@
   font-size: var(--text-base);
   text-align: left;
 }
+.account-row__reauth {
+  flex: none;
+  margin-right: 4px;
+  color: var(--danger);
+}
 .account-row__name {
   flex: 1;
   min-width: 0;

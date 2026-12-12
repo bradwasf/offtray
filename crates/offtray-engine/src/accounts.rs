@@ -1,6 +1,7 @@
 //! Accounts: creation through the provider factory (credentials only in the
-//! secret store, nothing left behind on failure), updates incl. pause and
-//! resume, removal (local purge; provider mail is never touched).
+//! secret store, nothing left behind on failure), re-authorisation in place
+//! (new credentials for the same mailbox, local data kept), updates incl.
+//! pause and resume, removal (local purge; provider mail is never touched).
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -8,23 +9,26 @@ use std::sync::atomic::Ordering;
 use offtray_contracts::Validate;
 use offtray_contracts::api::{
     AccountTestResult, CreateAccountRequest, ImapSmtpSettings, ProviderCatalog,
-    UpdateAccountRequest,
+    ReauthorizeAccountRequest, UpdateAccountRequest,
 };
 use offtray_contracts::capabilities::{
     IncrementalSync, MailboxModel, ProviderCapabilities, ProviderKind,
 };
 use offtray_contracts::domain::{Account, SyncPhase};
+use offtray_contracts::errors::ErrorCategory;
 use offtray_contracts::events::ChangeScope;
 use offtray_contracts::ids::AccountId;
-use offtray_contracts::provider::{CancellationToken, ProviderAccountSetup, ProviderSetupContext};
+use offtray_contracts::provider::{
+    CancellationToken, ProviderAccountSetup, ProviderFactory, ProviderSetupContext,
+};
 use offtray_storage::StorageError;
-use offtray_storage::repos::accounts::{AccountPatch, NewAccount};
+use offtray_storage::repos::accounts::{AccountPatch, AccountRecord, NewAccount};
 use offtray_storage::repos::sync::SyncStatePatch;
 
 use crate::error::{self, Result};
 use crate::events::Affected;
 use crate::runtime::{AccountRuntime, store_credentials};
-use crate::shared::{Shared, credentials_key, with_timeout};
+use crate::shared::{Shared, account_alias, credentials_key, with_timeout};
 
 /// Starts the workers of an account (no-op when the engine is not running).
 pub(crate) fn start_runtime(shared: &Arc<Shared>, rt: &Arc<AccountRuntime>) {
@@ -216,6 +220,201 @@ pub(crate) async fn create_account(
             Err(e)
         }
     }
+}
+
+/// Lower-cased, trimmed address for the same-mailbox comparison.
+fn mailbox_key(address: &str) -> String {
+    address.trim().to_lowercase()
+}
+
+/// New credentials for an existing account, keeping every local row.
+///
+/// Order: the provider checks the new credentials against the stored
+/// config (a full sign-in, or the profile behind the OAuth grant) and must
+/// report the account's own address; only then are the credentials written
+/// to the secret store (as `create_account` writes them) and the config
+/// updated. Any failure before that leaves the account exactly as it was.
+pub(crate) async fn reauthorize_account(
+    shared: &Arc<Shared>,
+    id: &AccountId,
+    request: ReauthorizeAccountRequest,
+) -> Result<Account> {
+    request.validate().map_err(|e| error::validation(&e))?;
+    let _admin = shared.admin.lock().await;
+    let a = id.clone();
+    let record = shared
+        .store
+        .read(move |rx| rx.accounts().get(&a))
+        .await?
+        .ok_or_else(|| error::not_found("Account"))?;
+    let kind = record.provider;
+    if request.provider() != kind {
+        return Err(error::invalid(
+            "These credentials are for another kind of account.",
+        ));
+    }
+    let factory = shared
+        .factory(kind)
+        .ok_or_else(|| error::unsupported("This provider is not available."))?;
+    let setup = check_reauthorization(shared, &factory, &record, &request).await?;
+    persist_reauthorization(shared, &record, &setup).await?;
+    if let Some(authorization_id) = request.authorization_id() {
+        shared.oauth.remove(authorization_id);
+    }
+    tracing::info!(event = "account_reauthorized", account = %account_alias(id), provider = kind.as_str());
+
+    // The workers rebuild their adapter from the new secret and resume.
+    if let Some(rt) = shared.runtime(id) {
+        rt.rebuild.store(true, Ordering::SeqCst);
+        rt.wake_all();
+    } else if shared.is_started()
+        && let Some(root) = shared.root_token()
+    {
+        let rt = AccountRuntime::new(id.clone(), factory, record.paused, &root);
+        start_runtime(shared, &rt);
+    }
+    if let Some(state) = shared.sync_state(id).await {
+        shared.events.sync(id, state);
+    }
+    shared
+        .events
+        .changed(ChangeScope::Accounts, Some(id), &Affected::all());
+    account(shared, id).await
+}
+
+/// The provider's check of new credentials: they must sign in, and for the
+/// account's own mailbox. A grant for another mailbox is dropped.
+async fn check_reauthorization(
+    shared: &Arc<Shared>,
+    factory: &Arc<dyn ProviderFactory>,
+    record: &AccountRecord,
+    request: &ReauthorizeAccountRequest,
+) -> Result<ProviderAccountSetup> {
+    let kind = record.provider;
+    let authorization = match request.authorization_id() {
+        Some(authorization_id) => {
+            let (auth_kind, auth) = shared
+                .oauth
+                .completed(authorization_id, shared.now())
+                .ok_or_else(|| error::not_found("Authorization"))?;
+            if auth_kind != kind {
+                return Err(error::invalid(
+                    "The authorization belongs to another provider.",
+                ));
+            }
+            Some(auth)
+        }
+        None => None,
+    };
+    let alias = account_alias(&record.id);
+    let refused = |category: &str| {
+        tracing::info!(
+            event = "account_reauthorize_failed",
+            account = %alias,
+            provider = kind.as_str(),
+            category
+        );
+    };
+    let drop_grant = || {
+        if let Some(authorization_id) = request.authorization_id() {
+            shared.oauth.remove(authorization_id);
+        }
+    };
+    let cancel = shared
+        .root_token()
+        .map_or_else(CancellationToken::new, |t| t.child_token());
+    let ctx = ProviderSetupContext {
+        cancel: cancel.clone(),
+        clock: Arc::clone(&shared.clock),
+        authorization,
+    };
+    let f = Arc::clone(factory);
+    let req = request.clone();
+    let config = record.config.clone();
+    let setup = with_timeout(shared, &cancel, |_| async move {
+        f.reauthorize(&config, &req, &ctx).await
+    })
+    .await
+    .map_err(|e| {
+        refused(e.category.as_str());
+        if e.category == ErrorCategory::Conflict {
+            // Another mailbox's grant is useless here.
+            drop_grant();
+        }
+        error::provider_error(&e)
+    })?;
+    if mailbox_key(&setup.email_address) != mailbox_key(&record.email_address) {
+        refused("conflict");
+        drop_grant();
+        return Err(error::conflict(
+            "These credentials are for a different mailbox than this account. Sign in with the account's own address and try again.",
+        ));
+    }
+    Ok(setup)
+}
+
+/// Writes checked credentials: the secret first, then the config with a
+/// cleared error. Should the database write fail, the previous secret is put
+/// back, so the account is left as it was.
+async fn persist_reauthorization(
+    shared: &Arc<Shared>,
+    record: &AccountRecord,
+    setup: &ProviderAccountSetup,
+) -> Result<()> {
+    let id = &record.id;
+    let key = credentials_key(id)?;
+    let previous = shared
+        .secrets
+        .get(&key)
+        .await
+        .map_err(|_| error::unavailable("The secret store is unavailable."))?;
+    store_credentials(shared.secrets.as_ref(), &key, &setup.credentials)
+        .await
+        .map_err(|e| error::provider_error(&e))?;
+    let had_success = shared
+        .sync_state(id)
+        .await
+        .and_then(|s| s.last_success_at)
+        .is_some();
+    let resumed = if record.paused {
+        None
+    } else if had_success {
+        Some(SyncPhase::Incremental)
+    } else {
+        Some(SyncPhase::Initial)
+    };
+    let a = id.clone();
+    let patch = AccountPatch {
+        config: Some(setup.config.clone()),
+        ..AccountPatch::default()
+    };
+    let stored = shared
+        .store
+        .transaction(move |tx| {
+            tx.accounts().update(&a, patch)?;
+            tx.sync().update(
+                &a,
+                &SyncStatePatch {
+                    phase: resumed,
+                    next_retry_at: Some(None),
+                    error_category: Some(None),
+                    error_message: Some(None),
+                    ..SyncStatePatch::default()
+                },
+            )
+        })
+        .await;
+    if let Err(e) = stored {
+        let restored = match previous {
+            Some(old) => shared.secrets.set(&key, &old).await,
+            None => shared.secrets.delete(&key).await,
+        };
+        if restored.is_err() {
+            tracing::warn!(event = "account_reauthorize_rollback_failed", account = %account_alias(id));
+        }
+        return Err(e.into());
+    }
+    Ok(())
 }
 
 /// Secrets, connection, capabilities, mailboxes and identities of a new account.

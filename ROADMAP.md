@@ -19,17 +19,24 @@ three independent security reviews with every Medium and Low finding
 fixed. Details in
 [`docs/implementation-status.md`](docs/implementation-status.md).
 
-## Now
+## Now: the first release (v0.1.0 beta)
 
-- **Re-verification of the latest review fixes**: the fixes for the
-  build-out and Microsoft Graph reviews (F-13 to F-15, G-01 to G-05, I-13 to
-  I-15, see
-  [`docs/security/review-2026-12.md`](docs/security/review-2026-12.md)), and
-  the earlier F-12 and I-11, still need an independent look.
-- **First release build**: the release workflow in `.github/workflows/` has
-  never run, and no project signing key exists yet. The CI and security
-  workflows are turned off on GitHub during development; `make check`,
-  `make check-desktop` and the browser suites run locally before each merge.
+The latest review fixes were re-verified on 2026-12-11 and the follow-ups
+fixed ([report](docs/security/review-2026-12.md#re-verification-of-the-latest-fixes-2026-12-11)).
+What stands between the code and a first public release:
+
+- **Owner prerequisites**: an Apple Developer ID (signed, notarized macOS
+  builds), the project release signing key, and dedicated test accounts.
+- **Notarization with an App Store Connect API key** instead of an Apple ID
+  password, so no password reaches `notarytool` as an argument.
+- **Live checks** of at least Gmail, iCloud and Microsoft, passkeys with a
+  real authenticator, and the web app on a real iPhone and iPad
+  ([`docs/live-testing.md`](docs/live-testing.md)).
+- **CI back on** (it is switched off on GitHub during development; `make
+check`, `make check-desktop` and the browser suites run locally before each
+  merge), then the **first run of the release workflow**, which has never
+  run, and a download, install, upgrade and uninstall test on a clean Mac.
+- **Website** deployed from GitHub Pages with links to the release.
 
 ## Next: earn the statuses
 
@@ -79,10 +86,8 @@ broker or telemetry.
 Small, real tasks found while writing the documentation. Each is
 self-contained; open an issue to claim one.
 
-1. Re-authorise an account in place (new credentials for an existing
-   account, keeping its local data). Today, after a restore, an account
-   without credentials has to be removed and added again.
+None open right now.
 
-The earlier items (a README for `packages/contracts`, the stale `legacy/...`
-paths, the `setup-code.txt` case on the claim screen and in the CLI help,
+The earlier items (re-authorising an account in place, a README for
+`packages/contracts`, the stale `legacy/...` paths, the `setup-code.txt` case on the claim screen and in the CLI help,
 Outlook on the desktop welcome screen, and a `restore` command) are done.

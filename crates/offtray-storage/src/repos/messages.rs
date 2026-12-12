@@ -362,22 +362,6 @@ impl Messages<'_> {
         Ok(r.filter(|(a, _)| in_scope(scope, a.as_str())))
     }
 
-    /// Provider keys of every message of a conversation, oldest first.
-    pub fn keys_of_conversation(
-        &self,
-        conversation: &ConversationId,
-        scope: Scope<'_>,
-    ) -> Result<Vec<String>> {
-        self.rx
-            .conversations()
-            .require_in_scope(conversation, scope)?;
-        let mut stmt = self.rx.conn.prepare_cached(
-            "SELECT provider_key FROM messages WHERE conversation_id = ?1 ORDER BY received_at, pk",
-        )?;
-        let it = stmt.query_map([conversation.as_str()], |r| r.get(0))?;
-        Ok(it.collect::<rusqlite::Result<_>>()?)
-    }
-
     /// Mailbox ids of a message.
     pub fn mailbox_ids(&self, id: &MessageId) -> Result<Vec<MailboxId>> {
         let mut stmt = self.rx.conn.prepare_cached(
@@ -603,28 +587,6 @@ impl MessagesMut<'_> {
         Ok(Some(
             MessageId::new(row.id).map_err(|_| StorageError::Validation("stored id"))?,
         ))
-    }
-
-    /// Move a message to another conversation of the same account (threading correction).
-    pub fn move_to_conversation(
-        &self,
-        id: &MessageId,
-        conversation: &ConversationId,
-        scope: Scope<'_>,
-    ) -> Result<()> {
-        let row = by_id(self.tx, id.as_str(), scope)?.ok_or(StorageError::NotFound("message"))?;
-        let acct = AccountId::new(row.account_id.clone())
-            .map_err(|_| StorageError::Validation("stored id"))?;
-        self.tx
-            .conversations()
-            .require_in_scope(conversation, Some(&acct))?;
-        self.tx.conn.execute(
-            "UPDATE messages SET conversation_id = ?1 WHERE pk = ?2",
-            params![conversation.as_str(), row.pk],
-        )?;
-        self.tx.mark_dirty(&row.conversation_id);
-        self.tx.mark_dirty(conversation.as_str());
-        Ok(())
     }
 
     /// Update fields derived from the parsed body.

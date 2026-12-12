@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use offtray_contracts::api::CreateAccountRequest;
+use offtray_contracts::api::{CreateAccountRequest, ReauthorizeAccountRequest};
 use offtray_contracts::capabilities::{AuthMethod, ProviderKind, ProviderPreset, SupportStatus};
 use offtray_contracts::provider::{
     AdapterContext, CancellationToken, ProviderAccountSetup, ProviderAdapter, ProviderError,
@@ -246,6 +246,47 @@ impl ProviderFactory for GmailProviderFactory {
             email_address: email,
             preset_id: Some(GMAIL_PRESET_ID.to_owned()),
         })
+    }
+
+    /// Checks a new Gmail grant as `setup` does (token and profile), then
+    /// binds it to the account: the authorized address must be the
+    /// account's own, or nothing changes (category `conflict`).
+    async fn reauthorize(
+        &self,
+        config: &serde_json::Value,
+        request: &ReauthorizeAccountRequest,
+        ctx: &ProviderSetupContext,
+    ) -> Result<ProviderAccountSetup, ProviderError> {
+        let ReauthorizeAccountRequest::Gmail(request) = request else {
+            return Err(invalid(
+                "This request is not for a Gmail account.",
+                "provider",
+            ));
+        };
+        let current = GmailConfig::from_json(config)?;
+        let create = CreateAccountRequest::Gmail(offtray_contracts::api::GmailAccountRequest {
+            authorization_id: request.authorization_id.clone(),
+            display_name: None,
+        });
+        let mut setup = self.setup(&create, ctx).await?;
+        let mut renewed = GmailConfig::from_json(&setup.config)?;
+        if !renewed
+            .email_address
+            .trim()
+            .eq_ignore_ascii_case(current.email_address.trim())
+        {
+            return Err(ProviderError::conflict(
+                "You signed in to a different Gmail account than this one. Sign in with the account's own address and try again.",
+            )
+            .with_diagnostic("reauthorize:identity"));
+        }
+        // The account keeps its own address spelling and name.
+        renewed.email_address = current.email_address;
+        renewed.display_name = current.display_name;
+        setup.email_address.clone_from(&renewed.email_address);
+        setup.display_name.clone_from(&renewed.display_name);
+        setup.config = renewed.to_json();
+        Ok(setup)
     }
 
     fn create_adapter(

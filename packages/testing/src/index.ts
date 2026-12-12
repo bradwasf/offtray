@@ -3,7 +3,6 @@
  *
  * Everything is fabricated and deterministic: the same seed and `now` give
  * byte-identical output. Every address and host uses a reserved domain.
- * The adapter conformance suite lives in `@offtray/testing/conformance`.
  */
 export type {
   DatasetName,
@@ -93,5 +92,5 @@ export { promptInjectionFixtures } from './fixtures/injection';
 export type { MailFixture } from './fixtures/types';
 export { buildThread, type ThreadSpec, type ThreadMessageSpec } from './thread-factory';
 export { liveDemoMessage } from './live';
-export { toProviderMessage, placementToLabels, placementToFolder } from './provider-mapping';
+export { placementToLabels, placementToFolder } from './provider-mapping';
 export { dumpDataset, type DumpResult } from './dump';

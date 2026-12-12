@@ -541,12 +541,21 @@ async fn one_at_a_time_with_a_bounded_queue_and_cancel() {
             assert_eq!(r.status, 204);
         }
     };
-    let (ra, rb, rc, ()) = tokio::join!(
-        run(&c, &server, &a, "summarize"),
-        run(&c, &server, &b, "summarize"),
-        run(&c, &server, &cc, "summarize"),
-        watcher,
-    );
+    // `a` must be the running one: the watcher cancels the queued ones first,
+    // and cancelling a running task would let the next queued one start.
+    let queued = async {
+        for _ in 0..200 {
+            if server.state.ai.in_flight() == 1 && fake.open_connections() == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        tokio::join!(
+            run(&c, &server, &b, "summarize"),
+            run(&c, &server, &cc, "summarize"),
+        )
+    };
+    let (ra, (rb, rc), ()) = tokio::join!(run(&c, &server, &a, "summarize"), queued, watcher);
     for r in [ra, rb, rc] {
         assert_eq!(r.status, 409, "{}", r.text());
     }

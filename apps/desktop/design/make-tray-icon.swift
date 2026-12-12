@@ -4,8 +4,8 @@
 //
 //   swift apps/desktop/design/make-tray-icon.swift apps/desktop/src-tauri/icons
 //
-// Original work for this project (Apache-2.0), derived from
-// legacy/macos-swift-shell/Design/make-icon.swift.
+// Original work for this project (Apache-2.0), derived from the icon script
+// of the former Swift shell (removed; see git history).
 
 import CoreGraphics
 import Foundation

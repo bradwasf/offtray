@@ -2,7 +2,6 @@
   "$comment": "Single source of truth for product identity. Change names here, never inline. 'Offtray' was chosen by the project owner; no trademark clearance is implied.",
   "slug": "offtray",
   "displayName": "Offtray",
-  "provisional": false,
   "bundleId": "app.offtray.Offtray",
   "serviceLabel": "app.offtray.server",
   "version": "0.1.0",

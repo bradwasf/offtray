@@ -115,15 +115,16 @@ pub(crate) async fn delete_draft(
     }
     // Delete only the version that was checked: if the draft is sent or
     // edited elsewhere in between, Graph refuses (412 -> conflict) and the
-    // item stays where the owner can see it.
-    let etag = current.etag.as_deref().filter(|e| is_etag(e));
-    if etag.is_none() {
-        warn!(
-            op = "delete_draft",
-            "no etag on the draft; deleting without a precondition"
-        );
-    }
-    inner.api.delete_message(id, etag, cancel).await?;
+    // item stays where the owner can see it. Without a usable etag the
+    // delete could not be made conditional, so the draft is kept.
+    let Some(etag) = current.etag.as_deref().filter(|e| is_etag(e)) else {
+        warn!(op = "delete_draft", "no usable etag on the draft; kept");
+        return Err(ProviderError::conflict(
+            "The draft's version could not be confirmed, so it was not removed.",
+        )
+        .with_diagnostic("draft:no-etag"));
+    };
+    inner.api.delete_message(id, Some(etag), cancel).await?;
     Ok(())
 }
 

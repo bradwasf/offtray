@@ -89,6 +89,7 @@ fn unknown_fields_are_rejected_everywhere() {
         "AiTaskResult" => AiTaskResult,
         "ImapSmtpSettings" => ImapSmtpSettings,
         "CreateAccountRequest" => CreateAccountRequest,
+        "ReauthorizeAccountRequest" => ReauthorizeAccountRequest,
         "ConversationListQuery" => ConversationListQuery,
         "MessageBodyQuery" => MessageBodyQuery,
         "ActionRequest" => ActionRequest,
@@ -530,4 +531,44 @@ fn secrets_are_redacted_in_debug_output() {
     assert!(!format!("{callback:?}").contains("synthetic-code"));
     let codes: RecoveryCodes = serde_json::from_value(example("RecoveryCodes", 0)).unwrap();
     assert!(!format!("{codes:?}").contains(&codes.codes[0]));
+}
+
+#[test]
+fn reauthorization_requests_are_strict_and_never_print_a_password() {
+    // No mock variant: demo accounts have no credentials to renew.
+    rejects::<ReauthorizeAccountRequest>(json!({ "provider": "mock" }));
+    // The IMAP form changes only the password and the SMTP user name.
+    rejects::<ReauthorizeAccountRequest>(json!({
+        "provider": "imap-smtp", "password": "synthetic", "username": "someone-else"
+    }));
+    rejects::<ReauthorizeAccountRequest>(json!({
+        "provider": "gmail", "authorizationId": "auth-1", "displayName": "x"
+    }));
+    rejects::<ReauthorizeAccountRequest>(json!({ "provider": "imap-smtp" }));
+    invalid::<ReauthorizeAccountRequest>(
+        json!({ "provider": "imap-smtp", "password": "" }),
+        "password",
+    );
+    invalid::<ReauthorizeAccountRequest>(
+        json!({ "provider": "imap-smtp", "password": "p", "smtpUsername": "" }),
+        "smtpUsername",
+    );
+    invalid::<ReauthorizeAccountRequest>(
+        json!({ "provider": "microsoft-graph", "authorizationId": "" }),
+        "authorizationId",
+    );
+    let r: ReauthorizeAccountRequest = serde_json::from_value(json!({
+        "provider": "imap-smtp", "password": "CANARY-reauth-password-71c2"
+    }))
+    .unwrap();
+    assert_eq!(
+        r.provider(),
+        offtray_contracts::capabilities::ProviderKind::ImapSmtp
+    );
+    assert_eq!(r.authorization_id(), None);
+    assert!(!format!("{r:?}").contains("CANARY-reauth-password-71c2"));
+    let g: ReauthorizeAccountRequest =
+        serde_json::from_value(json!({ "provider": "gmail", "authorizationId": "auth-9" }))
+            .unwrap();
+    assert_eq!(g.authorization_id(), Some("auth-9"));
 }

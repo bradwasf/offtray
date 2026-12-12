@@ -1581,6 +1581,38 @@
         "required": ["messageId", "headers"],
         "type": "object"
       },
+      "ReauthorizeAccountRequest": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "password": { "maxLength": 1024, "minLength": 1, "type": "string" },
+              "provider": { "const": "imap-smtp", "type": "string" },
+              "smtpUsername": { "maxLength": 320, "minLength": 1, "type": "string" }
+            },
+            "required": ["provider", "password"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "authorizationId": { "maxLength": 128, "minLength": 1, "type": "string" },
+              "provider": { "const": "gmail", "type": "string" }
+            },
+            "required": ["provider", "authorizationId"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "authorizationId": { "maxLength": 128, "minLength": 1, "type": "string" },
+              "provider": { "const": "microsoft-graph", "type": "string" }
+            },
+            "required": ["provider", "authorizationId"],
+            "type": "object"
+          }
+        ]
+      },
       "RecipientSuggestQuery": {
         "additionalProperties": false,
         "properties": {
@@ -2306,6 +2338,43 @@
         "requestBody": {
           "content": {
             "application/json": { "schema": { "$ref": "#/components/schemas/UpdateAccountBody" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Account" } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            },
+            "description": "Error. The HTTP status follows `error.code`."
+          }
+        },
+        "security": [{ "csrf": [], "session": [] }],
+        "x-auth": "session"
+      }
+    },
+    "/accounts/{accountId}/reauthorize": {
+      "post": {
+        "operationId": "reauthorizeAccount",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "accountId",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/AccountId" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ReauthorizeAccountRequest" }
+            }
           },
           "required": true
         },

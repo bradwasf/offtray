@@ -224,18 +224,6 @@ async fn guarded(
         }
     }
 
-    // An anonymous request marks its connection busy until it is answered
-    // (bounded by the body deadline and the handler timeout): connection
-    // admission evicts such a connection only after idle ones (F-12).
-    let _active = if route.auth == RouteAuth::Session {
-        None
-    } else {
-        parts
-            .extensions
-            .get::<super::server::ConnAuth>()
-            .map(super::server::ConnAuth::anonymous_request)
-    };
-
     // Rate limits on every unauthenticated route.
     match route.auth {
         RouteAuth::Public | RouteAuth::Bootstrap => {
@@ -314,14 +302,24 @@ async fn guarded(
     // the body has arrived: a slow body never holds a slot, and a slot is
     // held only while a handler runs. Per client network under a global
     // ceiling with a reserve for networks holding none (`AnonymousBudget`).
-    let _anonymous = if public {
+    //
+    // Only then does the request mark its connection busy, until it is
+    // answered (bounded by the handler timeout): connection admission evicts
+    // such a connection only after idle ones (F-12). A body still arriving
+    // never counts as busy, so slow-body connections are evicted first
+    // (review N-1).
+    let (_anonymous, _active) = if public {
         let Some(slot) = state.anonymous.try_admit(&client) else {
             tracing::warn!(target: "offtray_server::guard", "anonymous request budget exhausted");
             return Err(ApiFailure::rate_limited(1));
         };
-        Some(slot)
+        let active = parts
+            .extensions
+            .get::<super::server::ConnAuth>()
+            .map(super::server::ConnAuth::anonymous_request);
+        (Some(slot), active)
     } else {
-        None
+        (None, None)
     };
 
     let ctx = Ctx {

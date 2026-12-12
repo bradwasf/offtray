@@ -34,8 +34,3 @@ export function removeFromFolder(ctx: CommandContext, ids: ConversationId[]): Pr
     message: only ? `Removed from ${only}` : 'Removed from folder',
   });
 }
-
-/** The targets that are in some folder. */
-export function inAnyFolder(ctx: CommandContext, ids: ConversationId[]): ConversationId[] {
-  return ids.filter((id) => !!findSummary(ctx.qc, id)?.folderId);
-}

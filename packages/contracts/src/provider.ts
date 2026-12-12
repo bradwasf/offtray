@@ -3,7 +3,7 @@
  *
  * An adapter translates one mail system (Gmail API, IMAP+SMTP, Microsoft Graph,
  * the synthetic mock) into the operations below. The sync and mutation engine
- * in `@offtray/mail-core` is the only caller. Adapters never touch the database,
+ * (`offtray-engine`) is the only caller. Adapters never touch the database,
  * the HTTP API or the UI, and adding a provider must not require UI changes.
  *
  * Rules every adapter must follow:

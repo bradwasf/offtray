@@ -48,6 +48,9 @@ To change the contract: edit `packages/contracts/src`, add examples in
   `CredentialSink`, `AdapterStateStore`, `Clock`/`SystemClock`,
   `AdapterContext`, `ProviderError` (with a cancellation marker), the sync,
   mutation, draft and send types, `SecretJson`, `SecretKey`.
+  `ProviderFactory::reauthorize` checks new credentials for an existing
+  account against its stored config without persisting anything, and must
+  refuse another mailbox's (category `conflict`; default `unsupported`).
   `ProviderMessageHeaders` carries the topic signals (`list_id`,
   `list_unsubscribe`, `list_post`, `precedence`, `auto_submitted`; additive,
   defaulted); adapters record them with `apply_signal` (first field wins,

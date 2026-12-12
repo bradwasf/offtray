@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Serializes pnpm commands that mutate node_modules or the lockfile, so that
 # several contributors or agents sharing one checkout cannot corrupt them.
-# Usage: scripts/pnpm-locked.sh add --filter @offtray/server some-package
+# Usage: scripts/pnpm-locked.sh add --filter @offtray/web some-package
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 lock="$root/.install.lock"

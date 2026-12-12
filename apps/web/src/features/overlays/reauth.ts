@@ -4,7 +4,7 @@ import { confirmAction } from './Confirm';
 
 /**
  * Sensitive changes (recovery codes, passkeys, pairing codes, host
- * configuration, removing accounts, pointing local AI at another address or
+ * configuration, removing or re-authorising accounts, pointing local AI at another address or
  * turning it on) need a recent sign-in on this device;
  * the server answers `403 forbidden` otherwise. Offers the way through:
  * sign out now and sign in again. Returns true when `e` was that refusal.

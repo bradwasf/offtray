@@ -464,17 +464,6 @@ impl Draft {
             body_html: self.body_html.clone(),
         }
     }
-
-    /// Replace the editable part of the draft.
-    pub fn set_content(&mut self, content: DraftContent) {
-        self.identity_id = content.identity_id;
-        self.to = content.to;
-        self.cc = content.cc;
-        self.bcc = content.bcc;
-        self.subject = content.subject;
-        self.body_text = content.body_text;
-        self.body_html = content.body_html;
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

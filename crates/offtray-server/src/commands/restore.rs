@@ -716,10 +716,10 @@ pub async fn restore(args: RestoreArgs) -> Result<(), Failure> {
         "\nRestored into {} (0700, files 0600).{}{}\n\n\
          Next:\n  \
          1. {credentials}\n     \
-            Re-authorise every account without them (Settings > Mail accounts shows \"The\n     \
-            provider asked to sign in again\"). There is no in-place re-authorisation yet:\n     \
-            remove the account and add it again (this drops its local drafts, pins and\n     \
-            snoozes). Mail then syncs again from the providers.\n  \
+            Re-authorise every account without them: Settings > Accounts offers\n     \
+            \"Re-authorise\" on each one (a new app password, or the Gmail or Microsoft\n     \
+            sign-in again). Its drafts, pins, snoozes and settings are kept, and mail\n     \
+            then syncs again from the providers.\n  \
          2. {access}\n  \
          3. App-local data (drafts, pins, snoozes) is as it was when the backup was taken.\n  \
          4. Check and start it:  {bin} doctor{locate_flag}  then  {bin} run{locate_flag}",

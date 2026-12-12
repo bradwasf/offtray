@@ -2,12 +2,9 @@ pnpm-lock.yaml
 LICENSE
 **/dist/
 **/build/
-**/.build/
-**/DerivedData/
 **/coverage/
 **/playwright-report/
 **/test-results/
-**/*.xcodeproj/
 .private/
 CHANGELOG.md
 target/

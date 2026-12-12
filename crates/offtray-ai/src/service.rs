@@ -112,13 +112,6 @@ impl AiService {
         }
     }
 
-    /// Overrides the prompt limits (tests).
-    #[must_use]
-    pub fn with_limits(mut self, limits: PromptLimits) -> Self {
-        self.limits = limits;
-        self
-    }
-
     /// Checks settings before they are saved: a loopback endpoint (returned
     /// in its canonical form) and a well-formed model name. Makes no request.
     pub fn check_settings(settings: &AiSettings) -> Result<AiSettings, AiError> {

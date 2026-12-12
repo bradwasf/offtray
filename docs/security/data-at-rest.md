@@ -20,6 +20,18 @@ file) and checks integrity in `doctor`. Tests search every file of the data
 directory, including the WAL and backups, for canary strings in UTF-8 and
 UTF-16.
 
+### How long history is kept
+
+The server prunes the database when it starts and once a day after that:
+
+- Expired sessions and spent setup, pairing and one-time codes are removed.
+- Results of actions you took (used to replay a retried request and to undo
+  an action), and the record of the provider changes they made once those
+  changes went through, are kept for **30 days**. After that, an action can
+  no longer be undone. Changes still waiting to go to your provider, and
+  ones that failed, are never pruned.
+- The security log is kept for **365 days**.
+
 ## Where the keys are
 
 The database key, blob key and server secret are three independent random

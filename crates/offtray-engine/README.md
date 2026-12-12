@@ -447,6 +447,17 @@ lower-case letters is named `account-h/<digest>/credentials` instead, so two
 valid ids never share a secret: `credentials_key` in `shared.rs`, tested), builds and connects the
 adapter as after a restart, stores capabilities, mailboxes and identities,
 and starts the workers; any failure deletes the secret and every row.
+`reauthorize_account` gives an existing account new credentials and keeps
+every local row (messages, mailboxes, pins, snoozes, drafts, name, colour):
+the request kind must match the account's provider, the factory's
+`ProviderFactory::reauthorize` checks the credentials against the stored
+config (a full IMAP and SMTP sign-in, or the profile behind a completed
+OAuth grant) and the address it reports must be the account's own
+(`conflict` otherwise; a grant for another mailbox is dropped). Only then is
+the secret replaced (under the same key, as `create_account` writes it) and
+the config updated, with the previous secret put back if that database
+write fails; the error state is cleared, a paused account stays paused, and
+the workers rebuild their adapter from the new secret and resume.
 `remove_account` stops the workers, disconnects, asks the provider factory to
 revoke the credentials (`ProviderFactory::revoke`, best effort, 20 s; Gmail
 revokes the OAuth token, the default does nothing), deletes the secret and
@@ -485,7 +496,7 @@ carry subjects, bodies or addresses (outbox subjects are blanked).
 
 ## Tests
 
-`cargo test -p offtray-engine`: 57 tests against a real encrypted `Store`
+`cargo test -p offtray-engine`: tests against a real encrypted `Store`
 in temp directories, the real mock provider in both mailbox models (built on
 the test's `ManualClock`), an in-memory secret store, virtual time. Nothing
 of the engine or storage is mocked; a test factory hands out mock servers so

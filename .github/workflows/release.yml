@@ -52,13 +52,11 @@ jobs:
       contents: read
     outputs:
       label: ${{ steps.mode.outputs.label }}
-    env:
-      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    # The Apple secrets are given to single steps, never to the job: the
+    # dependency install and the builds run third-party code (package
+    # scripts, cargo build scripts) that must not see them (security review
+    # N-2). apps/desktop/scripts/build.sh also keeps the notarization
+    # credentials out of the environment of everything it starts.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,17 +84,22 @@ jobs:
       - name: Install JavaScript dependencies
         run: pnpm install --frozen-lockfile
 
+      # Only whether the secrets are set reaches this step, not their values.
+      # A half-configured environment does not sign: every later step gets
+      # the identity only when this step says "signed".
       - name: Decide signing mode
         id: mode
+        env:
+          HAVE_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY != '' }}
+          HAVE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
+          HAVE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
         run: |
-          if [ -n "$APPLE_SIGNING_IDENTITY" ] && [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_CERTIFICATE_PASSWORD" ]; then
+          if [ "$HAVE_IDENTITY" = true ] && [ "$HAVE_CERTIFICATE" = true ] && [ "$HAVE_CERTIFICATE_PASSWORD" = true ]; then
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "label=release" >> "$GITHUB_OUTPUT"
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
             echo "label=UNSIGNED-LOCAL-DEVELOPMENT-NOT-FOR-DISTRIBUTION" >> "$GITHUB_OUTPUT"
-            # Make sure a half-configured environment cannot sign.
-            echo "APPLE_SIGNING_IDENTITY=" >> "$GITHUB_ENV"
           fi
 
       # Developer ID certificate into a temporary keychain that is deleted at
@@ -104,6 +107,9 @@ jobs:
       # command-line interpolation, and are not echoed.
       - name: Import the signing certificate
         if: steps.mode.outputs.signed == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: |
           set -euo pipefail
           keychain="$RUNNER_TEMP/release.keychain-db"
@@ -126,6 +132,11 @@ jobs:
         run: scripts/build-release.sh
 
       - name: Build the desktop app and DMG
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ steps.mode.outputs.signed == 'true' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_ID: ${{ steps.mode.outputs.signed == 'true' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ steps.mode.outputs.signed == 'true' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ steps.mode.outputs.signed == 'true' && secrets.APPLE_TEAM_ID || '' }}
         run: apps/desktop/scripts/build.sh --server target/release-dist/release/offtray-server --out "$RUNNER_TEMP/desktop"
 
       - name: Collect, name and checksum the artifacts
@@ -133,6 +144,7 @@ jobs:
         env:
           LABEL: ${{ steps.mode.outputs.label }}
           SIGNED: ${{ steps.mode.outputs.signed }}
+          APPLE_SIGNING_IDENTITY: ${{ steps.mode.outputs.signed == 'true' && secrets.APPLE_SIGNING_IDENTITY || '' }}
         run: |
           set -euo pipefail
           version="$(node -p "require('./project.config.json').version")"
@@ -362,11 +374,48 @@ jobs:
             echo "Pin the digest in compose.yaml. Smoke-tested on linux/amd64 and linux/arm64 before push."
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # The signing tool is built in a job of its own, without the release
+  # environment and its secrets: `cargo build` runs third-party build scripts,
+  # and a process they leave behind must never share a machine with the
+  # signing key (security review N-3). The signing job gets the binary and its
+  # checksum, and runs no build.
+  release-sign-tool:
+    name: build offtray-release-sign
+    needs: build
+    if: github.ref_type == 'tag' && needs.build.outputs.label == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.hash.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: rustup toolchain install && rustc --version
+      - name: Build offtray-release-sign
+        run: cargo build --locked --release -p offtray-release-sign
+      - name: Checksum the tool
+        id: hash
+        run: |
+          set -euo pipefail
+          sum="$(sha256sum target/release/offtray-release-sign | cut -d ' ' -f 1)"
+          echo "sha256=$sum" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: offtray-release-sign-tool
+          path: target/release/offtray-release-sign
+          if-no-files-found: error
+          retention-days: 1
+
   # Signed release manifest. Its own job on a fresh runner, so the signing
-  # key never shares a machine with the Apple credentials or the build.
+  # key never shares a machine with the Apple credentials, the build or any
+  # build script.
   sign-manifest:
     name: signed release manifest
-    needs: build
+    needs: [build, release-sign-tool]
     # Only a real release is signed: a release tag (checked against
     # project.config.json below) built with the Apple signing credentials.
     # Branch runs and unsigned development builds never get a signed manifest.
@@ -379,8 +428,7 @@ jobs:
     env:
       LABEL: ${{ needs.build.outputs.label }}
     # The signing secrets are given only to the two steps that need them, never
-    # to the job: `cargo build` runs third-party build scripts, which must not
-    # see them.
+    # to the job.
     steps:
       - name: Decide whether to sign
         id: mode
@@ -403,12 +451,19 @@ jobs:
         if: steps.mode.outputs.sign == 'true'
         with:
           persist-credentials: false
-      - name: Rust toolchain
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.mode.outputs.sign == 'true'
-        run: rustup toolchain install && rustc --version
-      - name: Build offtray-release-sign
+        with:
+          name: offtray-release-sign-tool
+          path: tool
+      - name: Check the signing tool
         if: steps.mode.outputs.sign == 'true'
-        run: cargo build --locked --release -p offtray-release-sign
+        env:
+          TOOL_SHA256: ${{ needs.release-sign-tool.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          echo "$TOOL_SHA256  tool/offtray-release-sign" | sha256sum --check
+          chmod 0755 tool/offtray-release-sign
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.mode.outputs.sign == 'true'
@@ -435,7 +490,7 @@ jobs:
           signing_key="$RELEASE_SIGNING_KEY"
           signing_passphrase="$RELEASE_SIGNING_PASSPHRASE"
           unset RELEASE_SIGNING_KEY RELEASE_SIGNING_PASSPHRASE
-          tool=target/release/offtray-release-sign
+          tool=tool/offtray-release-sign
           version="$(node -p "require('./project.config.json').version")"
           tag="v${version}"
           if [ "$LABEL" != release ] || [ "$REF_NAME" != "$tag" ]; then

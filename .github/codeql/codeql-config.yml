@@ -13,4 +13,5 @@ paths-ignore:
   - 'crates/offtray-testkit/**'
   - 'crates/offtray-testkit-protocols/**'
   - 'crates/offtray-testkit-gmail/**'
+  - 'crates/offtray-testkit-graph/**'
   - 'apps/web/src/dev/**'

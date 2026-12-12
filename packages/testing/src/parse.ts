@@ -1,7 +1,7 @@
 /**
  * Provider-style metadata derived from raw bytes with postal-mime, the way a
  * real provider reports headers for mail it did not compose itself. Used for
- * edge-case fixtures, delivered mail and the conformance fixture. All values
+ * edge-case fixtures and delivered mail. All values
  * stay untrusted: missing or malformed headers produce empty values, never
  * exceptions.
  */
