@@ -126,6 +126,10 @@ once it makes releases. There are no releases yet.
 - Dependencies: `base64` 0.23, `miniz_oxide` 0.9, and in the desktop app
   `getrandom` 0.4 and `libproc` 0.15. Dependabot no longer proposes major
   `@types/node` updates ahead of the Node 24 pin.
+- The server prunes its database at start and once a day: action history
+  (replays and undo) after 30 days, the security log after 365 days, and
+  expired sessions and spent codes. These tables previously grew without
+  bound. Queued and failed provider changes are never pruned.
 
 ### Fixed
 
@@ -142,6 +146,8 @@ once it makes releases. There are no releases yet.
   IDLE connection now reports one change, so the engine syncs once more.
 - Avatar initials no longer use a pattern that takes quadratic time on a
   hostile sender name (found by CodeQL).
+- A server test of the local AI queue failed about one run in 30 depending on
+  which task the server started first.
 - Demo fixture packs are byte-identical on every platform (the PNG writer no
   longer depends on zlib's architecture-specific match finder).
 
@@ -184,7 +190,21 @@ Fixes for the reviews of the build-out and of the Microsoft Graph adapter
   changing where local AI connects needs a recent sign-in; the container
   needs Docker Engine 28; a tenant is passed only to Microsoft.
 
+Follow-ups from the re-verification of those fixes (same report):
+
+- N-1: many networks holding half-sent requests can no longer evict every new
+  connection: a connection counts as busy only once its request has arrived,
+  and a newly accepted one is spared for a few seconds.
+- N-2, N-3: the Apple signing and notarization secrets reach only the release
+  steps that use them, and the release signing key never shares a job with a
+  build.
+- G-01: a Microsoft draft whose version cannot be confirmed is kept rather
+  than deleted without a precondition.
+
 ### Removed
 
 - The earlier TypeScript backend and Swift shell, replaced by the Rust server
   and the Tauri app (available in git history).
+- The TypeScript adapter conformance suite (`@offtray/testing/conformance`),
+  superseded by the Rust suite in `offtray-testkit`, and unused dependencies
+  and code found in a pre-release cleanup.
