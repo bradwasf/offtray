@@ -104,6 +104,14 @@ once it makes releases. There are no releases yet.
   sandboxed server's loopback callback, a declined consent). Opening the
   consent page needs no new contract message, as the documentation had
   assumed.
+- Re-authorise an account in place (`POST /accounts/:accountId/reauthorize`):
+  a new password or app password (optionally a changed SMTP user name) for
+  IMAP/SMTP accounts, or the Gmail or Microsoft sign-in again. The provider
+  checks the credentials first and they must be for the same mailbox, so a
+  failure or another address changes nothing; it needs a recent sign-in. The
+  account keeps its messages, folders, drafts, pins, snoozes and settings, and
+  sync resumes. Settings > Accounts and the sidebar offer it on an account the
+  provider refused, and after a restore it replaces removing and re-adding.
 - Mock provider and synthetic demo mode.
 - "Mark all done" in the inbox views: counts the whole list on the server,
   asks with that number, archives it in batches and offers one Undo for all

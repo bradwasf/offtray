@@ -2170,6 +2170,25 @@
         }
       }
     ],
+    "ReauthorizeAccountRequest": [
+      {
+        "name": "imap new password",
+        "value": { "password": "synthetic-app-pass", "provider": "imap-smtp" }
+      },
+      {
+        "name": "imap new password and smtp user name",
+        "value": {
+          "password": "synthetic-app-pass",
+          "provider": "imap-smtp",
+          "smtpUsername": "alice@example.org"
+        }
+      },
+      { "name": "gmail", "value": { "authorizationId": "auth-01JK3V7Q9Z", "provider": "gmail" } },
+      {
+        "name": "microsoft",
+        "value": { "authorizationId": "auth-01JK3V7Q9Z", "provider": "microsoft-graph" }
+      }
+    ],
     "RecipientSuggestQuery": [
       {
         "name": "scoped",

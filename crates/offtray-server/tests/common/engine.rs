@@ -11,8 +11,8 @@ use bytes::Bytes;
 use offtray_contracts::api::{
     AccountTestResult, ActionRequest, ActionResult, CreateAccountRequest, CreateDraftRequest,
     ImapSmtpSettings, OAuthAuthorization, OAuthCallbackQuery, ProviderCatalog, RawHeaders,
-    RecipientSuggestQuery, SearchPage, SearchQuery, SendDraftRequest, StartOAuthRequest,
-    UpdateAccountRequest, UpdateDraftRequest,
+    ReauthorizeAccountRequest, RecipientSuggestQuery, SearchPage, SearchQuery, SendDraftRequest,
+    StartOAuthRequest, UpdateAccountRequest, UpdateDraftRequest,
 };
 use offtray_contracts::domain::{Account, Draft, EmailAddress, MessageBody, OutboxItem};
 use offtray_contracts::events::ServerEvent;
@@ -145,6 +145,17 @@ impl MailEngine for FakeEngine {
         }
         self.called("remove_account");
         Ok(())
+    }
+    async fn reauthorize_account(
+        &self,
+        id: &AccountId,
+        _: ReauthorizeAccountRequest,
+    ) -> Result<Account, EngineError> {
+        if !self.account_exists(id).await {
+            return Err(not_found());
+        }
+        self.called("reauthorize_account");
+        Ok(example("Account", 0))
     }
     async fn request_sync(&self, id: &AccountId) -> Result<(), EngineError> {
         self.called("request_sync");

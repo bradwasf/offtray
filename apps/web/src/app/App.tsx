@@ -107,6 +107,7 @@ function Bootstrap() {
     closeCompose();
     setUi({
       settings: null,
+      reauthAccountId: null,
       palette: false,
       shortcuts: false,
       picker: null,

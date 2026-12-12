@@ -557,6 +557,74 @@ impl CreateAccountRequest {
     }
 }
 
+/// New credentials for an existing IMAP/SMTP account (the `imap-smtp` tag
+/// of [`ReauthorizeAccountRequest`]). The IMAP user name, servers and
+/// address stay as they are.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ImapSmtpReauthorization {
+    /// The new password or app password (1-1024 characters). Stored in the
+    /// secret store, never in the database, logs or responses.
+    pub password: String,
+    /// A new SMTP user name (1-320 characters). Absent: keep the account's
+    /// current one; the IMAP user name itself: SMTP uses the IMAP one again.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub smtp_username: Option<String>,
+}
+
+impl fmt::Debug for ImapSmtpReauthorization {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ImapSmtpReauthorization")
+            .field("password", &Redacted)
+            .field("smtp_username", &self.smtp_username)
+            .finish()
+    }
+}
+
+/// A completed OAuth authorization for an existing account's own mailbox
+/// (the `gmail` and `microsoft-graph` tags of [`ReauthorizeAccountRequest`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OAuthReauthorization {
+    /// Reference to a completed OAuth authorization held by the server
+    /// (1-128 characters).
+    pub authorization_id: String,
+}
+
+/// New credentials for an existing account, keeping its local data.
+/// Discriminated by `provider`, which must be the account's own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "provider", rename_all = "kebab-case")]
+pub enum ReauthorizeAccountRequest {
+    ImapSmtp(ImapSmtpReauthorization),
+    Gmail(OAuthReauthorization),
+    MicrosoftGraph(OAuthReauthorization),
+}
+
+impl ReauthorizeAccountRequest {
+    pub const fn provider(&self) -> crate::capabilities::ProviderKind {
+        use crate::capabilities::ProviderKind;
+        match self {
+            Self::ImapSmtp(_) => ProviderKind::ImapSmtp,
+            Self::Gmail(_) => ProviderKind::Gmail,
+            Self::MicrosoftGraph(_) => ProviderKind::MicrosoftGraph,
+        }
+    }
+
+    /// The completed OAuth authorization this request refers to, for
+    /// providers that sign in with OAuth.
+    pub fn authorization_id(&self) -> Option<&str> {
+        match self {
+            Self::Gmail(g) | Self::MicrosoftGraph(g) => Some(&g.authorization_id),
+            Self::ImapSmtp(_) => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AccountTestStepName {
@@ -1504,6 +1572,28 @@ impl Validate for CreateAccountRequest {
             Self::ImapSmtp(r) => r.validate_into(v),
             Self::Gmail(r) => r.validate_into(v),
             Self::MicrosoftGraph(r) => r.validate_into(v),
+        }
+    }
+}
+
+impl Validate for ImapSmtpReauthorization {
+    fn validate_into(&self, v: &mut Validator) {
+        v.str_len("password", &self.password, 1, 1024);
+        v.opt_str_len("smtpUsername", self.smtp_username.as_deref(), 1, 320);
+    }
+}
+
+impl Validate for OAuthReauthorization {
+    fn validate_into(&self, v: &mut Validator) {
+        v.str_len("authorizationId", &self.authorization_id, 1, 128);
+    }
+}
+
+impl Validate for ReauthorizeAccountRequest {
+    fn validate_into(&self, v: &mut Validator) {
+        match self {
+            Self::ImapSmtp(r) => r.validate_into(v),
+            Self::Gmail(r) | Self::MicrosoftGraph(r) => r.validate_into(v),
         }
     }
 }

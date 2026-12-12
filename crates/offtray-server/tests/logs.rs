@@ -143,6 +143,19 @@ async fn canaries_never_reach_the_logs() {
             }),
         )
         .await;
+    // Re-authorising an account: a new password and SMTP user name.
+    let r = app
+        .post(
+            &format!("/api/v1/accounts/{}/reauthorize", server.seed.account_a),
+            &json!({
+                "provider": "imap-smtp",
+                "password": "CANARY-reauth-password",
+                "smtpUsername": "CANARY-smtp-user@example.com",
+            }),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert!(!r.text().contains("CANARY"), "{}", r.text());
     let _ = app
         .post(
             "/api/v1/oauth/authorizations",

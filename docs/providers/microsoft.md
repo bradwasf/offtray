@@ -136,7 +136,10 @@ contacts nothing. To remove the app's access at Microsoft as well:
 | `MailboxNotEnabledForRESTAPI`                | An on-premises Exchange mailbox or one without an Exchange Online licence: not supported          |
 
 After `invalid_grant` the adapter stops sending requests for that account
-until you sign in again.
+until you sign in again: **Re-authorise** in Settings > Accounts runs the
+sign-in again (with the same or a new app registration) and keeps the
+account's local data. Microsoft must authorise the same mailbox; a sign-in to
+another Microsoft account is refused and changes nothing.
 
 ## Live verification: NOT RUN
 

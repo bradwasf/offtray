@@ -314,3 +314,133 @@ async fn deleting_an_account_purges_everything_and_leaves_others_intact() {
     let a2 = a.clone();
     assert!(!t.w(move |tx| tx.accounts().delete(&a2)).await);
 }
+
+/// Re-authorising an account replaces its config and clears its error
+/// state in place: every local row (messages, pins, snoozes, drafts,
+/// identities, the cursor, name and colour) stays, and a config carrying a
+/// credential is still refused.
+#[tokio::test]
+async fn a_new_config_keeps_every_local_row() {
+    use offtray_contracts::domain::SyncPhase;
+    use offtray_contracts::errors::ErrorCategory;
+    use offtray_storage::repos::sync::SyncStatePatch;
+
+    let t = open_test_store().await;
+    let now = t.clock.ms();
+    let (a, conv, draft) = t
+        .w(move |tx| {
+            let a = labels_account(tx, "restored");
+            tx.accounts()
+                .set_identities(&a, &[identity("restored@example.com")])?;
+            let mut first = None;
+            for i in 0..5 {
+                let r = tx.messages().upsert(
+                    &a,
+                    &msg(&format!("r{i}")).build(),
+                    &UpsertOptions::default(),
+                )?;
+                first.get_or_insert(r.conversation_id);
+            }
+            let conv = first.unwrap();
+            tx.conversations().set_pinned(&conv, true, None)?;
+            tx.snoozes().snooze(&conv, at(now + DAY), "UTC", None)?;
+            tx.sync().set_cursor(&a, Some("cursor-r"))?;
+            tx.accounts().update(
+                &a,
+                AccountPatch {
+                    display_name: Some("Renamed".into()),
+                    color_index: Some(5),
+                    ..AccountPatch::default()
+                },
+            )?;
+            tx.sync().update(
+                &a,
+                &SyncStatePatch {
+                    phase: Some(SyncPhase::AuthRequired),
+                    error_category: Some(Some(ErrorCategory::Auth)),
+                    error_message: Some(Some("Sign in again.".into())),
+                    ..SyncStatePatch::default()
+                },
+            )?;
+            let ident = tx.accounts().identities(&a)?.remove(0);
+            let draft = tx
+                .drafts()
+                .create(NewDraft::new(a.clone(), DraftKind::New, ident.id))?;
+            Ok((a, conv, draft.id))
+        })
+        .await;
+    let before = t
+        .r({
+            let a = a.clone();
+            move |rx| rx.accounts().to_account(&a)
+        })
+        .await
+        .unwrap();
+
+    let a2 = a.clone();
+    t.w(move |tx| {
+        tx.accounts().update(
+            &a2,
+            AccountPatch {
+                config: Some(serde_json::json!({ "server": "renewed", "smtpUsername": "x" })),
+                ..AccountPatch::default()
+            },
+        )?;
+        tx.sync().update(
+            &a2,
+            &SyncStatePatch {
+                phase: Some(SyncPhase::Incremental),
+                next_retry_at: Some(None),
+                error_category: Some(None),
+                error_message: Some(None),
+                ..SyncStatePatch::default()
+            },
+        )
+    })
+    .await;
+
+    let a2 = a.clone();
+    let c2 = conv.clone();
+    let d2 = draft.clone();
+    t.r(move |rx| {
+        let record = rx.accounts().get(&a2)?.unwrap();
+        assert_eq!(record.config["server"], "renewed");
+        let after = rx.accounts().to_account(&a2)?.unwrap();
+        assert_eq!(after.id, before.id);
+        assert_eq!(after.display_name, "Renamed");
+        assert_eq!(after.color_index, 5);
+        assert_eq!(after.created_at, before.created_at);
+        assert_eq!(after.identities, before.identities);
+        assert_eq!(after.sync.phase, SyncPhase::Incremental);
+        assert_eq!(after.sync.error_category, None);
+        assert_eq!(after.sync.error_message, None);
+        assert_eq!(
+            after.sync.coverage.message_count,
+            before.sync.coverage.message_count
+        );
+        assert_eq!(after.sync.coverage.message_count, 5);
+        assert_eq!(rx.sync().cursor(&a2)?.as_deref(), Some("cursor-r"));
+        let c = rx.conversations().get(&c2, None)?.unwrap();
+        assert!(c.pinned);
+        assert!(c.snoozed_until.is_some());
+        assert!(rx.drafts().get(&d2, None)?.is_some());
+        Ok(())
+    })
+    .await;
+
+    // A credential still never lands in the config.
+    let a2 = a.clone();
+    let r = t
+        .store
+        .transaction(move |tx| {
+            tx.accounts().update(
+                &a2,
+                AccountPatch {
+                    config: Some(serde_json::json!({ "password": "nope" })),
+                    ..AccountPatch::default()
+                },
+            )
+        })
+        .await;
+    assert!(matches!(r, Err(StorageError::Validation(_))), "{r:?}");
+}

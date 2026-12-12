@@ -317,7 +317,8 @@ Included:
   machine);
 - **provider credentials** (`secrets.json` on key-file installs, or the
   `<service>.secrets` Keychain items). After a restore you re-authorise each
-  account: re-enter its app password, or sign in to Gmail again.
+  account in place: enter its app password again, or sign in to Gmail or
+  Microsoft again. Its local data is kept.
 
 The command's own summary says the same. From a demo installation
 (2026-12-02; paths shortened):
@@ -469,10 +470,10 @@ Configuration written to <dir>/new/offtray.toml.
 
 Next:
   1. Provider credentials are never part of a backup, and there were none here to keep.
-     Re-authorise every account without them (Settings > Mail accounts shows "The
-     provider asked to sign in again"). There is no in-place re-authorisation yet:
-     remove the account and add it again (this drops its local drafts, pins and
-     snoozes). Mail then syncs again from the providers.
+     Re-authorise every account without them: Settings > Accounts offers
+     "Re-authorise" on each one (a new app password, or the Gmail or Microsoft
+     sign-in again). Its drafts, pins, snoozes and settings are kept, and mail
+     then syncs again from the providers.
   2. Every device was signed out: 2 session(s) revoked, 0 unused setup/pairing
      code(s) and 1 push subscription(s) removed.
      Sign in again with a passkey, a recovery code, or a pairing code from
@@ -548,11 +549,22 @@ The owner record, drafts, pins, snoozes and settings come back as they were.
 Turn notifications on again on each device that should receive them.
 
 Accounts need their credentials, which no backup contains. An account
-without them shows "The provider asked to sign in again" in Settings > Mail
-accounts. **There is no in-place re-authorisation yet**: remove the account
-and add it again with its app password or Gmail sign-in. Removing an account
-deletes its local data, so that account's local drafts, pins and snoozes from
-the backup are lost; its mail syncs again from the provider.
+without them shows "The provider asked to sign in again" in Settings >
+Accounts, with a **Re-authorise** button (the sidebar shows a key beside it
+too). Re-authorising gives the account new credentials in place:
+
+- IMAP/SMTP accounts (presets and custom servers): enter the app password or
+  password again, and optionally a changed user name for sending. The server
+  checks it with the provider before saving it.
+- Gmail and Microsoft: run the sign-in with your own OAuth client or app
+  registration again, as when adding the account.
+
+It must be the same mailbox: a sign-in to another address is refused and the
+account stays as it was. Re-authorising is a sensitive change, so it needs a
+sign-in on this device in the last 60 minutes. Nothing else changes: the
+account keeps its messages, folders, drafts, pins, snoozes and settings, and
+sync resumes from where the backup left it. Do not remove and re-add the
+account: that deletes its local data.
 
 ## Upgrade
 

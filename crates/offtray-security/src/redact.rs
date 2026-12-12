@@ -222,6 +222,10 @@ pub enum SecurityEvent {
     AccountRemoved {
         account_id: AccountId,
     },
+    /// An existing account was given new credentials (re-authorised).
+    AccountReauthorized {
+        account_id: AccountId,
+    },
     BackupCreated,
 }
 
@@ -279,6 +283,7 @@ impl SecurityEvent {
             Self::DatabaseKeyRejected => "database_key_rejected",
             Self::AccountAdded { .. } => "account_added",
             Self::AccountRemoved { .. } => "account_removed",
+            Self::AccountReauthorized { .. } => "account_reauthorized",
             Self::BackupCreated => "backup_created",
         }
     }
@@ -299,9 +304,9 @@ impl SecurityEvent {
     /// The account the event is about, for the `account_id` column.
     pub fn account_id(&self) -> Option<&AccountId> {
         match self {
-            Self::AccountAdded { account_id } | Self::AccountRemoved { account_id } => {
-                Some(account_id)
-            }
+            Self::AccountAdded { account_id }
+            | Self::AccountRemoved { account_id }
+            | Self::AccountReauthorized { account_id } => Some(account_id),
             _ => None,
         }
     }

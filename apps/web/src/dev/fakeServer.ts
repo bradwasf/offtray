@@ -12,6 +12,7 @@ import {
   type ImapSmtpSettings,
   type Preferences,
   type ProviderCatalog,
+  type ReauthorizeAccountRequest,
   type RouteDef,
   type RouteName,
   routes,
@@ -165,6 +166,8 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
     pairingSeconds: num('fake.pairing', 300),
     oauthPolls: num('fake.oauthPolls', 2),
   });
+  const oauthEmail = params.get('fake.oauthEmail');
+  if (oauthEmail) auth.oauthEmail = oauthEmail;
   let metaMode = (params.get('fake.meta') ?? 'ok') as FakeMetaMode;
   if (authState !== 'signed-in') db.signedOut = true;
   const ai = new FakeAi(params.get('fake.ai') === 'on');
@@ -173,6 +176,18 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
   if (hold === 'unknown' || hold === 'held') db.holdNext = hold;
   // `fake.bodies=too_expensive`: every body is the server's safe fallback.
   if (params.get('fake.bodies') === 'too_expensive') db.tooExpensive = true;
+  // `fake.authRequired=personal,work`: those seeded accounts need a new sign-in.
+  for (const key of (params.get('fake.authRequired') ?? '').split(',').filter(Boolean)) {
+    const a = db.accounts.find((x) => x.id === `acc_${key}`);
+    if (a)
+      a.sync = {
+        ...a.sync,
+        phase: 'auth_required',
+        errorCategory: 'auth',
+        errorMessage: 'The provider refused the saved sign-in.',
+        nextRetryAt: null,
+      };
+  }
   // A signed-in device already holds its session token (from an earlier sign-in).
   setCsrfToken(authState === 'signed-in' ? CSRF : null);
   if (authState === 'needs-owner') db.sessions = db.sessions.filter((x) => x.current);
@@ -603,6 +618,54 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
         db.accounts.push(account);
         changed('accounts');
         return json(200, account);
+      }
+      case 'reauthorizeAccount': {
+        const a = db.account(p.accountId ?? '');
+        if (db.signInStale)
+          throw new HttpError(
+            403,
+            'forbidden',
+            'For your security, this needs a recent sign-in. Sign out and sign in again on this device, then try again.',
+          );
+        const req = body as ReauthorizeAccountRequest;
+        if (req.provider !== a.provider)
+          throw new HttpError(
+            400,
+            'validation_failed',
+            'These credentials are for another kind of account.',
+          );
+        if (req.provider === 'imap-smtp') {
+          // Like a provider refusing the sign-in: nothing changes.
+          if (req.password.includes('wrong'))
+            throw new HttpError(
+              502,
+              'provider_error',
+              'The mail server refused the user name or password.',
+            );
+        } else {
+          const email = auth.consumeOAuth(req.authorizationId);
+          if (email.trim().toLowerCase() !== a.emailAddress.trim().toLowerCase())
+            throw new HttpError(
+              409,
+              'conflict',
+              'These credentials are for a different mailbox than this account. Sign in with the account’s own address and try again.',
+            );
+        }
+        a.sync = {
+          ...a.sync,
+          phase: a.sync.phase === 'paused' ? 'paused' : 'incremental',
+          errorCategory: null,
+          errorMessage: null,
+          nextRetryAt: null,
+        };
+        emit({ type: 'sync', accountId: a.id, sync: a.sync });
+        if (a.sync.phase === 'incremental')
+          setTimeout(() => {
+            a.sync = { ...a.sync, phase: 'idle', lastSuccessAt: new Date().toISOString() };
+            emit({ type: 'sync', accountId: a.id, sync: a.sync });
+          }, 1200);
+        changed('accounts');
+        return json(200, a);
       }
       case 'updateAccount': {
         const a = db.account(p.accountId ?? '');

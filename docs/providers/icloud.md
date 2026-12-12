@@ -27,7 +27,9 @@ describes in
 Apple requires two-factor authentication for app-specific passwords and
 allows up to 25 active ones. You can revoke one at any time on the same page;
 Offtray then marks the account as needing re-authentication and stops
-syncing it (other accounts are unaffected).
+syncing it (other accounts are unaffected). Create a new app-specific
+password and enter it with **Re-authorise** in Settings > Accounts; the
+account keeps its local data.
 
 Enter the app-specific password in Offtray's add-account form. It is stored
 only in the secret store (Keychain or encrypted `secrets.json`), never in the

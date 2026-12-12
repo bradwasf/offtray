@@ -68,6 +68,7 @@ pub async fn handle(ctx: Ctx) -> HandlerResult {
         R::UpdateAccount => mail::update_account(&ctx).await,
         R::DeleteAccount => mail::delete_account(&ctx).await,
         R::SyncAccount => mail::sync_account(&ctx).await,
+        R::ReauthorizeAccount => mail::reauthorize_account(&ctx).await,
         R::ListMailboxes => mail::list_mailboxes(&ctx).await,
         // provider authorization
         R::GetOAuthRedirect => mail::get_oauth_redirect(&ctx),

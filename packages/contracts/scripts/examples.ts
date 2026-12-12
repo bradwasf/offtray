@@ -967,6 +967,23 @@ export const examples: Record<string, ExampleGroup> = {
       },
     },
   ),
+  ReauthorizeAccountRequest: group(
+    c.ReauthorizeAccountRequest,
+    { name: 'imap new password', value: { provider: 'imap-smtp', password: 'synthetic-app-pass' } },
+    {
+      name: 'imap new password and smtp user name',
+      value: {
+        provider: 'imap-smtp',
+        password: 'synthetic-app-pass',
+        smtpUsername: 'alice@example.org',
+      },
+    },
+    { name: 'gmail', value: { provider: 'gmail', authorizationId: 'auth-01JK3V7Q9Z' } },
+    {
+      name: 'microsoft',
+      value: { provider: 'microsoft-graph', authorizationId: 'auth-01JK3V7Q9Z' },
+    },
+  ),
   AccountTestResult: group(
     c.AccountTestResult,
     {

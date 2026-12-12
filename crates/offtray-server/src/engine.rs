@@ -13,8 +13,8 @@ use async_trait::async_trait;
 use offtray_contracts::api::{
     AccountTestResult, ActionRequest, ActionResult, CreateAccountRequest, CreateDraftRequest,
     ImapSmtpSettings, OAuthAuthorization, OAuthCallbackQuery, ProviderCatalog, RawHeaders,
-    RecipientSuggestQuery, SearchPage, SearchQuery, SendDraftRequest, StartOAuthRequest,
-    UpdateAccountRequest, UpdateDraftRequest,
+    ReauthorizeAccountRequest, RecipientSuggestQuery, SearchPage, SearchQuery, SendDraftRequest,
+    StartOAuthRequest, UpdateAccountRequest, UpdateDraftRequest,
 };
 use offtray_contracts::domain::{Account, Draft, EmailAddress, MessageBody, OutboxItem};
 use offtray_contracts::events::ServerEvent;
@@ -168,6 +168,13 @@ impl MailEngine for UnavailableEngine {
         Err(unavailable())
     }
     async fn remove_account(&self, _: &AccountId) -> Result<(), EngineError> {
+        Err(unavailable())
+    }
+    async fn reauthorize_account(
+        &self,
+        _: &AccountId,
+        _: ReauthorizeAccountRequest,
+    ) -> Result<Account, EngineError> {
         Err(unavailable())
     }
     async fn request_sync(&self, _: &AccountId) -> Result<(), EngineError> {

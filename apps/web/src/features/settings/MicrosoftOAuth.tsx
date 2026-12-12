@@ -1,4 +1,9 @@
-import { MicrosoftTenant, type OAuthAuthorization, type ProviderPreset } from '@offtray/contracts';
+import {
+  type Account,
+  MicrosoftTenant,
+  type OAuthAuthorization,
+  type ProviderPreset,
+} from '@offtray/contracts';
 import { Banner, Button, Spinner, TextField } from '@offtray/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Check, ExternalLink } from 'lucide-react';
@@ -8,7 +13,9 @@ import { qk } from '../../api/queries';
 import { PRODUCT_NAME } from '../../app/identity';
 import { isLoopbackHost } from '../../lib/origins';
 import { openExternal, safeExternalUrl } from '../../lib/shell';
+import { offerReauth } from '../overlays/reauth';
 import { CopyButton } from '../setup/shared';
+import { OAuthReauthLead, OAuthReauthResult, reauthorize } from './reauthorizeShared';
 
 const POLL_STEPS = [1000, 1500, 2250, 3400, 5000];
 
@@ -62,10 +69,13 @@ function isLoopbackUrl(u: string): boolean {
  */
 export function MicrosoftOAuth({
   preset,
+  account,
   onBack,
   onDone,
 }: {
   preset: ProviderPreset;
+  /** Renew this account's sign-in instead of adding an account. */
+  account?: Account;
   onBack: () => void;
   onDone: () => void;
 }) {
@@ -159,16 +169,27 @@ export function MicrosoftOAuth({
     setBusy(true);
     setError(null);
     try {
-      await call('createAccount', {
-        body: {
+      if (account) {
+        await reauthorize(qc, account, {
           provider: 'microsoft-graph',
           authorizationId: auth.authorizationId,
-          displayName: displayName.trim() || 'Outlook',
-        },
-      });
-      await qc.invalidateQueries({ queryKey: qk.accounts });
+        });
+      } else {
+        await call('createAccount', {
+          body: {
+            provider: 'microsoft-graph',
+            authorizationId: auth.authorizationId,
+            displayName: displayName.trim() || 'Outlook',
+          },
+        });
+        await qc.invalidateQueries({ queryKey: qk.accounts });
+      }
       onDone();
     } catch (err) {
+      if (account && offerReauth(err)) return;
+      // The server drops an authorization it refused; sign in again from the start.
+      if (account && (isApiError(err, 'conflict') || isApiError(err, 'not_found')))
+        setPhase({ kind: 'intro' });
       setError(errorMessage(err));
     } finally {
       setBusy(false);
@@ -203,9 +224,14 @@ export function MicrosoftOAuth({
   return (
     <div className="account-form oauth">
       <button type="button" className="back-link" onClick={onBack}>
-        <ArrowLeft aria-hidden="true" /> All providers
+        <ArrowLeft aria-hidden="true" /> {account ? 'Accounts' : 'All providers'}
       </button>
-      <h3 className="settings__h3">{preset.name} with your own app registration</h3>
+      <h3 className="settings__h3">
+        {account
+          ? `Re-authorise ${account.displayName}`
+          : `${preset.name} with your own app registration`}
+      </h3>
+      {account ? <OAuthReauthLead account={account} provider="Microsoft" /> : null}
 
       {phase.kind === 'intro' ? (
         <form className="oauth__form" onSubmit={(e) => void start(e)} method="post">
@@ -352,7 +378,16 @@ export function MicrosoftOAuth({
       ) : null}
 
       {phase.kind === 'result' ? (
-        phase.auth.status === 'complete' ? (
+        phase.auth.status === 'complete' && account ? (
+          <OAuthReauthResult
+            account={account}
+            auth={phase.auth}
+            provider="Microsoft"
+            busy={busy}
+            onConfirm={() => void create(phase.auth)}
+            onRestart={restart}
+          />
+        ) : phase.auth.status === 'complete' ? (
           <div className="oauth__result">
             <Banner tone="success" icon={<Check />} role="status">
               Authorized <strong>{phase.auth.emailAddress ?? 'your mailbox'}</strong>.
