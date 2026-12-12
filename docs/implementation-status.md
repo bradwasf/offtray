@@ -50,13 +50,13 @@ history.
 | Database upkeep                                                                     | Implemented: at start and daily, expired sessions and spent codes, action history after 30 days, the security log after 365 days                                                                                                                                                                                                                                                                                                                                  | storage `tests/queues.rs`                                                                        |
 | Re-authorise an account in place                                                    | Implemented: `POST /accounts/:accountId/reauthorize` for IMAP/SMTP (new password), Gmail and Microsoft (sign-in again); same-mailbox check, recent sign-in, local data kept; Settings › Accounts and the sidebar. Not live-tested                                                                                                                                                                                                                                 | engine `tests/reauthorize.rs`; server `tests/reauthorize.rs`; `apps/web/e2e/reauthorize.spec.ts` |
 
-Latest recorded runs (2026-12-02, `buildout/integration` at `20794a3`, by the
-lead, locally since CI is off): `cargo test --workspace` 1380 passed, 0
-failed, 66 ignored; clippy, fmt and `cargo deny check` ok; TypeScript
-typecheck, lint and format clean, 437 unit tests passed across seven
-packages; `openapi:check` clean; fake-API browser suite 237 passed, 1 skipped
-(WebKit passkey); real-server browser suite 96 passed; `make check-desktop`
-passed; secret audit no findings; `make notices-check` and `make links` ok.
+Latest recorded runs (2026-12-11, `cleanup/pre-launch`, by the lead, locally
+since CI is off): `cargo test --workspace` 1430 passed, 0 failed, 66 ignored;
+clippy, fmt and `cargo deny check` ok; TypeScript typecheck, lint and format
+clean, 467 unit tests passed across seven packages; fake-API browser suite
+253 passed, 1 skipped (WebKit passkey); real-server browser suite 102 passed;
+`make check-desktop` passed; secret audit no findings; `make notices-check`
+and `make links` ok.
 
 ## Measurements
 
