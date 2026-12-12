@@ -117,3 +117,12 @@ export function suggestRelyingPartyId(origins: readonly string[]): string | null
 export function isLoopbackHost(hostname: string): boolean {
   return LOOPBACK.has(hostname);
 }
+
+/** True for an absolute URL whose host is a loopback name or address. */
+export function isLoopbackUrl(u: string): boolean {
+  try {
+    return isLoopbackHost(new URL(u).hostname);
+  } catch {
+    return false;
+  }
+}

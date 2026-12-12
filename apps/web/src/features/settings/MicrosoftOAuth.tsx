@@ -11,7 +11,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { call, errorMessage, isApiError } from '../../api/client';
 import { qk } from '../../api/queries';
 import { PRODUCT_NAME } from '../../app/identity';
-import { isLoopbackHost } from '../../lib/origins';
+import { isLoopbackHost, isLoopbackUrl } from '../../lib/origins';
 import { openExternal, safeExternalUrl } from '../../lib/shell';
 import { offerReauth } from '../overlays/reauth';
 import { CopyButton } from '../setup/shared';
@@ -50,14 +50,6 @@ export function registeredRedirectUri(uri: string): string {
     return url.href;
   } catch {
     return uri;
-  }
-}
-
-function isLoopbackUrl(u: string): boolean {
-  try {
-    return isLoopbackHost(new URL(u).hostname);
-  } catch {
-    return false;
   }
 }
 
