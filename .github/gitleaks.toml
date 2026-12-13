@@ -1,5 +1,6 @@
 # gitleaks configuration for this repository.
-# Used by scripts/secret-audit.sh and .github/workflows/security.yml.
+# Used by scripts/secret-audit.sh (and by the Security workflow, which is
+# removed until the first release).
 # It extends the default rule set; allowlist entries must stay narrow and
 # carry a reason.
 

@@ -8,6 +8,12 @@ once it makes releases. There are no releases yet.
 
 ## [Unreleased]
 
+### Removed
+
+- The CI, Security and Pages GitHub Actions workflows (and the CodeQL
+  config), until the first release. The same checks run locally
+  (`make check`, `make audit`); restore them from commit `6c19321`.
+
 ### Added
 
 - `offtray-server`, one standalone Rust executable with the web UI embedded:

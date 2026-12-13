@@ -7,9 +7,11 @@ the mail client and never talks to anyone's server. How it is built and what
 it checks: [`apps/website/README.md`](../../apps/website/README.md).
 
 > [!NOTE]
-> Built and tested locally. **Not deployed:** GitHub Pages is not enabled for
-> the repository, so the Pages workflow has never run. Enabling it is a
-> one-time owner step, below.
+> Built and tested locally. **Not deployed:** the Pages workflow never
+> deployed (GitHub Pages is not enabled) and was removed on 2026-12-12 until
+> the first release. Restore it with
+> `git checkout 6c19321 -- .github/workflows/pages.yml`, then do the one-time
+> owner step below.
 
 ## Build and preview locally
 
@@ -73,7 +75,8 @@ no release and points to building from source; once one exists it links to
 
 ## Deploying to GitHub Pages
 
-`.github/workflows/pages.yml` builds, tests and deploys the site on a push to
+Once restored (see the note at the top), `.github/workflows/pages.yml`
+builds, tests and deploys the site on a push to
 `main` that touches the website or its sources, and on manual dispatch. It
 uses no secrets; the build job has `contents: read` and `pages: read`, the
 deploy job `pages: write` and `id-token: write`. The base path comes from

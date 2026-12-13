@@ -52,9 +52,9 @@ The end-to-end suite against the real server binary is
 (`cargo test -p offtray-<crate>`, `pnpm --filter @offtray/<pkg> test`); see
 [`docs/development/README.md`](docs/development/README.md).
 
-GitHub Actions runs the same checks on every pull request, on macOS and
-Linux (`.github/workflows/ci.yml` and `security.yml`). Run them locally
-first: a first-time contributor's runs wait for a maintainer's approval.
+There is no continuous integration until the first release: run these
+checks locally before you open a pull request, and say in it which ones you
+ran.
 
 ## Conventions
 
