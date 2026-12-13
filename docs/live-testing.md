@@ -91,7 +91,7 @@ These change what the public sees; do them when you decide to.
   ([`security/verifying-releases.md`](security/verifying-releases.md#for-the-maintainer-setting-up-signing)).
 - Signed, notarized macOS builds need an Apple Developer ID
   ([`apps/desktop/README.md`](../apps/desktop/README.md#packaging-and-signing)).
-- CI: the CI and Security workflows are switched off on GitHub during
-  development; turn them back on before the first release
-  (`gh workflow enable CI && gh workflow enable Security`, then restore the
-  required checks on `main`).
+- CI: the CI, Security and Pages workflows were removed from the repository
+  on 2026-12-12 until the first release. Restore them before it
+  (`git checkout 6c19321 -- .github/workflows/ci.yml .github/workflows/security.yml .github/workflows/pages.yml .github/codeql`),
+  then restore the required checks on `main`.

@@ -26,8 +26,10 @@ measurements such as the idle-footprint tests; the full breakdown was not
 recorded. The Linux count is one lower because the Keychain test only exists
 on macOS.
 
-**Continuous integration:** `.github/workflows/ci.yml` and `security.yml` run
-on every push to `main` and every pull request. The first runs found two
+**Continuous integration:** `.github/workflows/ci.yml` and `security.yml` ran
+on every push to `main` and every pull request from 2026-12-01; they were
+removed on 2026-12-12 until the first release (restore from commit
+`6c19321`), and the checks run locally instead. The first runs found two
 real bugs (a "Mark unread" that did not stick, a gap in IMAP push), several
 tests that depended on the speed or platform of the development Mac, and one
 Linux-only lint; all are fixed. `release.yml` has never run. See the

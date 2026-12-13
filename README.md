@@ -31,9 +31,10 @@ no OAuth broker and no telemetry. You bring your own hosting.
 >   nothing above; the fixes are not yet re-verified
 >   ([report](docs/security/review-2026-12.md)). This is a review, not a
 >   formal audit.
-> - Continuous integration workflows exist for macOS and Linux but are
->   switched off on GitHub during development; the same checks run locally
->   (`make check`) before each merge. The release workflow has never run.
+> - No continuous integration until the first release: the CI, Security and
+>   Pages workflows were removed during development, and the same checks run
+>   locally (`make check`) before each merge. The release workflow has never
+>   run.
 >   What has and has not been tested is in the
 >   [acceptance matrix](docs/acceptance-matrix.md).
 > - Built and tested, not yet checked for real: the installable web app
