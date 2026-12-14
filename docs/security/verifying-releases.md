@@ -98,9 +98,10 @@ Formats and design: [`crates/offtray-release-sign/README.md`](../../crates/offtr
 3. In the repository's `release` environment (with required reviewers), add
    the secrets `RELEASE_SIGNING_KEY` (the whole content of the `.key` file)
    and `RELEASE_SIGNING_PASSPHRASE`. Keep an offline copy of both, apart.
-4. Run the release workflow. Its "signed release manifest" job writes and
-   signs the manifest, verifies it against the committed public key and
-   uploads `offtray-release-manifest.txt` and `.sig` as workflow artifacts.
+4. Run the release workflow on the release tag with kind `release` (the
+   Developer ID signing and notarization secrets must be set too). Its
+   "signed release manifest" job writes and signs the manifest, verifies it
+   against the committed public key and uploads `offtray-release-manifest.txt` and `.sig` as workflow artifacts.
    Attach both to the release with the artifacts. Without the two secrets
    the job says in the run summary that nothing was signed.
 
