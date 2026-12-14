@@ -250,6 +250,8 @@ function AccountForm({
     try {
       setResult(await call('testAccount', { body: settings() }));
     } catch (err) {
+      // A server on the private network needs a recent sign-in.
+      offerReauth(err);
       setError(errorMessage(err));
     } finally {
       setTesting(false);
@@ -273,6 +275,7 @@ function AccountForm({
       await qc.invalidateQueries({ queryKey: qk.accounts });
       onDone();
     } catch (err) {
+      offerReauth(err);
       setError(errorMessage(err));
     } finally {
       setSaving(false);
