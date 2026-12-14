@@ -314,10 +314,23 @@ pub(crate) async fn send(
     }
 }
 
-/// A plausible `@odata.etag` (printable ASCII, bounded): it goes into a
-/// request header verbatim.
+/// One entity tag (RFC 9110 §8.8.3: an optional `W/`, then an opaque tag of
+/// `etagc` characters between double quotes), bounded: it goes into
+/// `If-Match` verbatim. `*` or a list would make the delete unconditional
+/// or match other versions (§13.1.1), so anything else is refused and the
+/// draft is kept.
 fn is_etag(e: &str) -> bool {
-    !e.is_empty() && e.len() <= 256 && e.bytes().all(|b| (0x20..0x7f).contains(&b))
+    if e.len() > 256 {
+        return false;
+    }
+    let tag = e.strip_prefix("W/").unwrap_or(e);
+    let Some(opaque) = tag.strip_prefix('"').and_then(|t| t.strip_suffix('"')) else {
+        return false;
+    };
+    // etagc = %x21 / %x23-7E (obs-text is not accepted).
+    opaque
+        .bytes()
+        .all(|b| b == 0x21 || (0x23..=0x7e).contains(&b))
 }
 
 #[cfg(test)]
@@ -332,6 +345,38 @@ mod tests {
         );
         assert!(out.starts_with(b"Bcc: b@example.test\r\nFrom:"));
         assert_eq!(with_bcc(b"x", &[]), b"x".to_vec());
+    }
+
+    /// Review follow-up: only a single entity tag may become `If-Match`.
+    #[test]
+    fn only_a_single_entity_tag_is_an_etag() {
+        assert!(is_etag("\"CQAAABYAAAA\""));
+        assert!(is_etag("W/\"CQAAABYAAAA+/=\""));
+        assert!(is_etag("\"\""));
+        for bad in [
+            "",
+            "*",
+            "W/*",
+            "\"a\", *",
+            "\"a\", \"b\"",
+            "\"a\",\"b\"",
+            "CQAAABYAAAA",
+            "W/CQAAABYAAAA",
+            "\"",
+            "\"a",
+            "a\"",
+            "w/\"a\"",
+            " \"a\"",
+            "\"a\" ",
+            "\"a b\"",
+            "\"a\u{e9}\"",
+            "\"a\r\nX: y\"",
+        ] {
+            assert!(!is_etag(bad), "{bad:?} accepted");
+        }
+        let long = format!("\"{}\"", "a".repeat(254));
+        assert!(is_etag(&long));
+        assert!(!is_etag(&format!("\"{}\"", "a".repeat(255))));
     }
 
     #[test]

@@ -465,3 +465,55 @@ async fn a_draft_without_an_etag_is_kept() {
         "no DELETE may be sent"
     );
 }
+
+/// Review follow-up: an etag that is not a single entity tag (`*`, a list,
+/// an unquoted value) would make the `If-Match` delete unconditional or
+/// match another version, so the draft is kept as if it had no etag.
+#[tokio::test]
+async fn a_draft_whose_etag_is_not_one_entity_tag_is_kept() {
+    for (n, etag) in ["*", "\"a\", *", "\"a\", \"b\"", "CQAAABYAAAA"]
+        .into_iter()
+        .enumerate()
+    {
+        let fake = common::fake().await;
+        let a = common::connected(&fake).await;
+        let cancel = CancellationToken::new();
+        let saved = a
+            .adapter
+            .save_draft(
+                SaveDraftRequest {
+                    raw: message(&format!("badetag{n}"), OWNER, "rowan@mailbox.example", ""),
+                    replace_key: None,
+                },
+                &cancel,
+            )
+            .await
+            .unwrap();
+        let id = saved.key.split('~').nth(1).unwrap().to_owned();
+        fake.inject(Fault::new(
+            FaultMatch::route(Route::MessageGet),
+            FaultAction::Json {
+                status: 200,
+                body: serde_json::json!({ "id": id, "isDraft": true, "@odata.etag": etag }),
+                retry_after: None,
+            },
+        ));
+        let e = a
+            .adapter
+            .delete_draft(&saved.key, &cancel)
+            .await
+            .unwrap_err();
+        assert_eq!(e.category, ErrorCategory::Conflict, "{etag}");
+        assert!(
+            fake.message(&id).is_some(),
+            "{etag}: the draft must be kept"
+        );
+        assert!(
+            !fake
+                .requests()
+                .iter()
+                .any(|r| r.route == Route::MessageDelete),
+            "{etag}: no DELETE may be sent"
+        );
+    }
+}
