@@ -8,8 +8,9 @@
 # only: no tag or push trigger until it has produced a verified build.
 #
 # What it never does: publish a GitHub Release, push a tag, or upload anywhere
-# except this run's workflow artifacts and, only when started on a release
-# tag, the container image to GHCR (jobs `container` and `container-publish`).
+# except this run's workflow artifacts and, only when started with kind
+# `release` on a release tag, the container image to GHCR (jobs `container`
+# and `container-publish`).
 #
 # Started with kind `development` (the default) it signs nothing: job `build`
 # makes an ad hoc signed app, every artifact name and the run summary say
@@ -566,10 +567,12 @@ jobs:
   # when this workflow is started on a release tag (v<version>, equal to
   # project.config.json), never for a branch. Each architecture builds
   # natively on its own runner (no emulation), passes the Compose smoke test
-  # (deploy/container/smoke-test.sh) and only then is pushed by digest; the
-  # publish job joins the digests under the version tag. BuildKit attaches an
-  # SBOM and max-mode provenance to each image. Only these jobs can write
-  # packages. See docs/self-hosting/container.md.
+  # (deploy/container/smoke-test.sh) and only then, with kind `release`, is
+  # pushed by digest; the publish job, also `release` only, joins the
+  # digests under the version tag. Kind `development` builds and
+  # smoke-tests the image and pushes nothing. BuildKit attaches an SBOM and
+  # max-mode provenance to each image. Only these jobs can write packages.
+  # See docs/self-hosting/container.md.
   container:
     name: container image (${{ matrix.platform }})
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
@@ -631,6 +634,7 @@ jobs:
         run: deploy/container/smoke-test.sh offtray-server:local
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: inputs.kind == 'release'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -640,6 +644,7 @@ jobs:
       # what is pushed is what was smoke-tested.
       - name: Push by digest (with SBOM and provenance)
         id: push
+        if: inputs.kind == 'release'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -652,6 +657,7 @@ jobs:
           sbom: true
 
       - name: Record the digest
+        if: inputs.kind == 'release'
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: |
@@ -660,6 +666,7 @@ jobs:
           touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.kind == 'release'
         with:
           name: container-digest-${{ steps.meta.outputs.arch }}
           path: ${{ runner.temp }}/digests/*
@@ -669,6 +676,7 @@ jobs:
   container-publish:
     name: container image (multi-arch tag)
     needs: container
+    if: inputs.kind == 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

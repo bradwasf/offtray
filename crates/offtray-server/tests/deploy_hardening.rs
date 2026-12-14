@@ -653,7 +653,32 @@ fn release_workflow_container_jobs_are_minimal_and_pinned() {
     let push = container.find("push-by-digest=true").unwrap();
     assert!(smoke < push, "the smoke test runs before the push");
     assert!(container.contains("sbom: true") && container.contains("provenance: mode=max"));
-    assert!(jobs["container-publish"].contains("needs: container"));
+    let publish = &jobs["container-publish"];
+    assert!(publish.contains("    needs: container\n    if: inputs.kind == 'release'\n"));
+    // A development run builds and smoke-tests the image but pushes nothing:
+    // every step that logs in to, pushes to or hands digests for the
+    // registry is release-only.
+    let mut gated = 0;
+    for step in job_steps(container) {
+        let publishes = step.contains("docker/login-action@")
+            || step.contains("push=true")
+            || step.contains("push: true")
+            || step.contains("DIGEST")
+            || step.contains("container-digest-");
+        if publishes {
+            assert!(
+                step.contains("        if: inputs.kind == 'release'\n"),
+                "{step}"
+            );
+            gated += 1;
+        } else {
+            assert!(
+                !step.contains("push") || step.contains("push: false"),
+                "{step}"
+            );
+        }
+    }
+    assert_eq!(gated, 4);
     // The top level stays read-only.
     let top = &text[..jobs_at];
     assert!(top.contains("permissions:\n  contents: read\n"));
