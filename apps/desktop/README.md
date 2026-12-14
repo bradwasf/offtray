@@ -368,7 +368,8 @@ extra contract message is needed.
    after are printed once;
 4. stamps `OfftrayBuildKind`, signs the server then the app with the hardened
    runtime, `codesign --verify --deep --strict`;
-5. notarizes and staples when credentials are present;
+5. notarizes and staples when a notarization method is set (below); a
+   configured notarization that fails stops the build;
 6. runs the smoke test of the built app (`real` profile with the real
    server) and checks that the sandbox probe left nothing in `/private/var/tmp`;
 7. DMG (`hdiutil`, UDZO, with an Applications link) and a `.sha256`, checked;
@@ -401,13 +402,46 @@ only on the Mac that built it. Do not distribute it, and do not work around
 Gatekeeper or quarantine to run it elsewhere.
 
 Signed, notarized builds (owner prerequisites): an Apple Developer Program
-membership, a **Developer ID Application** certificate in the keychain, then
+membership, a **Developer ID Application** certificate in the keychain, and
+one of the two notarization methods below. Neither puts a secret on a
+command line; `build.sh` refuses `APPLE_ID` / `APPLE_PASSWORD` (Apple ID and
+app-specific password), because `notarytool` would receive the password as
+an argument that other processes can read.
 
-```sh
-APPLE_SIGNING_IDENTITY="Developer ID Application: … (TEAMID)" \
-APPLE_API_KEY=… APPLE_API_ISSUER=… APPLE_API_KEY_PATH=… \
-  apps/desktop/scripts/build.sh            # or APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID
-```
+- **App Store Connect API key** (what the release workflow uses): create a
+  team key with the Developer role in App Store Connect (Users and Access >
+  Integrations > App Store Connect API), download `AuthKey_<key id>.p8` once,
+  keep it outside the repository and `chmod 600` it (`build.sh` refuses a
+  key file that group or others can read).
+
+  ```sh
+  APPLE_SIGNING_IDENTITY="Developer ID Application: … (TEAMID)" \
+  APPLE_API_KEY=<key id> APPLE_API_ISSUER=<issuer id> \
+  APPLE_API_KEY_PATH=/path/to/AuthKey_<key id>.p8 \
+    apps/desktop/scripts/build.sh
+  ```
+
+- **notarytool Keychain profile** (convenient on your own Mac): store the
+  credentials in the Keychain once, answering the prompts rather than
+  passing the secret as an option,
+
+  ```sh
+  xcrun notarytool store-credentials offtray-notary
+  APPLE_SIGNING_IDENTITY="Developer ID Application: … (TEAMID)" \
+  APPLE_NOTARY_PROFILE=offtray-notary apps/desktop/scripts/build.sh
+  ```
+
+Set one method only: the three `APPLE_API_*` variables together, or
+`APPLE_NOTARY_PROFILE`; anything else fails before the build starts. With
+neither, a Developer ID build is signed but not notarized. `build.sh`
+removes all of these variables from the environment of every process it
+starts.
+
+In the release workflow (`.github/workflows/release.yml`) the protected
+`release` environment holds the key as `APPLE_API_KEY_ID`,
+`APPLE_API_ISSUER_ID` and `APPLE_API_KEY_P8_BASE64` (`base64 -i
+AuthKey_<key id>.p8`). The build step writes the key to an owner-only file
+under `$RUNNER_TEMP` and an `always()` step deletes it.
 
 This path (timestamped signature, `notarytool submit --wait`, `stapler
 staple`, `spctl --assess`) is written but has **not been run**: there is no
