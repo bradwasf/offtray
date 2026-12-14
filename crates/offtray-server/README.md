@@ -295,13 +295,24 @@ no route can skip a step:
    paths, never values. Engine errors map to their code; unknown failures are
    `500 internal` with nothing leaked.
 
-Connections (security review F-03, F-11, F-12 and the re-verification
+Connections (security review F-03, F-11, F-12, M-1 and the re-verification
 follow-up): at most 256 (64 in desktop host mode), 64 per client network and
-64 per wider network (an IPv4 /24, an IPv6 /48), so one site cannot fill the
-table. A network at its own cap can only displace **its own** oldest
+128 per wider network (an IPv4 /24, an IPv6 /48), so one site cannot fill the
+table. The wider network's cap counts only connections that never carried a
+signed-in request, so a household's signed-in devices do not use up its
+share, and it is twice the per-network cap, so one address cannot fill its
+/24 (or one /64 its /48) and keep the other devices of that network out. A
+network at its own cap can only displace **its own** oldest
 connection that never carried a signed-in request, never another network's
 (otherwise the newcomer is refused). At a wider network's cap a newcomer can
-only displace a connection of that wider network. At the global cap, a
+only displace a connection of that wider network: an idle one older than
+5 s if there is one; otherwise the busiest network of that wider network
+pays with its newest idle young connection, but only if it holds at least
+two more unauthenticated connections than the newcomer's network (so it is
+still the busier one after the swap, and two networks never trade young
+connections back and forth); otherwise the newcomer is refused. An attacker
+on the owner's LAN or in its ISP's /24 or /48 with one or a few addresses
+therefore pays for the owner's connections with its own. At the global cap, a
 newcomer whose network already holds strictly more unauthenticated
 connections than any other is refused; otherwise an idle connection that
 never carried a signed-in request and is older than 5 s is closed (the
@@ -733,8 +744,11 @@ cargo test -p offtray-server
   at the global cap, 128 to 1 000 single-connection networks never locking
   out an owner who is signing in, idle before busy, one IPv6 /64 one client,
   one /48 or /24 capped, a churn above 256 connections per 5 s never evicting
-  an admitted connection within its grace period, signed-in connections
-  never displaced or counted against their network) is unit-tested in
+  an admitted connection within its grace period, attackers with one or two
+  addresses in the owner's /24 or /48 never keeping the owner out, no
+  back-and-forth eviction within a wider network, signed-in connections
+  never displaced or counted against their network or wider network) is
+  unit-tested in
   `src/http/server.rs`; the anonymous budget's reserve in `src/state.rs`;
   network keys in `src/http/mod.rs`. `security_matrix.rs` also re-creates the
   reviewer's eight forged networks (F-12) and checks that forwarded IPv6
