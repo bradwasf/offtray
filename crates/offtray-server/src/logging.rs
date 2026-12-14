@@ -51,6 +51,10 @@ pub fn filter(verbosity: Verbosity) -> Targets {
         .with_target("offtray_storage", ours)
         .with_target("offtray_provider_mock", ours)
         .with_target("offtray_provider_imap", Level::INFO.min(ours))
+        // Connect, send and sign-in outcomes; their per-request debug lines
+        // stay off, as for IMAP.
+        .with_target("offtray_provider_gmail", Level::INFO.min(ours))
+        .with_target("offtray_provider_graph", Level::INFO.min(ours))
         .with_target("offtray_security", ours)
         // Local AI: `ai request done` / `ai request failed` with the task, an
         // outcome code and the duration (docs/features/local-ai.md).
@@ -94,5 +98,27 @@ mod tests {
         assert!(normal.would_enable("offtray_ai", &Level::INFO));
         assert!(!normal.would_enable("offtray_ai", &Level::DEBUG));
         assert!(!filter(Verbosity::Quiet).would_enable("offtray_ai", &Level::INFO));
+    }
+
+    #[test]
+    fn provider_outcomes_are_logged_and_request_traces_are_not() {
+        for target in [
+            "offtray_provider_imap",
+            "offtray_provider_gmail",
+            "offtray_provider_graph",
+        ] {
+            assert!(
+                filter(Verbosity::Normal).would_enable(target, &Level::INFO),
+                "{target}"
+            );
+            assert!(
+                !filter(Verbosity::Debug).would_enable(target, &Level::DEBUG),
+                "{target}"
+            );
+            assert!(
+                !filter(Verbosity::Quiet).would_enable(target, &Level::INFO),
+                "{target}"
+            );
+        }
     }
 }
