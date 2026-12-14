@@ -142,7 +142,8 @@ once it makes releases. There are no releases yet.
   the Gmail and Microsoft adapters' connect, send and sign-in outcomes are
   logged at the default verbosity; the filter used to drop them.
 - Local AI again leaves quoted history out of the text it sends (Gmail and
-  Thunderbird forwards, Outlook replies).
+  Thunderbird forwards, Outlook replies), and sends a forward with nothing
+  added in full rather than as an empty body.
 - The changelog's two Removed sections are one, so the website's release
   page has unique heading ids.
 
@@ -232,7 +233,8 @@ Remaining findings and the second re-verification, 2026-12-14 (same report):
 - R-1, M-1: at the connection cap the server refuses a newcomer rather than
   evict a connection younger than 5 s, caps each IPv4 /24 or IPv6 /48 at 128
   never-signed-in connections, and one address can no longer keep the other
-  devices on its network out.
+  devices on its network out; two crowded wider networks cannot fill the
+  table and refuse everyone else.
 - R-4: a Microsoft draft is deleted only with a single entity tag as
   `If-Match`, never `*` or a list.
 - M-2: the signed release app is smoke-tested in a job without secrets; the
