@@ -316,10 +316,14 @@ therefore pays for the owner's connections with its own. At the global cap, a
 newcomer whose network already holds strictly more unauthenticated
 connections than any other is refused; otherwise an idle connection that
 never carried a signed-in request and is older than 5 s is closed (the
-busiest wider network's and network's first, oldest first). When there is
-none (every other connection is signed in, has an anonymous request in
-flight, or was accepted in the last 5 s) the newcomer is refused rather than
-closing a young connection: a connection that is admitted keeps 5 s to send
+busiest wider network's and network's first, oldest first). Failing that, a
+wider network other than the newcomer's that holds more than a quarter of the
+table (64) gives up its newest idle connection, so two wider networks at
+their cap cannot fill the table and refuse everyone else; one address never
+holds more than a quarter, so this never makes an owner's network pay. When
+there is none (every other connection is signed in, has an anonymous request
+in flight, or was accepted in the last 5 s) the newcomer is refused rather
+than closing a young connection: a connection that is admitted keeps 5 s to send
 its first request, and an owner in the middle of signing in is not closed.
 Under a churn from many networks faster than 256 connections per 5 s, some
 new connections (the owner's too) are therefore refused, but connections

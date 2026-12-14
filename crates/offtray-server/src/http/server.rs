@@ -156,6 +156,23 @@ struct Registry {
     emptied: Notify,
 }
 
+/// Per network: all connections and those never signed in. Per wider
+/// network: those never signed in.
+type Counts = (HashMap<IpAddr, (usize, usize)>, HashMap<IpAddr, usize>);
+
+fn count(open: &HashMap<u64, Entry>) -> Counts {
+    let mut per_net: HashMap<IpAddr, (usize, usize)> = HashMap::new();
+    let mut per_wide: HashMap<IpAddr, usize> = HashMap::new();
+    for e in open.values() {
+        let anon = usize::from(!e.conn.signed_in());
+        let n = per_net.entry(e.net).or_default();
+        n.0 += 1;
+        n.1 += anon;
+        *per_wide.entry(e.wide).or_default() += anon;
+    }
+    (per_net, per_wide)
+}
+
 impl Registry {
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Entry>> {
         self.open
@@ -189,7 +206,9 @@ impl Registry {
     ///   more unauthenticated connections than any other is refused;
     ///   otherwise an idle unauthenticated connection older than
     ///   [`NEW_CONNECTION_GRACE`] is closed: of the busiest wider network,
-    ///   then the busiest network first, oldest first. When there is none,
+    ///   then the busiest network first, oldest first. Failing that, a wider
+    ///   network other than the newcomer's holding more than a quarter of
+    ///   the table gives up its newest idle connection. When there is none,
     ///   the newcomer is refused.
     ///
     /// Signed-in connections are never closed to make room, and outside its
@@ -213,9 +232,8 @@ impl Registry {
     /// `max_connections` per grace period (about 51/s by default) whatever
     /// the attacker does, an attempt that finds one is admitted and then
     /// kept, and a browser retries. The attacker must keep the table
-    /// saturated from at least `max_connections /
-    /// max_connections_per_wide_network` wider networks (2 by default) and
-    /// outrun that rate many times over to keep the owner out, which is a
+    /// saturated from more than four wider networks (none holding more than
+    /// a quarter of the table) and outrun that rate many times over to keep the owner out, which is a
     /// connection flood no admission rule can absorb. Within one wider
     /// network the same holds only for an attacker spread over many
     /// networks of it, each holding no more than the owner's: an attacker
@@ -243,15 +261,7 @@ impl Registry {
         // (for the wider network's cap and to rank who pays: the owner's
         // signed-in connections must not make the owner's network look busy
         // nor use up its wider network's share).
-        let mut per_net: HashMap<IpAddr, (usize, usize)> = HashMap::new();
-        let mut per_wide: HashMap<IpAddr, usize> = HashMap::new();
-        for e in open.values() {
-            let anon = usize::from(!e.conn.signed_in());
-            let n = per_net.entry(e.net).or_default();
-            n.0 += 1;
-            n.1 += anon;
-            *per_wide.entry(e.wide).or_default() += anon;
-        }
+        let (per_net, per_wide) = count(&open);
         let (mine, mine_anon) = per_net.get(&net).copied().unwrap_or_default();
         let wide_mine = per_wide.get(&wide).copied().unwrap_or(0);
         let net_anon = |n: &IpAddr| per_net.get(n).map_or(0, |c| c.1);
@@ -304,6 +314,25 @@ impl Registry {
                 .min_by_key(|(id, e)| (std::cmp::Reverse(net_anon(&e.net)), u64::MAX - **id))
                 .map(|(id, _)| *id)
         };
+        // At the global cap, failing that: an idle connection within its
+        // grace period of a wider network (not the newcomer's) holding more
+        // than a quarter of the table, busiest first and its newest first.
+        // Without this, two wider networks at their cap fill the table with
+        // young connections and refuse everyone else (review of `8043887`,
+        // finding A). One address never qualifies (its cap is a quarter), so
+        // an owner's network is never made to pay by this rule.
+        let crowded_wide = || {
+            let quarter = options.max_connections / 4;
+            open.iter()
+                .filter(|(_, e)| {
+                    e.wide != wide
+                        && !e.conn.signed_in()
+                        && !e.conn.busy()
+                        && per_wide.get(&e.wide).copied().unwrap_or(0) > quarter
+                })
+                .min_by_key(|(id, e)| (rank(e), u64::MAX - **id))
+                .map(|(id, _)| *id)
+        };
         let victim = if mine >= options.max_connections_per_client {
             Some(own()?)
         } else if wide_mine >= options.max_connections_per_wide_network {
@@ -318,7 +347,7 @@ impl Registry {
             if mine_anon > others_max {
                 return None;
             }
-            Some(other(None)?)
+            Some(other(None).or_else(crowded_wide)?)
         } else {
             None
         };
@@ -796,6 +825,52 @@ mod tests {
                     .all(|(at, _)| end.saturating_duration_since(*at) < NEW_CONNECTION_GRACE),
                 "{name}: an attacker connection outlived its grace period"
             );
+        }
+    }
+
+    /// Review of `8043887`, finding A: attackers filling the table from two
+    /// wider networks (each at its cap, every connection young) do not keep
+    /// an owner on a third network out, and do not evict it within its
+    /// grace period.
+    #[test]
+    fn two_full_wider_networks_do_not_keep_another_network_out() {
+        let attackers = ["192.0.2.66", "192.0.2.67", "198.51.100.66", "198.51.100.67"];
+        let owner_ip = "203.0.113.11";
+        let o = ServeOptions::default();
+        assert_eq!(
+            o.max_connections_per_wide_network * 2,
+            o.max_connections,
+            "the scenario needs two wider networks to fill the table"
+        );
+        for per_second in [20u32, 200] {
+            let r = Registry::default();
+            let step = Duration::from_secs(1) / per_second;
+            let steps = per_second * 20;
+            let owner_every = (per_second / 4).max(1); // every 250 ms
+            let t0 = Instant::now();
+            let mut owner_admitted = Vec::new();
+            for n in 0..steps {
+                let now = t0 + step * n;
+                for a in attackers {
+                    let _ = r.admit_at(ip(a), &o, now);
+                }
+                if n % owner_every == 0 {
+                    let (_, _, close) = r
+                        .admit_at(ip(owner_ip), &o, now)
+                        .unwrap_or_else(|| panic!("{per_second}/s: the owner was refused at {n}"));
+                    owner_admitted.push((now, close));
+                }
+                for (at, close) in &owner_admitted {
+                    if now.saturating_duration_since(*at) < NEW_CONNECTION_GRACE {
+                        assert!(
+                            !close.is_cancelled(),
+                            "{per_second}/s: an owner connection admitted {:?} ago was evicted",
+                            now.saturating_duration_since(*at)
+                        );
+                    }
+                }
+                assert!(r.lock().len() <= o.max_connections);
+            }
         }
     }
 
