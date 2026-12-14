@@ -124,15 +124,27 @@ fn body_text_with(
 ) -> String {
     let raw = match (text.filter(|t| !t.trim().is_empty()), html) {
         (Some(t), _) => strip_quoted_text(truncate(t, max_chars.saturating_mul(4))),
-        (None, Some(h)) => html_to_text(
-            h,
-            HtmlToTextOptions {
-                skip_quotes: true,
-                trusted_markers,
-                max_chars: max_chars.saturating_mul(2),
-                max_input_chars: 1_000_000,
-            },
-        ),
+        (None, Some(h)) => {
+            let convert = |skip_quotes| {
+                html_to_text(
+                    h,
+                    HtmlToTextOptions {
+                        skip_quotes,
+                        trusted_markers,
+                        max_chars: max_chars.saturating_mul(2),
+                        max_input_chars: 1_000_000,
+                    },
+                )
+            };
+            // A forward with nothing added, or a body that is all quoted
+            // history, would otherwise reach the model empty: send it whole.
+            let text = convert(true);
+            if text.trim().is_empty() {
+                convert(false)
+            } else {
+                text
+            }
+        }
         (None, None) => String::new(),
     };
     truncate(&clean_multiline(&raw), max_chars).to_owned()
@@ -546,6 +558,35 @@ mod tests {
             );
             let t = sanitized_body_text(None, Some(&sanitized.html), 4_000);
             assert_eq!(t, "Sounds good, see you Thursday.", "{client}");
+        }
+    }
+
+    /// A forward with nothing added is all quoted history; the model gets
+    /// the forwarded text rather than an empty body (review of `1fb612b`,
+    /// finding B).
+    #[test]
+    fn a_bare_forward_is_sent_whole() {
+        let cases = [
+            (
+                "Gmail forward",
+                r#"<div class="gmail_quote gmail_quote_container"><div dir="ltr" class="gmail_attr">---------- Forwarded message ---------<br>From: Ann Example &lt;ann@example.com&gt;<br>Subject: Plans<br></div><br><div dir="ltr">Forwarded text from Ann.</div></div>"#,
+            ),
+            (
+                "Thunderbird forward",
+                r#"<div class="moz-forward-container">-------- Forwarded Message --------<p>Forwarded text from Ann.</p></div>"#,
+            ),
+        ];
+        for (client, html) in cases {
+            let sanitized = offtray_mail::sanitize::sanitize_email_html(
+                html,
+                &offtray_mail::sanitize::SanitizeEmailOptions::default(),
+            );
+            let t = sanitized_body_text(None, Some(&sanitized.html), 4_000);
+            assert!(t.contains("Forwarded text from Ann."), "{client}: {t:?}");
+            assert!(
+                body_text(None, Some(html), 4_000).contains("Forwarded text from Ann."),
+                "{client} (untrusted path)"
+            );
         }
     }
 
