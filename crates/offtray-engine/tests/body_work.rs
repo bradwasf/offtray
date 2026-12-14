@@ -1,8 +1,11 @@
 //! Bounded body work (security review F-10): one computation per message
 //! and mode however many opens, abandoned requests add no work, a budget
-//! overrun is recorded and never paid again (also by prefetch), and other
-//! messages stay readable meanwhile. A hook on the worker thread counts jobs
-//! and injects the slowness of a pathological message.
+//! overrun is recorded and not paid again within the cool-down (never by
+//! prefetch), other messages stay readable meanwhile, and after the
+//! cool-down one open retries so that a benign message that overran on a
+//! loaded host recovers (review note I-12). A hook on the worker thread
+//! counts jobs and injects the slowness of a pathological message (or of a
+//! loaded host); the cool-down runs on the injected clock.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -21,8 +24,8 @@ use offtray_contracts::ApiErrorCode;
 use offtray_contracts::capabilities::MailboxModel;
 use offtray_contracts::domain::{BodyNotice, BodyState, EmailAddress};
 use offtray_contracts::ids::MessageId;
-use offtray_contracts::provider::{ProviderIdentity, ProviderMessageFlags};
-use offtray_engine::{BodyStage, BodyWorkHook};
+use offtray_contracts::provider::{Clock, ProviderIdentity, ProviderMessageFlags};
+use offtray_engine::{BodyStage, BodyWorkHook, OVERRUN_RETRY_AFTER};
 use offtray_provider_mock::{CustomDataset, CustomMessage, DatasetSpec, Location};
 
 /// Counts jobs per (stage, message) and sleeps for the slow ones.
@@ -152,7 +155,7 @@ async fn concurrent_opens_share_one_computation() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn an_overrun_is_recorded_once_and_never_paid_again() {
+async fn an_overrun_is_recorded_once_and_not_paid_again_within_the_cool_down() {
     let hook = Arc::new(Hook::default());
     *hook.delay.lock().unwrap() = Duration::from_millis(1_200);
     let (h, ids) = setup(&hook, Duration::from_millis(300), &["slow", "fast"], false).await;
@@ -272,5 +275,128 @@ async fn prefetch_obeys_the_budget_and_never_retries_an_overrun() {
     let body = h.engine.message_body(&m, false).await.unwrap();
     assert_eq!(body.notice, Some(BodyNotice::TooExpensive));
     assert_eq!(hook.count("Parse", &m), 1);
+    h.engine.stop().await;
+}
+
+/// Opens `m` once it overran: waits out the running job and checks the
+/// fallback.
+async fn overrun_then_fallback(h: &Harness, m: &MessageId) {
+    let e = h.engine.message_body(m, false).await.unwrap_err();
+    assert_eq!(e.code, ApiErrorCode::Unavailable);
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    let body = h.engine.message_body(m, false).await.unwrap();
+    assert_eq!(body.notice, Some(BodyNotice::TooExpensive));
+}
+
+async fn block_of(
+    h: &Harness,
+    m: &MessageId,
+) -> Option<offtray_storage::repos::messages::RenderBlock> {
+    let s = m.clone();
+    h.store
+        .read(move |rx| rx.messages().render_block(&s))
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_benign_overrun_recovers_after_the_cool_down() {
+    let hook = Arc::new(Hook::default());
+    *hook.delay.lock().unwrap() = Duration::from_millis(1_200);
+    let (h, ids) = setup(&hook, Duration::from_millis(300), &["loaded"], false).await;
+    let m = ids[0].clone();
+    // A loaded host: this sanitize run takes longer than the budget.
+    hook.slow.lock().unwrap().insert(m.as_str().to_owned());
+    overrun_then_fallback(&h, &m).await;
+    let recorded = block_of(&h, &m).await.unwrap();
+    assert_eq!(recorded.recorded_at, h.clock.now());
+
+    // The load is gone, but within the cool-down the fallback stays and no
+    // work is done.
+    hook.slow.lock().unwrap().clear();
+    h.clock.advance(
+        OVERRUN_RETRY_AFTER
+            .checked_sub(Duration::from_secs(1))
+            .unwrap(),
+    );
+    let body = h.engine.message_body(&m, false).await.unwrap();
+    assert_eq!(body.notice, Some(BodyNotice::TooExpensive));
+    assert_eq!(hook.count("Sanitize", &m), 1);
+
+    // After it, the next open tries again, succeeds and removes the record.
+    h.clock.advance(Duration::from_secs(1));
+    let body = h.engine.message_body(&m, false).await.unwrap();
+    assert_eq!(body.notice, None);
+    assert!(body.html.unwrap().contains("loaded body"));
+    assert_eq!(hook.count("Sanitize", &m), 2);
+    assert_eq!(block_of(&h, &m).await, None);
+    // From then on it is an ordinary message (served from the cache).
+    let body = h.engine.message_body(&m, false).await.unwrap();
+    assert_eq!(body.notice, None);
+    assert_eq!(hook.count("Sanitize", &m), 2);
+    h.engine.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_retry_that_overruns_again_restarts_the_cool_down() {
+    let hook = Arc::new(Hook::default());
+    *hook.delay.lock().unwrap() = Duration::from_millis(1_200);
+    let (h, ids) = setup(&hook, Duration::from_millis(300), &["hostile"], false).await;
+    let m = ids[0].clone();
+    hook.slow.lock().unwrap().insert(m.as_str().to_owned());
+    overrun_then_fallback(&h, &m).await;
+    assert_eq!(hook.count("Sanitize", &m), 1);
+
+    // Past the cool-down the work runs once more and overruns again: the
+    // record restarts at the current time.
+    h.clock.advance(OVERRUN_RETRY_AFTER);
+    overrun_then_fallback(&h, &m).await;
+    assert_eq!(hook.count("Sanitize", &m), 2);
+    assert_eq!(block_of(&h, &m).await.unwrap().recorded_at, h.clock.now());
+
+    // Within the new cool-down nothing runs, whatever the mode.
+    h.clock.advance(OVERRUN_RETRY_AFTER / 2);
+    for remote in [false, true, false] {
+        let body = h.engine.message_body(&m, remote).await.unwrap();
+        assert_eq!(body.notice, Some(BodyNotice::TooExpensive));
+    }
+    assert_eq!(hook.count("Sanitize", &m), 2, "one job per cool-down");
+    h.engine.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_parse_overrun_from_prefetch_is_retried_by_an_open_after_the_cool_down() {
+    let hook = Arc::new(Hook::default());
+    *hook.delay.lock().unwrap() = Duration::from_millis(900);
+    *hook.slow_parse.lock().unwrap() = true;
+    let (h, ids) = setup(&hook, Duration::from_millis(250), &["parsed"], true).await;
+    let m = ids[0].clone();
+    eventually("prefetch overran", || {
+        let h = &h;
+        let m = m.clone();
+        async move { block_of(h, &m).await.is_some() }
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(1_000)).await;
+    *hook.slow_parse.lock().unwrap() = false;
+    let body = h.engine.message_body(&m, false).await.unwrap();
+    assert_eq!(body.notice, Some(BodyNotice::TooExpensive));
+    assert_eq!(hook.count("Parse", &m), 1);
+
+    h.clock.advance(OVERRUN_RETRY_AFTER);
+    let body = h.engine.message_body(&m, false).await.unwrap();
+    assert_eq!(body.notice, None);
+    assert!(body.html.unwrap().contains("parsed body"));
+    assert_eq!(hook.count("Parse", &m), 2);
+    assert_eq!(block_of(&h, &m).await, None);
+    let s = m.clone();
+    let state = h
+        .store
+        .read(move |rx| rx.messages().get(&s, None))
+        .await
+        .unwrap()
+        .unwrap()
+        .body_state;
+    assert_eq!(state, BodyState::Ready);
     h.engine.stop().await;
 }

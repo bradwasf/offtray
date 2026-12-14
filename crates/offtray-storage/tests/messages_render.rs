@@ -3,9 +3,9 @@
 
 mod common;
 
-use common::{labels_account, msg, open_test_store};
+use common::{T0, at, labels_account, msg, open_test_store};
 use offtray_contracts::MessageId;
-use offtray_storage::repos::messages::{RenderStage, UpsertOptions};
+use offtray_storage::repos::messages::{RenderBlock, RenderStage, UpsertOptions};
 
 #[tokio::test]
 async fn a_render_block_is_recorded_per_message_and_removed_with_it() {
@@ -32,7 +32,18 @@ async fn a_render_block_is_recorded_per_message_and_removed_with_it() {
         t.w(move |tx| tx.messages().set_render_block(&i, 1, RenderStage::Parse))
             .await
     );
-    // A newer sanitizer version replaces the record.
+    let i = id.clone();
+    assert_eq!(
+        t.r(move |rx| rx.messages().render_block(&i)).await,
+        Some(RenderBlock {
+            sanitizer_version: 1,
+            stage: RenderStage::Parse,
+            recorded_at: at(T0),
+        })
+    );
+    // A newer sanitizer version replaces the record, and recording again
+    // restarts it at the store's clock (review note I-12).
+    t.clock.advance(60_000);
     let i = id.clone();
     assert!(
         t.w(move |tx| tx.messages().set_render_block(&i, 2, RenderStage::Sanitize))
@@ -41,7 +52,23 @@ async fn a_render_block_is_recorded_per_message_and_removed_with_it() {
     let i = id.clone();
     assert_eq!(
         t.r(move |rx| rx.messages().render_block(&i)).await,
-        Some((2, RenderStage::Sanitize))
+        Some(RenderBlock {
+            sanitizer_version: 2,
+            stage: RenderStage::Sanitize,
+            recorded_at: at(T0 + 60_000),
+        })
+    );
+    // Clearing removes it; clearing again finds nothing.
+    let i = id.clone();
+    assert!(t.w(move |tx| tx.messages().clear_render_block(&i)).await);
+    let i = id.clone();
+    assert_eq!(t.r(move |rx| rx.messages().render_block(&i)).await, None);
+    let i = id.clone();
+    assert!(!t.w(move |tx| tx.messages().clear_render_block(&i)).await);
+    let i = id.clone();
+    assert!(
+        t.w(move |tx| tx.messages().set_render_block(&i, 2, RenderStage::Sanitize))
+            .await
     );
     // Unknown messages are refused; removing the account removes the record.
     let missing = MessageId::new("missing").unwrap();

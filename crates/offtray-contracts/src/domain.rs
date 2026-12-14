@@ -310,8 +310,8 @@ pub struct MessageBody {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BodyNotice {
-    /// Too expensive to process: the work budget was exceeded once and is
-    /// never spent on this message again.
+    /// Too expensive to process: the work budget was exceeded and is not
+    /// spent on this message again until the server's cool-down has passed.
     TooExpensive,
 }
 
