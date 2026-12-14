@@ -295,17 +295,25 @@ no route can skip a step:
    paths, never values. Engine errors map to their code; unknown failures are
    `500 internal` with nothing leaked.
 
-Connections (security review F-03, F-11, F-12): at most 256 (64 in desktop
-host mode) and 64 per client network. A network at its own cap can only
-displace **its own** oldest connection that never carried a signed-in
-request, never another network's (otherwise the newcomer is refused). At the
-global cap, a newcomer whose network already holds strictly more connections
-than any other is refused; otherwise a connection that never carried a
-signed-in request is closed (the busiest networks' first, idle ones before
-ones with an anonymous request in flight, oldest first), so a newcomer is
-always admitted while such a connection exists, however many networks flood,
-and an owner in the middle of signing in is closed only after every idle
-connection. Signed-in connections are never closed to make room. Behind a
+Connections (security review F-03, F-11, F-12 and the re-verification
+follow-up): at most 256 (64 in desktop host mode), 64 per client network and
+64 per wider network (an IPv4 /24, an IPv6 /48), so one site cannot fill the
+table. A network at its own cap can only displace **its own** oldest
+connection that never carried a signed-in request, never another network's
+(otherwise the newcomer is refused). At a wider network's cap a newcomer can
+only displace a connection of that wider network. At the global cap, a
+newcomer whose network already holds strictly more unauthenticated
+connections than any other is refused; otherwise an idle connection that
+never carried a signed-in request and is older than 5 s is closed (the
+busiest wider network's and network's first, oldest first). When there is
+none (every other connection is signed in, has an anonymous request in
+flight, or was accepted in the last 5 s) the newcomer is refused rather than
+closing a young connection: a connection that is admitted keeps 5 s to send
+its first request, and an owner in the middle of signing in is not closed.
+Under a churn from many networks faster than 256 connections per 5 s, some
+new connections (the owner's too) are therefore refused, but connections
+past 5 s keep freeing room, so a retry gets in and then stays. Signed-in
+connections are never closed to make room. Behind a
 reverse proxy (Tailscale Serve included) every client arrives from the
 proxy's address, so these per-network rules see one client: **the proxy must
 limit connections itself**. 10 s to send
@@ -724,7 +732,9 @@ cargo test -p offtray-server
   Connection admission (own-network eviction only, the busiest network pays
   at the global cap, 128 to 1 000 single-connection networks never locking
   out an owner who is signing in, idle before busy, one IPv6 /64 one client,
-  signed-in connections never displaced) is unit-tested in
+  one /48 or /24 capped, a churn above 256 connections per 5 s never evicting
+  an admitted connection within its grace period, signed-in connections
+  never displaced or counted against their network) is unit-tested in
   `src/http/server.rs`; the anonymous budget's reserve in `src/state.rs`;
   network keys in `src/http/mod.rs`. `security_matrix.rs` also re-creates the
   reviewer's eight forged networks (F-12) and checks that forwarded IPv6

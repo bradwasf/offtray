@@ -5,14 +5,16 @@
 //!
 //! Connection exhaustion (security review F-03):
 //!
-//! - A global cap and a cap per client network (an IPv4 address, an IPv6
-//!   /64; see [`Registry::admit`]): a network at its cap can only displace
-//!   its own oldest connection that never carried an authenticated request,
-//!   never another network's; at the global cap the busiest network pays,
-//!   and a connection accepted moments ago is spared while older ones can
-//!   go. Signed-in connections are never closed to make room. Behind a
-//!   reverse proxy every client shares the proxy's address here: the proxy
-//!   must limit connections itself.
+//! - A global cap, a cap per client network (an IPv4 address, an IPv6 /64)
+//!   and one per wider network (an IPv4 /24, an IPv6 /48; see
+//!   [`Registry::admit`]): a network at its cap can only displace its own
+//!   oldest connection that never carried an authenticated request, never
+//!   another network's; at the global cap the busiest network pays, and
+//!   only with an idle connection past its grace period: when there is
+//!   none, the newcomer is refused, so an admitted connection keeps its
+//!   grace period. Signed-in connections are never closed to make room.
+//!   Behind a reverse proxy every client shares the proxy's address here:
+//!   the proxy must limit connections itself.
 //! - `header_read_timeout` bounds reading request headers and, since hyper
 //!   restarts it whenever the connection waits for the next request, also
 //!   the idle time of a keep-alive connection.
@@ -42,8 +44,12 @@ use super::Peer;
 pub struct ServeOptions {
     /// Most connections open at once.
     pub max_connections: usize,
-    /// Most connections open at once from one client address.
+    /// Most connections open at once from one client network (an IPv4
+    /// address, an IPv6 /64).
     pub max_connections_per_client: usize,
+    /// Most connections open at once from one wider network (an IPv4 /24,
+    /// an IPv6 /48), so that one site cannot fill the whole table.
+    pub max_connections_per_wide_network: usize,
     /// Reading request headers, and the idle time between keep-alive requests.
     pub header_read_timeout: Duration,
     pub tls_handshake_timeout: Duration,
@@ -56,6 +62,7 @@ impl Default for ServeOptions {
         Self {
             max_connections: 256,
             max_connections_per_client: 64,
+            max_connections_per_wide_network: 64,
             header_read_timeout: Duration::from_secs(10),
             tls_handshake_timeout: Duration::from_secs(10),
             drain_timeout: Duration::from_secs(5),
@@ -79,7 +86,8 @@ impl ConnAuth {
 
     /// Marks an anonymous request in flight on this connection until the
     /// guard is dropped (bounded by the body deadline and the handler
-    /// timeout): such a connection is evicted only after idle ones.
+    /// timeout): such a connection is not closed to make room for another
+    /// network.
     pub fn anonymous_request(&self) -> ActiveRequest {
         self.active.fetch_add(1, Ordering::Relaxed);
         ActiveRequest(Arc::clone(&self.active))
@@ -104,15 +112,31 @@ impl Drop for ActiveRequest {
     }
 }
 
-/// How long a newly accepted connection is spared from eviction while older
-/// unauthenticated ones exist: time to complete the TLS handshake and send its
-/// first request (security review N-1).
+/// The wider network a client address belongs to for
+/// [`ServeOptions::max_connections_per_wide_network`]: an IPv4 /24, an IPv6
+/// /48 (IPv4-mapped IPv6 addresses count as IPv4). One site or customer
+/// commonly holds a whole /48 (65536 /64s) or several IPv4 addresses of one
+/// /24, so these caps keep one of them from filling the table.
+fn wide_network(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => IpAddr::V4(std::net::Ipv4Addr::from(u32::from(v4) & !0xff)),
+        IpAddr::V6(v6) => IpAddr::V6(std::net::Ipv6Addr::from(
+            u128::from(v6) & !((1u128 << 80) - 1),
+        )),
+    }
+}
+
+/// How long a newly accepted connection is never closed to make room for
+/// another network: time to complete the TLS handshake and send its first
+/// request (security review N-1 and the re-verification follow-up).
 const NEW_CONNECTION_GRACE: Duration = Duration::from_secs(5);
 
 #[derive(Debug)]
 struct Entry {
     /// The client network (`super::client_network`).
     net: IpAddr,
+    /// The wider network (`wide_network`).
+    wide: IpAddr,
     /// When the connection was accepted.
     since: Instant,
     conn: ConnAuth,
@@ -134,22 +158,45 @@ impl Registry {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Admits a connection from `ip`, counted by client network (an IPv4
-    /// address, an IPv6 /64; security review F-11, F-12):
+    /// Admits a connection from `ip`. Connections are counted by client
+    /// network (an IPv4 address, an IPv6 /64) and by wider network (an IPv4
+    /// /24, an IPv6 /48; security review F-11, F-12 and the re-verification
+    /// follow-up):
     ///
     /// - at its own per-network cap, a network can only displace its OWN
     ///   oldest connection that never carried a signed-in request, never
     ///   another network's; otherwise the newcomer is refused;
+    /// - at a wider network's cap, the newcomer can only displace a
+    ///   connection of that wider network (see the global cap for which);
     /// - at the global cap, a newcomer whose network already holds strictly
-    ///   more connections than any other is refused; otherwise a connection that
-    ///   never carried a signed-in request is closed: of the busiest
-    ///   network(s) first; idle ones older than [`NEW_CONNECTION_GRACE`]
-    ///   (oldest first), then newer ones (newest first), then older ones
-    ///   with an anonymous request in flight (oldest first). So a newcomer is always admitted while such a connection
-    ///   exists, whatever the number of attacking networks, and has time for
-    ///   its first request before churn can close it.
+    ///   more unauthenticated connections than any other is refused;
+    ///   otherwise an idle unauthenticated connection older than
+    ///   [`NEW_CONNECTION_GRACE`] is closed: of the busiest wider network,
+    ///   then the busiest network first, oldest first. When there is none,
+    ///   the newcomer is refused.
     ///
-    /// Signed-in connections are never closed to make room. `None`: refused.
+    /// Signed-in connections are never closed to make room, and outside its
+    /// own network's cap neither is a connection within its grace period nor
+    /// one with an anonymous request in flight (at most
+    /// `MAX_ANONYMOUS_IN_FLIGHT`, each bounded by the body deadline and the
+    /// handler timeout). So a connection that is admitted keeps its grace
+    /// period to send its first request and is not closed while it signs
+    /// in. `None`: refused.
+    ///
+    /// Refusing rather than evicting a young connection is the trade-off of
+    /// the re-verification follow-up: when connections from many networks
+    /// arrive faster than the table frees up (more than `max_connections`
+    /// per grace period), evicting the newest let every attacker connection
+    /// close the owner's new one milliseconds after it was admitted, so the
+    /// owner never got in. Refusing instead means the owner's attempt is
+    /// refused only while no idle connection past its grace period exists;
+    /// such connections appear at about `max_connections` per grace period
+    /// (about 51/s by default) whatever the attacker does, an attempt that
+    /// finds one is admitted and then kept, and a browser retries. The
+    /// attacker must keep the table saturated from at least
+    /// `max_connections / max_connections_per_wide_network` wider networks
+    /// (4 by default) and outrun that rate many times over to keep the
+    /// owner out, which is a connection flood no admission rule can absorb.
     fn admit(
         &self,
         ip: IpAddr,
@@ -166,48 +213,72 @@ impl Registry {
         now: Instant,
     ) -> Option<(u64, ConnAuth, CancellationToken)> {
         let net = super::client_network(ip);
+        let wide = wide_network(ip);
         let mut open = self.lock();
-        let mut per_net: HashMap<IpAddr, usize> = HashMap::new();
+        // All connections (for the caps) and unauthenticated ones (to rank
+        // who pays: the owner's signed-in connections must not make the
+        // owner's network look busy).
+        let mut per_net: HashMap<IpAddr, (usize, usize)> = HashMap::new();
+        let mut per_wide: HashMap<IpAddr, (usize, usize)> = HashMap::new();
         for e in open.values() {
-            *per_net.entry(e.net).or_default() += 1;
+            let anon = usize::from(!e.conn.signed_in());
+            let n = per_net.entry(e.net).or_default();
+            n.0 += 1;
+            n.1 += anon;
+            let w = per_wide.entry(e.wide).or_default();
+            w.0 += 1;
+            w.1 += anon;
         }
-        let mine = per_net.get(&net).copied().unwrap_or(0);
-        // Candidates in eviction order: busiest network; then idle ones past
-        // the grace period (oldest first), then ones within it (newest
-        // first, so a churn of newcomers displaces itself, not a connection
-        // still sending its first request), then busy ones past it (oldest
-        // first).
-        let pick = |only: Option<IpAddr>| {
+        let (mine, mine_anon) = per_net.get(&net).copied().unwrap_or_default();
+        let wide_mine = per_wide.get(&wide).map_or(0, |c| c.0);
+        let fresh = |e: &Entry| now.saturating_duration_since(e.since) < NEW_CONNECTION_GRACE;
+        let rank = |e: &Entry| {
+            (
+                std::cmp::Reverse(per_wide.get(&e.wide).map_or(0, |c| c.1)),
+                std::cmp::Reverse(per_net.get(&e.net).map_or(0, |c| c.1)),
+            )
+        };
+        // Within its own network a churn of newcomers displaces itself:
+        // idle ones past the grace period (oldest first), then ones within
+        // it (newest first), then busy ones (oldest first).
+        let own = || {
             open.iter()
-                .filter(|(_, e)| !e.conn.signed_in() && only.is_none_or(|n| e.net == n))
-                .min_by_key(|(id, e)| {
-                    let fresh = now.saturating_duration_since(e.since) < NEW_CONNECTION_GRACE;
-                    let (tier, order) = match (fresh, e.conn.busy()) {
-                        (false, false) => (0, **id),
-                        (true, _) => (1, u64::MAX - **id),
-                        (false, true) => (2, **id),
-                    };
-                    (
-                        std::cmp::Reverse(per_net.get(&e.net).copied().unwrap_or(0)),
-                        tier,
-                        order,
-                    )
+                .filter(|(_, e)| !e.conn.signed_in() && e.net == net)
+                .min_by_key(|(id, e)| match (fresh(e), e.conn.busy()) {
+                    (false, false) => (0, **id),
+                    (true, _) => (1, u64::MAX - **id),
+                    (false, true) => (2, **id),
                 })
                 .map(|(id, _)| *id)
         };
+        // Making room for another network: only idle connections past the
+        // grace period, of the busiest wider network and network first.
+        let other = |only_wide: Option<IpAddr>| {
+            open.iter()
+                .filter(|(_, e)| {
+                    !e.conn.signed_in()
+                        && !e.conn.busy()
+                        && !fresh(e)
+                        && only_wide.is_none_or(|w| e.wide == w)
+                })
+                .min_by_key(|(id, e)| (rank(e), **id))
+                .map(|(id, _)| *id)
+        };
         let victim = if mine >= options.max_connections_per_client {
-            Some(pick(Some(net))?)
+            Some(own()?)
+        } else if wide_mine >= options.max_connections_per_wide_network {
+            Some(other(Some(wide))?)
         } else if open.len() >= options.max_connections {
             let others_max = per_net
                 .iter()
                 .filter(|(n, _)| **n != net)
-                .map(|(_, c)| *c)
+                .map(|(_, c)| c.1)
                 .max()
                 .unwrap_or(0);
-            if mine > others_max {
+            if mine_anon > others_max {
                 return None;
             }
-            Some(pick(None)?)
+            Some(other(None)?)
         } else {
             None
         };
@@ -224,6 +295,7 @@ impl Registry {
             id,
             Entry {
                 net,
+                wide,
                 since: now,
                 conn: conn.clone(),
                 close: close.clone(),
@@ -440,13 +512,16 @@ mod tests {
             for i in 0..attackers {
                 let _ = r.admit_at(ip(&format!("10.{}.{}.1", i / 250, i % 250)), &o, t0);
             }
+            // The attackers hold their connections: once those are past the
+            // grace period, the owner displaces one.
+            let held = t0 + NEW_CONNECTION_GRACE;
             let (_, owner, owner_close) = r
-                .admit_at(ip("192.0.2.10"), &o, t0)
+                .admit_at(ip("192.0.2.10"), &o, held)
                 .unwrap_or_else(|| panic!("owner refused with {attackers} attackers"));
             // Signing in: a request in flight on that connection, past its
             // grace period.
             let _active = owner.anonymous_request();
-            let later = t0 + 2 * NEW_CONNECTION_GRACE;
+            let later = t0 + 3 * NEW_CONNECTION_GRACE;
             for i in 0..attackers {
                 let _ = r.admit_at(
                     ip(&format!("10.{}.{}.2", 100 + i / 250, i % 250)),
@@ -459,6 +534,190 @@ mod tests {
                 "{attackers} attackers evicted the owner mid sign-in"
             );
         }
+    }
+
+    /// Re-verification follow-up: a steady churn of more than
+    /// `max_connections` connections per grace period (100/s against 256
+    /// per 5 s), from distinct IPv6 /64s or from 300 reused IPv4 addresses,
+    /// held open. Evicting the newest young connection let each attacker
+    /// connection close the owner's new one within milliseconds. Now a full
+    /// table of young connections refuses newcomers, so some of the owner's
+    /// attempts are refused, but every one that is admitted keeps its grace
+    /// period, and one that starts a request (signs in) is kept throughout.
+    #[test]
+    fn an_admitted_connection_keeps_its_grace_period_under_fast_churn() {
+        type Source = Box<dyn Fn(u32) -> String>;
+        let sources: [(&str, Source); 3] = [
+            (
+                "a /48 and /64 each",
+                Box::new(|n| format!("2001:db8:{:x}:{:x}::1", n % 0x1_0000, n % 0x1_0000)),
+            ),
+            (
+                "/64s in eight /48s",
+                Box::new(|n| format!("2001:db8:{:x}:{:x}::1", n % 8, n % 0x1_0000)),
+            ),
+            (
+                "300 reused IPv4 addresses",
+                Box::new(|n| {
+                    let k = n % 300;
+                    format!("10.{}.{}.1", k / 250, k % 250)
+                }),
+            ),
+        ];
+        let step = Duration::from_millis(10); // 100 connections/s
+        let steps = 2_000u32; // 20 s
+        let owner_every = 25; // an owner attempt every 250 ms
+        for (name, attacker) in &sources {
+            let r = Registry::default();
+            let o = opts(256, 64);
+            let t0 = Instant::now();
+            let mut owner_admitted = Vec::new();
+            let mut owner_refused = 0u32;
+            let mut attackers_refused = 0u32;
+            let mut signing_in: Option<(CancellationToken, ActiveRequest)> = None;
+            for n in 0..steps {
+                let now = t0 + step * n;
+                if r.admit_at(ip(&attacker(n)), &o, now).is_none() {
+                    attackers_refused += 1;
+                }
+                if n % owner_every == 0 {
+                    match r.admit_at(ip("192.0.2.10"), &o, now) {
+                        Some((_, conn, close)) => {
+                            if signing_in.is_none() {
+                                signing_in = Some((close.clone(), conn.anonymous_request()));
+                            }
+                            owner_admitted.push((now, close));
+                        }
+                        None => owner_refused += 1,
+                    }
+                }
+                assert!(r.lock().len() <= o.max_connections, "{name}: over the cap");
+                for (at, close) in &owner_admitted {
+                    if now.saturating_duration_since(*at) < NEW_CONNECTION_GRACE {
+                        assert!(
+                            !close.is_cancelled(),
+                            "{name}: an owner connection admitted {:?} ago was evicted",
+                            now.saturating_duration_since(*at)
+                        );
+                    }
+                }
+                if let Some((close, _)) = &signing_in {
+                    assert!(!close.is_cancelled(), "{name}: evicted while signing in");
+                }
+            }
+            // The table is full of young connections much of the time:
+            // newcomers are refused rather than evicting them...
+            assert!(attackers_refused > 0, "{name}: the cap was never reached");
+            assert!(owner_refused > 0, "{name}: the owner was never refused");
+            // ...but connections past their grace period keep freeing room,
+            // so the owner does get in.
+            assert!(
+                owner_admitted.len() >= 5,
+                "{name}: the owner got in {} times in {} attempts",
+                owner_admitted.len(),
+                steps / owner_every
+            );
+        }
+    }
+
+    /// At the global cap with only young (or busy) connections from other
+    /// networks, a newcomer is refused and nothing is evicted; once one is
+    /// past its grace period, it goes.
+    #[test]
+    fn a_table_of_young_connections_refuses_newcomers() {
+        let r = Registry::default();
+        let o = opts(4, 4);
+        let t0 = Instant::now();
+        let mut held = Vec::new();
+        for i in 0..4 {
+            held.push(r.admit_at(ip(&format!("10.0.{i}.1")), &o, t0).unwrap());
+        }
+        let _busy = held[0].1.anonymous_request();
+        let almost = t0 + NEW_CONNECTION_GRACE.saturating_sub(Duration::from_millis(1));
+        assert!(r.admit_at(ip("192.0.2.10"), &o, almost).is_none());
+        assert!(held.iter().all(|(_, _, c)| !c.is_cancelled()));
+        let after = t0 + NEW_CONNECTION_GRACE;
+        assert!(r.admit_at(ip("192.0.2.10"), &o, after).is_some());
+        assert!(!held[0].2.is_cancelled(), "a busy connection is kept");
+        assert!(held[1].2.is_cancelled(), "the oldest idle one goes");
+        assert!(!held[2].2.is_cancelled() && !held[3].2.is_cancelled());
+    }
+
+    /// One IPv6 /48 (any number of /64s) or one IPv4 /24 holds at most
+    /// `max_connections_per_wide_network`, so it cannot fill the table; a
+    /// newcomer from it can only displace one of its own wider network's
+    /// connections, never another's.
+    #[test]
+    fn one_wider_network_cannot_fill_the_table() {
+        for (flood, other) in [
+            (
+                Box::new(|i: u32| format!("2001:db8:1:{i:x}::1")) as Box<dyn Fn(u32) -> String>,
+                "2001:db8:2::1",
+            ),
+            (
+                Box::new(|i: u32| format!("198.51.100.{}", 1 + i % 254)),
+                "192.0.2.10",
+            ),
+        ] {
+            let r = Registry::default();
+            let o = opts(256, 64);
+            let t0 = Instant::now();
+            let (_, _, other_close) = r.admit_at(ip(other), &o, t0).unwrap();
+            let mut flood_conns = Vec::new();
+            for i in 0..1_000 {
+                if let Some((_, _, c)) = r.admit_at(ip(&flood(i)), &o, t0) {
+                    flood_conns.push(c);
+                }
+            }
+            let live = |v: &Vec<CancellationToken>| v.iter().filter(|c| !c.is_cancelled()).count();
+            assert_eq!(live(&flood_conns), o.max_connections_per_wide_network);
+            // Within the grace period a newcomer of the full wider network
+            // is refused; after it, it displaces that network's oldest.
+            let later = t0 + NEW_CONNECTION_GRACE;
+            for i in 1_000..2_000 {
+                if let Some((_, _, c)) = r.admit_at(ip(&flood(i)), &o, later) {
+                    flood_conns.push(c);
+                }
+            }
+            assert_eq!(live(&flood_conns), o.max_connections_per_wide_network);
+            assert!(!other_close.is_cancelled(), "another network was touched");
+            assert!(r.admit_at(ip(other), &o, later).is_some());
+        }
+    }
+
+    /// The owner's signed-in connections do not make the owner's network
+    /// the "busiest": its new connection is admitted at the global cap and
+    /// is not the first to go.
+    #[test]
+    fn signed_in_connections_do_not_make_a_network_pay() {
+        let r = Registry::default();
+        let o = opts(256, 64);
+        let t0 = Instant::now();
+        for _ in 0..3 {
+            let (_, c, _) = r.admit_at(ip("192.0.2.10"), &o, t0).unwrap();
+            c.mark();
+        }
+        for i in 0..253u32 {
+            let _ = r.admit_at(ip(&format!("10.{}.{}.1", i / 250, i % 250)), &o, t0);
+        }
+        let held = t0 + NEW_CONNECTION_GRACE;
+        let (_, _, owner_close) = r
+            .admit_at(ip("192.0.2.10"), &o, held)
+            .unwrap_or_else(|| panic!("the owner is refused"));
+        // Past the owner's grace period too: attackers' older idle
+        // connections go first.
+        let later = held + NEW_CONNECTION_GRACE;
+        for i in 0..100u32 {
+            assert!(
+                r.admit_at(
+                    ip(&format!("10.{}.{}.2", 100 + i / 250, i % 250)),
+                    &o,
+                    later
+                )
+                .is_some()
+            );
+        }
+        assert!(!owner_close.is_cancelled());
     }
 
     /// Review N-1: 256+ networks hold one connection each and keep them
