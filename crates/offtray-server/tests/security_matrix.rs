@@ -362,6 +362,46 @@ async fn wrong_host_is_rejected_on_every_route() {
     server.stop().await;
 }
 
+/// Security review I-2: an absolute-form or authority-form request target is
+/// refused, even with an allowed `Host`, so no URI authority can disagree
+/// with the host name the guard checked.
+#[tokio::test]
+async fn absolute_form_request_targets_are_rejected() {
+    let server = TestServer::with(Options {
+        remote_origin: true,
+        ..Options::default()
+    })
+    .await;
+    let c = server.signed_in().await;
+    let port = server.port;
+    let mut targets = Vec::new();
+    for path in ["/api/v1/meta", "/healthz", "/", "/settings"] {
+        targets.push(format!("http://evil.example{path}"));
+        targets.push(format!("http://{}{path}", c.host));
+        targets.push(format!("https://127.0.0.1:{port}{path}"));
+    }
+    for target in &targets {
+        expect(&c, &c.req("GET", target), 400, "validation_failed", target).await;
+    }
+    let enroll = c.req(
+        "POST",
+        &format!("http://evil.example:{port}/api/v1/auth/enroll"),
+    );
+    expect(&c, &enroll, 400, "validation_failed", "absolute-form POST").await;
+    expect(
+        &c,
+        &c.req("CONNECT", &format!("evil.example:{port}")),
+        400,
+        "validation_failed",
+        "authority-form",
+    )
+    .await;
+    // The same requests in origin form are served.
+    assert_eq!(c.get("/api/v1/meta").await.status, 200);
+    assert_eq!(c.get("/healthz").await.status, 200);
+    server.stop().await;
+}
+
 #[tokio::test]
 async fn forwarded_and_proxy_identity_headers_change_nothing() {
     let server = TestServer::with(Options {

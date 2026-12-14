@@ -218,6 +218,10 @@ no route can skip a step:
    `/healthz` and static files: `127.0.0.1:<port>` / `localhost:<port>` or a
    registered origin's host (`HostPolicy` from `offtray-security`, rebuilt
    when the host configuration changes). Anything else is `403 forbidden`.
+   The request target must be in origin form (`/path?query`): an
+   absolute-form (`GET http://other.example/ HTTP/1.1`) or authority-form
+   target is `400 validation_failed`, so no URI authority can disagree with
+   the checked `Host` (security review I-2).
 2. **Forwarded and proxy identity headers are ignored** (`X-Forwarded-*`,
    `Forwarded`, `X-Real-IP`, `Remote-User`, ...) for everything but one
    thing: when the request comes from an address listed in
