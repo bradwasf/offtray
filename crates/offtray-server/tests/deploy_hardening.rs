@@ -1,10 +1,12 @@
 //! Static checks of the deployment files: the container image (`Dockerfile`,
 //! `.dockerignore`), the Compose example (`deploy/container/compose.yaml`),
-//! the systemd unit (`deploy/systemd/offtray.service`) and the container
-//! jobs of the release workflow. They keep the secure defaults from silently
-//! eroding: a loopback-only port, a read-only root filesystem, dropped
-//! capabilities, a non-root user, keys outside the data volume, pinned base
-//! images and actions, the sandboxing directives of the unit.
+//! the systemd unit (`deploy/systemd/offtray.service`), the container jobs of
+//! the release workflow, and the notarization path of the release workflow
+//! and the desktop build script (`apps/desktop/scripts/build.sh`). They keep
+//! the secure defaults from silently eroding: a loopback-only port, a
+//! read-only root filesystem, dropped capabilities, a non-root user, keys
+//! outside the data volume, pinned base images and actions, the sandboxing
+//! directives of the unit, no notarization secret on a command line.
 //!
 //! No YAML library is a dependency of this workspace, so the Compose file is
 //! read with the small block-style subset parser below (mappings, sequences,
@@ -649,4 +651,162 @@ fn release_workflow_container_jobs_are_minimal_and_pinned() {
     let top = &text[..jobs_at];
     assert!(top.contains("permissions:\n  contents: read\n"));
     assert!(!top.contains("write"));
+}
+
+/* ------------------------------------------------------------ notarization */
+
+/// The steps of one job of a workflow, split at `      - ` (six spaces).
+fn job_steps(job: &str) -> Vec<String> {
+    let steps_at = job.find("\n    steps:\n").expect("the job has steps");
+    let mut steps: Vec<String> = Vec::new();
+    for line in job[steps_at..].lines().skip(2) {
+        if line.starts_with("      - ") {
+            steps.push(String::new());
+        }
+        if let Some(step) = steps.last_mut() {
+            step.push_str(line);
+            step.push('\n');
+        }
+    }
+    steps
+}
+
+/// Security review 2026-12, "Still open": notarytool must never receive a
+/// secret on its command line (other processes can read argv), so the Apple
+/// ID + app-specific password method is gone, from the desktop build script
+/// and from the release workflow, and the App Store Connect API key file the
+/// workflow writes is owner-only and always deleted.
+#[test]
+fn notarization_never_puts_a_secret_on_a_command_line() {
+    let script = read("apps/desktop/scripts/build.sh");
+    for banned in ["--password", "--apple-id", "--team-id"] {
+        assert!(!script.contains(banned), "build.sh must not pass {banned}");
+    }
+    // The two supported methods.
+    assert!(script.contains(
+        "xcrun notarytool submit \"$target\" --key \"$notary_api_key_path\" --key-id \"$notary_api_key\""
+    ));
+    assert!(
+        script
+            .contains("xcrun notarytool submit \"$target\" --keychain-profile \"$notary_profile\"")
+    );
+    assert_eq!(script.matches("xcrun notarytool submit").count(), 2);
+    // Setting APPLE_ID or APPLE_PASSWORD fails the build instead of being
+    // skipped, and only whether they are set is kept.
+    assert!(script.contains("refused_apple_id=\"${APPLE_ID:+set}${APPLE_PASSWORD:+set}\""));
+    assert!(!script.contains("${APPLE_ID:-}") && !script.contains("${APPLE_PASSWORD:-}"));
+    assert!(
+        script.contains("notary_fail \"APPLE_ID / APPLE_PASSWORD notarization is not supported")
+    );
+    // A world- or group-readable key file is refused.
+    assert!(script.contains("stat -f '%Lp' \"$notary_api_key_path\""));
+    // Every notarization variable leaves the environment before anything is
+    // started (security review N-2).
+    let unset_at = script.find("\nunset APPLE_API_KEY ").expect("unset line");
+    let unset = &script[unset_at..unset_at + script[unset_at..].find("\n\n").unwrap()];
+    for var in [
+        "APPLE_API_KEY ",
+        "APPLE_API_ISSUER ",
+        "APPLE_API_KEY_PATH ",
+        "APPLE_NOTARY_PROFILE ",
+        "APPLE_ID ",
+        "APPLE_PASSWORD ",
+        "APPLE_TEAM_ID ",
+        "APPLE_CERTIFICATE ",
+    ] {
+        assert!(unset.contains(var), "build.sh unsets {var}");
+    }
+    // Nothing runs before that line: only comments, `set` and plain
+    // assignments of the shell copies.
+    for line in script[..unset_at].lines() {
+        let line = line.trim();
+        let assignment = line
+            .split_once("=\"${")
+            .is_some_and(|(name, _)| name.chars().all(|c| c.is_ascii_lowercase() || c == '_'));
+        assert!(
+            line.is_empty() || line.starts_with('#') || line.starts_with("set ") || assignment,
+            "build.sh runs `{line}` before removing the notarization variables"
+        );
+    }
+    // notarize is never an `if` condition: a configured notarization that
+    // fails stops the build.
+    assert!(!script.contains("if notarize") && !script.contains("&& notarize"));
+
+    let workflow = read(".github/workflows/release.yml");
+    for banned in [
+        "APPLE_ID",
+        "APPLE_PASSWORD",
+        "APPLE_TEAM_ID",
+        "--password",
+        "--apple-id",
+    ] {
+        assert!(
+            !workflow.contains(banned),
+            "release.yml must not mention {banned}"
+        );
+    }
+    assert!(workflow.contains("\non:\n  workflow_dispatch:\n\npermissions:"));
+    let build_at = workflow.find("\n  build:\n").unwrap();
+    let build_end = workflow[build_at + 1..].find("\n  attest:\n").unwrap() + build_at + 1;
+    let build = &workflow[build_at..build_end];
+    let preamble = &build[..build.find("\n    steps:\n").unwrap()];
+    assert!(
+        !preamble
+            .lines()
+            .any(|l| !l.trim_start().starts_with('#') && l.contains("secrets.")),
+        "no secret at job level"
+    );
+    let steps = job_steps(build);
+    let named = |name: &str| {
+        steps
+            .iter()
+            .position(|s| s.starts_with(&format!("      - name: {name}\n")))
+            .unwrap_or_else(|| panic!("step {name}"))
+    };
+    for secret in [
+        "APPLE_API_KEY_ID",
+        "APPLE_API_ISSUER_ID",
+        "APPLE_API_KEY_P8_BASE64",
+    ] {
+        let reference = format!("secrets.{secret}");
+        let users: Vec<usize> = (0..steps.len())
+            .filter(|&i| steps[i].contains(&reference))
+            .collect();
+        assert_eq!(
+            users,
+            vec![
+                named("Decide signing mode"),
+                named("Build the desktop app and DMG")
+            ],
+            "{secret}"
+        );
+        // The mode step only learns whether it is set.
+        let mode = &steps[named("Decide signing mode")];
+        assert_eq!(
+            mode.matches(&reference).count(),
+            mode.matches(&format!("{reference} != ''")).count()
+        );
+    }
+    let build_step_at = named("Build the desktop app and DMG");
+    let build_step = &steps[build_step_at];
+    assert!(build_step.contains(
+        "APPLE_API_KEY_P8_BASE64: ${{ steps.mode.outputs.notarize == 'true' && secrets.APPLE_API_KEY_P8_BASE64 || '' }}"
+    ));
+    let key_dir = "\"$RUNNER_TEMP/notary-key\"";
+    assert!(build_step.contains(&format!("key_dir={key_dir}")));
+    assert!(build_step.contains("umask 077"));
+    assert!(build_step.contains("mkdir -m 0700 \"$key_dir\""));
+    assert!(
+        build_step
+            .contains("printf '%s' \"$key_p8_base64\" | base64 --decode > \"$key_dir/AuthKey.p8\"")
+    );
+    // The encoded key leaves the environment before build.sh starts.
+    let unset_b64 = build_step.find("unset APPLE_API_KEY_P8_BASE64").unwrap();
+    let run_build = build_step.find("apps/desktop/scripts/build.sh").unwrap();
+    assert!(unset_b64 < run_build);
+    // The key file is deleted by an always() step right after the build.
+    let cleanup = &steps[build_step_at + 1];
+    assert!(cleanup.contains("if: always()\n"), "{cleanup}");
+    assert!(cleanup.contains(&format!("rm -rf {key_dir}")), "{cleanup}");
+    assert_eq!(workflow.matches("notary-key").count(), 2);
 }

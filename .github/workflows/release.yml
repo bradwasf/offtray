@@ -16,10 +16,19 @@
 #   APPLE_CERTIFICATE            base64 of the Developer ID Application .p12
 #   APPLE_CERTIFICATE_PASSWORD   its password
 #   APPLE_SIGNING_IDENTITY       "Developer ID Application: Name (TEAMID)"
-#   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID   notarization (app-specific password)
 # Without them the build is ad hoc signed, every artifact name and the run
 # summary say "unsigned local development build, not for distribution", and
 # the attestation still covers the files but does not make them trustworthy.
+#
+# A signed build is notarized and stapled only when the same environment
+# also defines an App Store Connect API key (Users and Access > Integrations
+# > App Store Connect API, a team key with the Developer role):
+#   APPLE_API_KEY_ID             its key ID
+#   APPLE_API_ISSUER_ID          the issuer ID shown above the keys
+#   APPLE_API_KEY_P8_BASE64      base64 of the AuthKey_<key id>.p8 file
+# Without all three the build is signed but not notarized, and the run
+# summary says so. Apple ID + app-specific password notarization is not
+# supported: notarytool would get the password on its command line.
 #
 # The release manifest (names, sizes, SHA-512 of the artifacts) is signed
 # with Ed25519 AND ML-DSA-65 by `offtray-release-sign` only when the same
@@ -86,21 +95,35 @@ jobs:
 
       # Only whether the secrets are set reaches this step, not their values.
       # A half-configured environment does not sign: every later step gets
-      # the identity only when this step says "signed".
+      # the identity only when this step says "signed", and the notarization
+      # key only when it says "notarize".
       - name: Decide signing mode
         id: mode
         env:
           HAVE_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY != '' }}
           HAVE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
           HAVE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
+          HAVE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID != '' }}
+          HAVE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID != '' }}
+          HAVE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8_BASE64 != '' }}
         run: |
+          signed=false
+          notarize=false
+          label=UNSIGNED-LOCAL-DEVELOPMENT-NOT-FOR-DISTRIBUTION
           if [ "$HAVE_IDENTITY" = true ] && [ "$HAVE_CERTIFICATE" = true ] && [ "$HAVE_CERTIFICATE_PASSWORD" = true ]; then
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-            echo "label=release" >> "$GITHUB_OUTPUT"
-          else
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "label=UNSIGNED-LOCAL-DEVELOPMENT-NOT-FOR-DISTRIBUTION" >> "$GITHUB_OUTPUT"
+            signed=true
+            label=release
+            if [ "$HAVE_API_KEY_ID" = true ] && [ "$HAVE_API_ISSUER_ID" = true ] && [ "$HAVE_API_KEY_P8" = true ]; then
+              notarize=true
+            elif [ "$HAVE_API_KEY_ID" = true ] || [ "$HAVE_API_ISSUER_ID" = true ] || [ "$HAVE_API_KEY_P8" = true ]; then
+              echo "::warning::APPLE_API_KEY_ID, APPLE_API_ISSUER_ID and APPLE_API_KEY_P8_BASE64 are not all set: signing without notarization"
+            fi
           fi
+          {
+            echo "signed=$signed"
+            echo "notarize=$notarize"
+            echo "label=$label"
+          } >> "$GITHUB_OUTPUT"
 
       # Developer ID certificate into a temporary keychain that is deleted at
       # the end of the job. Values come from the environment, never from
@@ -131,19 +154,55 @@ jobs:
       - name: Build the web UI and offtray-server (release, verified)
         run: scripts/build-release.sh
 
+      # Notarization uses the App Store Connect API key, so no secret is ever
+      # on a command line. The .p8 is decoded here, owner-only (umask 077, in
+      # a fresh 0700 directory), only when this run notarizes; base64 reads it
+      # from a pipe fed by the printf builtin. The encoded key is moved out of
+      # the environment before build.sh starts, and build.sh removes the
+      # other notarization variables from the environment of everything it
+      # starts. The next step deletes the key file whatever happens here.
+      # Residual: while this step runs, build code it starts (package and
+      # cargo build scripts) runs as the same user and could read the file,
+      # as it could read the step's environment; other users cannot, unlike
+      # a password in notarytool's argv.
       - name: Build the desktop app and DMG
         env:
+          NOTARIZE: ${{ steps.mode.outputs.notarize }}
           APPLE_SIGNING_IDENTITY: ${{ steps.mode.outputs.signed == 'true' && secrets.APPLE_SIGNING_IDENTITY || '' }}
-          APPLE_ID: ${{ steps.mode.outputs.signed == 'true' && secrets.APPLE_ID || '' }}
-          APPLE_PASSWORD: ${{ steps.mode.outputs.signed == 'true' && secrets.APPLE_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ steps.mode.outputs.signed == 'true' && secrets.APPLE_TEAM_ID || '' }}
-        run: apps/desktop/scripts/build.sh --server target/release-dist/release/offtray-server --out "$RUNNER_TEMP/desktop"
+          APPLE_API_KEY: ${{ steps.mode.outputs.notarize == 'true' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ steps.mode.outputs.notarize == 'true' && secrets.APPLE_API_ISSUER_ID || '' }}
+          APPLE_API_KEY_P8_BASE64: ${{ steps.mode.outputs.notarize == 'true' && secrets.APPLE_API_KEY_P8_BASE64 || '' }}
+        run: |
+          set -euo pipefail
+          key_p8_base64="${APPLE_API_KEY_P8_BASE64:-}"
+          unset APPLE_API_KEY_P8_BASE64
+          if [ "$NOTARIZE" = true ]; then
+            key_dir="$RUNNER_TEMP/notary-key"
+            (
+              umask 077
+              rm -rf "$key_dir"
+              mkdir -m 0700 "$key_dir"
+              printf '%s' "$key_p8_base64" | base64 --decode > "$key_dir/AuthKey.p8"
+            )
+            grep -q -- '-----BEGIN PRIVATE KEY-----' "$key_dir/AuthKey.p8" ||
+              { echo "::error::APPLE_API_KEY_P8_BASE64 does not decode to a .p8 private key"; exit 1; }
+            export APPLE_API_KEY_PATH="$key_dir/AuthKey.p8"
+          else
+            unset APPLE_API_KEY APPLE_API_ISSUER
+          fi
+          unset key_p8_base64
+          apps/desktop/scripts/build.sh --server target/release-dist/release/offtray-server --out "$RUNNER_TEMP/desktop"
+
+      - name: Remove the notarization key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/notary-key"
 
       - name: Collect, name and checksum the artifacts
         id: collect
         env:
           LABEL: ${{ steps.mode.outputs.label }}
           SIGNED: ${{ steps.mode.outputs.signed }}
+          NOTARIZED: ${{ steps.mode.outputs.notarize }}
           APPLE_SIGNING_IDENTITY: ${{ steps.mode.outputs.signed == 'true' && secrets.APPLE_SIGNING_IDENTITY || '' }}
         run: |
           set -euo pipefail
@@ -173,8 +232,10 @@ jobs:
           {
             echo "## Release build"
             echo
-            if [ "$SIGNED" = true ]; then
-              echo "Signed with Developer ID. Notarization ran if the credentials were set; check the build log (\`stapler\` / \`spctl\` lines)."
+            if [ "$SIGNED" = true ] && [ "$NOTARIZED" = true ]; then
+              echo "Signed with Developer ID, notarized and stapled (App Store Connect API key); the build log has the \`stapler\` and \`spctl\` lines."
+            elif [ "$SIGNED" = true ]; then
+              echo "**Signed with Developer ID but NOT notarized**: \`APPLE_API_KEY_ID\`, \`APPLE_API_ISSUER_ID\` and \`APPLE_API_KEY_P8_BASE64\` are not all set in the \`release\` environment. Gatekeeper will block this build on other Macs."
             else
               echo "**Unsigned local development build, not for distribution.** Ad hoc signature, not notarized; it runs only on a Mac that trusts it."
             fi
