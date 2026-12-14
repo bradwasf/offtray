@@ -27,9 +27,10 @@
 #                  it with APPLE_SIGNING_IDENTITY, notarizes and staples it,
 #                  builds, signs, notarizes and staples the DMG. Requires the
 #                  identity AND a notarization method: a release build is
-#                  never signed without being notarized. Skips the smoke
-#                  test, which the caller runs with --smoke-only once the
-#                  signing and notarization credentials are gone.
+#                  never signed without being notarized. Executes nothing
+#                  from the app and skips the smoke test, which the caller
+#                  runs with --smoke-only on a machine that never held the
+#                  signing and notarization credentials (security review M-2).
 #   --smoke-only APP  runs the smoke test on APP (step 5 below) and nothing
 #                  else; result in smoke-test.json beside APP.
 #

@@ -462,10 +462,21 @@ shares a machine with code from the build (security review N-2):
   staples it, then builds, signs, notarizes and staples the DMG. It refuses
   to run without both `APPLE_SIGNING_IDENTITY` and a notarization method, so
   a release build is never signed but not notarized. An `always()` step
-  deletes the keychain and the notarization key, and only then
-  `build.sh --smoke-only APP` runs the smoke test on the signed, stapled app
-  (the one inside the DMG). Only after that is the build labelled
-  `release`, which the manifest-signing job requires.
+  deletes the keychain and the notarization key. The job executes nothing
+  from the build, not even the signed app (security review M-2): the
+  runner's own process keeps every secret the job references in memory,
+  where root (passwordless on these runners) can read it. It uploads the
+  archive, the DMG and `SHA256SUMS` as `signed-release-build` and passes the
+  SHA-256 of `SHA256SUMS` as a job output.
+- job `smoke-signed` has no environment and no secrets. It checks those
+  files against that hash, copies the app out of the DMG (the copy users
+  get), checks its signature, stapled ticket and Gatekeeper assessment, and
+  runs `build.sh --smoke-only APP`. Only then is the build labelled
+  `release`. It uploads nothing.
+- job `attest` runs on that label alone: it checks the files from `sign`
+  against the hash again, attests them and only then publishes them as
+  `offtray-macos-arm64-release`. The manifest-signing job also requires the
+  label and takes the files from `sign`, checked the same way.
 
 The `release` environment must define all six Apple secrets for such a run:
 `APPLE_CERTIFICATE` (base64 of the `.p12`), `APPLE_CERTIFICATE_PASSWORD`,

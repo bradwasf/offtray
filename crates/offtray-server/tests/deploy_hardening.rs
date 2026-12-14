@@ -805,7 +805,8 @@ fn notarization_never_puts_a_secret_on_a_command_line() {
     let cleanup = &steps[build_step_at + 1];
     assert!(cleanup.contains("if: always()\n"), "{cleanup}");
     assert!(cleanup.contains(&format!("rm -rf {key_dir}")), "{cleanup}");
-    assert_eq!(workflow.matches("notary-key").count(), 3);
+    // Written in one place, deleted in the other; nothing else touches it.
+    assert_eq!(workflow.matches("notary-key").count(), 2);
 }
 
 /// Index of the step called `name`.
@@ -826,9 +827,12 @@ fn code_lines(job: &str) -> Vec<&str> {
 /// Security review N-2: the Developer ID must never share a machine with the
 /// build. Job `build` (no environment, no secrets) runs every third-party
 /// build step; job `sign` holds the Apple secrets and runs no package
-/// manager or compiler, gets the build as one archive whose hash comes from
-/// `build`'s outputs, and smoke-tests the signed app only after the keychain
-/// and the notarization key are gone.
+/// manager or compiler, and gets the build as one archive whose hash comes
+/// from `build`'s outputs. Security review M-2: `sign` executes nothing from
+/// the build, not even the signed app (the runner process keeps the job's
+/// secrets in memory, readable with the runners' passwordless sudo); job
+/// `smoke-signed`, without environment or secrets, smoke-tests it and alone
+/// labels the build `release`.
 #[test]
 fn release_signing_runs_in_a_job_without_build_tools() {
     let workflow = read(".github/workflows/release.yml");
@@ -909,9 +913,14 @@ fn release_signing_runs_in_a_job_without_build_tools() {
         }
         if line.contains("apps/desktop/scripts/build.sh") {
             assert!(
-                line.contains("build.sh --sign-only ") || line.contains("build.sh --smoke-only "),
+                line.contains("build.sh --sign-only "),
                 "sign builds: {line}"
             );
+        }
+        // Nothing from the build is executed: no smoke test, no binary of
+        // the bundle started, nothing opened.
+        for banned in ["--smoke-only", "--smoke-test", "Contents/MacOS", "open "] {
+            assert!(!line.contains(banned), "sign executes the build: {line}");
         }
     }
     let steps = job_steps(sign);
@@ -1023,44 +1032,173 @@ fn release_signing_runs_in_a_job_without_build_tools() {
     }
     assert!(import.contains("rm -rf \"$work\""));
 
-    // Cleanup right after the signing step, always; then the smoke test of
-    // the signed app with nothing secret left; the label comes last.
+    // Cleanup right after the signing step, always; the signed artifacts
+    // then leave under a hand-off name, their hash as a job output.
     let sign_step = at("Sign, notarize and staple the app and the DMG");
     assert!(steps[sign_step].contains("apps/desktop/scripts/build.sh --sign-only \"${apps[0]}\""));
     let cleanup = &steps[sign_step + 1];
     assert!(cleanup.contains("if: always()\n"));
     assert!(cleanup.contains("rm -rf \"$RUNNER_TEMP/notary-key\" \"$RUNNER_TEMP/certificate\""));
     assert!(cleanup.contains("security delete-keychain \"$RUNNER_TEMP/release.keychain-db\""));
-    let smoke_at = at("Smoke test of the signed app");
-    assert_eq!(smoke_at, sign_step + 2);
-    let smoke = &steps[smoke_at];
-    assert!(!smoke.contains("secrets.") && !smoke.contains("if:"));
-    assert!(smoke.contains("test ! -e \"$RUNNER_TEMP/release.keychain-db\""));
-    assert!(smoke.contains("test ! -e \"$RUNNER_TEMP/notary-key\""));
-    assert!(smoke.contains("apps/desktop/scripts/build.sh --smoke-only \"${apps[0]}\""));
-    let label_at = at("Label the build");
-    assert_eq!(label_at, steps.len() - 1, "the label is set last");
-    assert!(steps[label_at].contains("echo \"label=release\" >> \"$GITHUB_OUTPUT\""));
-    assert!(sign.contains("      label: ${{ steps.label.outputs.label }}\n"));
+    let collect = &steps[at("Collect, name and checksum the artifacts")];
+    assert!(collect.contains("        id: collect\n"));
+    assert!(collect.contains(
+        "echo \"sha256sums_sha256=$(shasum -a 256 \"$dist/SHA256SUMS\" | cut -d ' ' -f 1)\" >> \"$GITHUB_OUTPUT\""
+    ));
+    assert!(
+        sign.contains("      sha256sums_sha256: ${{ steps.collect.outputs.sha256sums_sha256 }}\n")
+    );
+    let upload = steps.last().unwrap();
+    assert!(upload.contains("actions/upload-artifact@"));
+    assert!(upload.contains("          name: signed-release-build\n"));
+    assert!(!"signed-release-build".starts_with("offtray-macos-arm64-"));
+    // No label and no release-named artifact from sign.
+    for line in code_lines(sign) {
+        assert!(
+            !line.contains("label=") && !line.contains("label:"),
+            "sign: {line}"
+        );
+        assert!(!line.contains("offtray-macos-arm64-"), "sign: {line}");
+    }
+    assert!(!workflow.contains("needs.sign.outputs.label"));
+
+    // smoke-signed: no environment, no secret, after sign, release only.
+    let smoke = &jobs["smoke-signed"];
+    assert!(smoke.contains("    needs: sign\n"));
+    assert!(smoke.contains("    if: inputs.kind == 'release'\n"));
+    assert!(smoke.contains("    permissions:\n      contents: read\n    outputs:\n"));
+    for line in code_lines(smoke) {
+        assert!(!line.contains("secrets."), "smoke-signed: {line}");
+        assert!(
+            !line.trim_start().starts_with("environment:"),
+            "smoke-signed: {line}"
+        );
+        assert!(!line.contains("write"), "smoke-signed: {line}");
+        if let Some(action) = line.trim_start().strip_prefix("- uses: ") {
+            let action = action.split('@').next().unwrap();
+            assert!(
+                ["actions/checkout", "actions/download-artifact"].contains(&action),
+                "smoke-signed uses {action}"
+            );
+        }
+    }
+    let smoke_steps = job_steps(smoke);
+    let sat = |name: &str| step_index(&smoke_steps, name);
+    // Checked against sign's hash before anything else touches it.
+    let download = smoke_steps
+        .iter()
+        .position(|s| {
+            s.contains("actions/download-artifact@") && s.contains("name: signed-release-build\n")
+        })
+        .expect("download of the signed build");
+    let verify_at = sat("Verify the checksums of the signed build");
+    assert_eq!(download + 1, verify_at);
+    let verify = &smoke_steps[verify_at];
+    assert!(verify.contains("SIGNED_SHA256SUMS: ${{ needs.sign.outputs.sha256sums_sha256 }}\n"));
+    assert!(verify.contains("[ -n \"$SIGNED_SHA256SUMS\" ]"));
+    let pinned = verify
+        .find("echo \"$SIGNED_SHA256SUMS  SHA256SUMS\" | shasum -a 256 --check")
+        .unwrap();
+    let files = verify.find("shasum -a 256 --check SHA256SUMS").unwrap();
+    assert!(pinned < files);
+    // The app tested is the one in the DMG, signature and ticket checked.
+    let dmg_at = sat("Take the app out of the DMG and check its signature");
+    assert_eq!(dmg_at, verify_at + 1);
+    let dmg = &smoke_steps[dmg_at];
+    assert!(dmg.contains("hdiutil attach -nobrowse -readonly -noautoopen "));
+    assert!(dmg.contains("codesign --verify --deep --strict "));
+    assert!(dmg.contains("xcrun stapler validate \"$app\""));
+    assert!(dmg.contains("spctl --assess --type execute "));
+    let run_at = sat("Smoke test of the signed app");
+    assert_eq!(run_at, dmg_at + 1);
+    assert!(
+        smoke_steps[run_at].contains("apps/desktop/scripts/build.sh --smoke-only \"${apps[0]}\"")
+    );
+    // The label comes last, and only from here.
+    let label_at = sat("Label the build");
+    assert_eq!(label_at, smoke_steps.len() - 1, "the label is set last");
+    assert!(smoke_steps[label_at].contains("echo \"label=release\" >> \"$GITHUB_OUTPUT\""));
+    assert!(smoke.contains("      label: ${{ steps.label.outputs.label }}\n"));
     assert_eq!(workflow.matches("label=release").count(), 1);
-    assert!(sign.contains("          name: offtray-macos-arm64-release\n"));
+    // smoke-signed uploads nothing: what ran the app hands nothing on.
+    assert!(!smoke.contains("upload-artifact"));
+
+    // Whatever runs the app runs without environment and secrets.
+    for (job, body) in &jobs {
+        let runs_app = code_lines(body)
+            .iter()
+            .any(|l| l.contains("--smoke-only") || l.contains("--smoke-test"));
+        if runs_app {
+            assert!(
+                code_lines(body)
+                    .iter()
+                    .all(|l| !l.contains("secrets.") && !l.trim_start().starts_with("environment:")),
+                "{job} runs the app beside secrets"
+            );
+        }
+    }
 
     // Downstream: attestation and manifest signing take sign's artifacts,
-    // the manifest only for a build sign labelled `release`.
+    // check them against sign's hash, and run only on smoke-signed's label.
     let attest = &jobs["attest"];
-    assert!(attest.contains("    needs: [build, sign]\n"));
-    assert!(attest.contains("needs.sign.result == 'success'"));
-    assert!(attest.contains("pattern: offtray-macos-arm64-*"));
-    assert!(attest.contains("sha256sum --check SHA256SUMS"));
-    let manifest = &jobs["sign-manifest"];
-    assert!(manifest.contains("    needs: [sign, release-sign-tool]\n"));
+    assert!(attest.contains("    needs: [build, sign, smoke-signed]\n"));
+    assert!(attest.contains(
+        "(inputs.kind == 'release' && needs.sign.result == 'success' && needs.smoke-signed.result == 'success' && needs.smoke-signed.outputs.label == 'release')"
+    ));
+    assert!(attest.contains(
+        "(inputs.kind == 'development' && needs.sign.result == 'skipped' && needs.smoke-signed.result == 'skipped')"
+    ));
+    assert!(!attest.contains("pattern:"));
+    let attest_steps = job_steps(attest);
+    let aat = |name: &str| step_index(&attest_steps, name);
+    let pin = &attest_steps[aat("Check the signed build against job sign's checksum")];
+    assert!(pin.contains("        if: inputs.kind == 'release'\n"));
+    assert!(pin.contains("SIGNED_SHA256SUMS: ${{ needs.sign.outputs.sha256sums_sha256 }}\n"));
+    assert!(pin.contains("echo \"$SIGNED_SHA256SUMS  dist/SHA256SUMS\" | sha256sum --check"));
+    let files_at = aat("Verify the checksums before attesting");
+    assert!(attest_steps[files_at].contains("sha256sum --check SHA256SUMS"));
+    let attest_at = attest_steps
+        .iter()
+        .position(|s| s.contains("actions/attest-build-provenance@"))
+        .unwrap();
+    let publish_at = attest_steps
+        .iter()
+        .position(|s| s.contains("name: offtray-macos-arm64-release\n"))
+        .expect("attest publishes the release artifact");
+    assert!(aat("Check the signed build against job sign's checksum") < files_at);
+    assert!(files_at < attest_at && attest_at < publish_at);
+    assert!(attest_steps[publish_at].contains("        if: inputs.kind == 'release'\n"));
+    // Only build (development) and attest (release) name artifacts
+    // offtray-macos-arm64-*.
+    for (job, body) in &jobs {
+        if body.contains("name: offtray-macos-arm64-") {
+            assert!(job == "build" || job == "attest", "{job}");
+        }
+    }
     assert!(
-        manifest.contains(
-            "    if: github.ref_type == 'tag' && needs.sign.outputs.label == 'release'\n"
+        build.contains(
+            "name: offtray-macos-arm64-UNSIGNED-LOCAL-DEVELOPMENT-NOT-FOR-DISTRIBUTION\n"
         )
     );
-    assert!(manifest.contains("pattern: offtray-macos-arm64-*"));
-    assert!(manifest.contains("sha256sum --check SHA256SUMS"));
+    assert!(!build.contains("name: offtray-macos-arm64-release"));
+
+    let manifest = &jobs["sign-manifest"];
+    assert!(manifest.contains("    needs: [sign, smoke-signed, release-sign-tool]\n"));
+    assert!(manifest.contains(
+        "    if: github.ref_type == 'tag' && needs.smoke-signed.outputs.label == 'release'\n"
+    ));
+    assert!(manifest.contains("      LABEL: ${{ needs.smoke-signed.outputs.label }}\n"));
+    assert!(!manifest.contains("pattern:"));
+    assert!(manifest.contains("          name: signed-release-build\n"));
+    let manifest_steps = job_steps(manifest);
+    let mverify =
+        &manifest_steps[step_index(&manifest_steps, "Verify the checksums before signing")];
+    let pinned = mverify
+        .find("echo \"$SIGNED_SHA256SUMS  dist/SHA256SUMS\" | sha256sum --check")
+        .unwrap();
+    let files = mverify.find("sha256sum --check SHA256SUMS").unwrap();
+    assert!(pinned < files);
+    assert!(mverify.contains("SIGNED_SHA256SUMS: ${{ needs.sign.outputs.sha256sums_sha256 }}\n"));
     assert!(!workflow.contains("needs.build.outputs.label"));
 }
 
