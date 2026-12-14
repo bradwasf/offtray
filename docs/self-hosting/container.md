@@ -6,14 +6,14 @@ container, with the hardened Compose example in
 a native install with systemd instead, see [Linux](linux.md).
 
 > [!WARNING]
-> **Status: implemented, not yet run in a container runtime.** The image,
-> the Compose example and the smoke test exist and are checked statically
-> (`cargo test -p offtray-server --test deploy_hardening`), but no image has
-> been built or started yet, and no image has been published. The first
-> person to follow this page on a real host should run the
-> [smoke test](#check-a-host-the-smoke-test) and report what they find
-> (without real addresses, hostnames or mail). Details:
-> [what has been verified](#what-has-been-verified).
+> **Status: built and smoke-tested in Docker Desktop, not yet on a native
+> Linux host, not published.** On 2026-12-14 the image was built for arm64
+> and amd64 and passed the [smoke test](#check-a-host-the-smoke-test) inside
+> Docker Desktop's Linux VM on a Mac; the Compose example ran there too. No
+> image has been published, and nobody has run it on a Linux server yet. The
+> first person to follow this page on a real host should run the smoke test
+> and report what they find (without real addresses, hostnames or mail).
+> Details: [what has been verified](#what-has-been-verified).
 
 ## What you get
 
@@ -337,10 +337,10 @@ Not tested; what is expected to differ:
 
 ## What has been verified
 
-| Check                                                                                     | Result                                                                                                                              |
-| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `offtray-server healthcheck` (unit tests, and against the real binary bound to `0.0.0.0`) | PASS on macOS (2026-12-02): healthy while running, unhealthy (exit 1) after SIGTERM, no key material in its output                  |
-| Static hardening checks of the Compose file, Dockerfile, `.dockerignore`, release jobs    | PASS (`cargo test -p offtray-server --test deploy_hardening`), each check shown to fail when its setting is removed                 |
-| Base image digests and contents                                                           | Digests read from the registries on 2026-12-02; the distroless image was confirmed to contain `libcrypto.so.3` and the CA bundle    |
-| Building the image, running the Compose example, the smoke test                           | **NOT RUN**: no container runtime was available. To run: `docker build -t offtray-server:local . && deploy/container/smoke-test.sh` |
-| Release workflow container jobs                                                           | **NOT RUN**: GitHub Actions is disabled for this repository; `actionlint` passes                                                    |
+| Check                                                                                     | Result                                                                                                                                                                                                                                                                                                   |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `offtray-server healthcheck` (unit tests, and against the real binary bound to `0.0.0.0`) | PASS on macOS (2026-12-02): healthy while running, unhealthy (exit 1) after SIGTERM, no key material in its output                                                                                                                                                                                       |
+| Static hardening checks of the Compose file, Dockerfile, `.dockerignore`, release jobs    | PASS (`cargo test -p offtray-server --test deploy_hardening`), each check shown to fail when its setting is removed                                                                                                                                                                                      |
+| Base image digests and contents                                                           | Digests read from the registries on 2026-12-02; the distroless image was confirmed to contain `libcrypto.so.3` and the CA bundle                                                                                                                                                                         |
+| Building the image, running the Compose example, the smoke test                           | PASS in Docker Desktop 29.10.1 on macOS (arm64 Linux VM; amd64 under emulation), 2026-12-14: image 23 MB compressed, every smoke-test check passed on both architectures, Compose steps 3–5 healthy on `127.0.0.1:8484` and refused on the LAN address, about 7 MiB idle. Not yet on a native Linux host |
+| Release workflow container jobs                                                           | **NOT RUN**: the release workflow has never run; `actionlint` passes. Only a run with kind `release` publishes the image                                                                                                                                                                                 |

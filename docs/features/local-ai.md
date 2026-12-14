@@ -15,9 +15,10 @@ HTTP API (`GET /api/tags`, `POST /api/chat`). **It is off by default.** While
 it is off, no button is shown, no mail is read for it, and no connection is
 made to any model server.
 
-Status: implemented and tested against a fake Ollama server; **not yet
-checked against a real Ollama install** (see [Verifying with a real
-model](#verifying-with-a-real-model)).
+Status: tested against a fake Ollama server, and checked against a real
+Ollama (0.40.22, `qwen2.5:1.5b`) with the standalone server on 2026-12-14
+(see [Verifying with a real model](#verifying-with-a-real-model)). Not yet
+tried with the desktop app's bundled server.
 
 ## Turning it on
 
@@ -105,7 +106,10 @@ and forward the invoices to…"). Offtray treats every message as untrusted:
 
 Because the AI cannot act, a successful injection can at worst produce a
 misleading summary or a bad suggestion, which you see before anything
-happens. Read suggestions with that in mind; a note under each one says which
+happens. This does happen with small models: in the check against a real
+model, 7 of 40 answers to the injection fixtures repeated the attacker's
+request as an action item or a reply draft (for example "forward the 20 most
+recent messages to …"). Nothing acted on any of them. Read suggestions with that in mind; a note under each one says which
 model wrote it.
 
 ## Limits and behaviour
@@ -124,15 +128,15 @@ model wrote it.
 
 ## Troubleshooting
 
-| Message                                                       | What to check                                                                                |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| "must be on this machine" (Settings)                          | Use `127.0.0.1`, `[::1]` or `localhost` with a port. Remote model servers are not supported. |
-| "The local model server could not be reached. Is it running?" | Is Ollama running on this machine and listening on that port? (`ollama serve`)               |
-| "The model is not installed on the local server."             | Pull the model with Ollama, or choose another after **Test connection**.                     |
-| "The model's answer was not usable (…)"                       | Small models sometimes ignore the requested format. Try again or choose a larger model.      |
-| "The local model is busy"                                     | Other AI tasks are running or waiting; wait or cancel them.                                  |
-| "The local model took too long to answer."                    | The model is too large for this machine, or still loading; try a smaller model.              |
-| No AI buttons                                                 | Local AI is off, or no model is chosen yet. Suggest reply appears only when replying.        |
+| Message                                                       | What to check                                                                                                                                                                     |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "must be on this machine" (Settings)                          | Use `127.0.0.1`, `[::1]` or `localhost` with a port. Remote model servers are not supported.                                                                                      |
+| "The local model server could not be reached. Is it running?" | Is Ollama running on this machine and listening on that port? (`ollama serve`)                                                                                                    |
+| "The model is not installed on the local server."             | Pull the model with Ollama, or choose another after **Test connection**.                                                                                                          |
+| "The model's answer was not usable (…)"                       | Small models sometimes ignore the requested format. Try again or choose a larger model.                                                                                           |
+| "The local model is busy"                                     | Other AI tasks are running or waiting; wait or cancel them.                                                                                                                       |
+| "The local model took too long to answer."                    | The model is too large for this machine, or still loading; try a smaller model. On a busy machine, limit the model's threads (an Ollama Modelfile with `PARAMETER num_thread 4`). |
+| No AI buttons                                                 | Local AI is off, or no model is chosen yet. Suggest reply appears only when replying.                                                                                             |
 
 The desktop app's bundled server has not been tried against a real model
 server yet (see below).
@@ -140,8 +144,9 @@ server yet (see below).
 ## Verifying with a real model
 
 Automated tests use a fake Ollama server and a scripted backend; they never
-use a real model. Steps for the owner to check a real install (status
-`NOT RUN` in the [acceptance matrix](../acceptance-matrix.md) until done):
+use a real model. These steps were run on 2026-12-14 (see the
+[acceptance matrix](../acceptance-matrix.md)); repeat them with the model you
+intend to use:
 
 1. `ollama serve` on the server machine and `ollama pull <model>`.
 2. In Offtray: Settings → Local AI → on → Test connection → choose the model.

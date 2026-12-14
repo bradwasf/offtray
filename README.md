@@ -39,10 +39,11 @@ no OAuth broker and no telemetry. You bring your own hosting.
 >   [acceptance matrix](docs/acceptance-matrix.md).
 > - Built and tested, not yet checked for real: the installable web app
 >   (PWA) and push notifications on an iPhone or iPad (tested in desktop
->   browsers and against a fake push service), optional local AI (against a
->   fake model server, not a real Ollama), the container image (never built:
->   no container runtime was available), the systemd unit (never run on a
->   host) and the public website (built, not deployed).
+>   browsers and against a fake push service), the container image (built
+>   and smoke-tested only in Docker Desktop on a Mac, not on a Linux host),
+>   the systemd unit (never run on a host) and the public website (built, not
+>   deployed). Optional local AI was checked against a real Ollama with a
+>   small model on 2026-12-14.
 >   See [`docs/implementation-status.md`](docs/implementation-status.md).
 
 ![The Offtray inbox with a conversation open, synthetic demo data, dark theme](docs/assets/screenshots/inbox-dark.png)
