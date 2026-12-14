@@ -89,7 +89,8 @@ These change what the public sees; do them when you decide to.
 - Release signing: create the project signing key and add it to the
   `release` environment
   ([`security/verifying-releases.md`](security/verifying-releases.md#for-the-maintainer-setting-up-signing)).
-- Signed, notarized macOS builds need an Apple Developer ID
+- Signed, notarized macOS builds need an Apple Developer ID and an App Store
+  Connect API key in the `release` environment
   ([`apps/desktop/README.md`](../apps/desktop/README.md#packaging-and-signing)).
 - CI: the CI, Security and Pages workflows were removed from the repository
   on 2026-12-12 until the first release. Restore them before it

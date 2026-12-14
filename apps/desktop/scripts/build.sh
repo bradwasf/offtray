@@ -19,11 +19,19 @@
 #     not distribute it.
 #   - With APPLE_SIGNING_IDENTITY="Developer ID Application: ... (TEAMID)"
 #     the app is signed with the hardened runtime and a secure timestamp, and
-#     notarized and stapled when notarization credentials are present, in the
-#     standard Tauri variables: APPLE_ID + APPLE_PASSWORD + APPLE_TEAM_ID, or
-#     APPLE_API_KEY + APPLE_API_ISSUER + APPLE_API_KEY_PATH. Credentials are
-#     passed to notarytool through the environment of this script only and
-#     are never printed.
+#     notarized and stapled when ONE of these notarization methods is set:
+#       - an App Store Connect API key: APPLE_API_KEY (key ID), APPLE_API_ISSUER
+#         (issuer ID) and APPLE_API_KEY_PATH (the AuthKey_<id>.p8 file, which
+#         must be readable by its owner only);
+#       - a notarytool Keychain profile: APPLE_NOTARY_PROFILE=NAME, created
+#         once with `xcrun notarytool store-credentials NAME`, which prompts
+#         for the secret and keeps it in the Keychain.
+#     Neither puts a secret on a command line. Apple ID + app-specific
+#     password notarization (APPLE_ID / APPLE_PASSWORD) is refused: notarytool
+#     would receive the password as an argument, readable by other processes
+#     (security review 2026-12, "Still open"). A half-set or ambiguous
+#     configuration fails before anything is built, and a notarization that
+#     was configured but fails stops the build. No secret is printed.
 #
 # Build paths (security review F-09): the app is built with the same path
 # remapping as scripts/build-release.sh (rustc --remap-path-prefix and C
@@ -39,19 +47,61 @@
 set -euo pipefail
 set +x
 
-# Notarization credentials stay in this shell: they are taken out of the
+# Notarization settings stay in this shell: they are taken out of the
 # environment so that nothing this script starts (pnpm, cargo build scripts,
 # tauri, the smoke test) inherits them (security review N-2). notarize()
-# reads these shell copies. The certificate itself never reaches this script;
-# it is in the keychain.
+# reads these shell copies. Of APPLE_ID / APPLE_PASSWORD only whether they
+# are set is kept. The certificate itself never reaches this script; it is in
+# the keychain.
 notary_api_key="${APPLE_API_KEY:-}"
 notary_api_issuer="${APPLE_API_ISSUER:-}"
 notary_api_key_path="${APPLE_API_KEY_PATH:-}"
-notary_apple_id="${APPLE_ID:-}"
-notary_password="${APPLE_PASSWORD:-}"
-notary_team_id="${APPLE_TEAM_ID:-}"
-unset APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID \
-  APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD
+notary_profile="${APPLE_NOTARY_PROFILE:-}"
+refused_apple_id="${APPLE_ID:+set}${APPLE_PASSWORD:+set}"
+unset APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH APPLE_NOTARY_PROFILE \
+  APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD
+
+notary_fail() {
+  echo "build: $1" >&2
+  cat >&2 <<'NOTARY'
+Supported notarization methods (neither puts a secret on a command line):
+  - an App Store Connect API key: APPLE_API_KEY (key ID), APPLE_API_ISSUER
+    (issuer ID) and APPLE_API_KEY_PATH (path to AuthKey_<id>.p8, chmod 600);
+  - a notarytool Keychain profile: run `xcrun notarytool store-credentials NAME`
+    once (it prompts for the secret and stores it in the Keychain), then set
+    APPLE_NOTARY_PROFILE=NAME.
+See apps/desktop/README.md, "Packaging and signing".
+NOTARY
+  exit 2
+}
+if [ -n "$refused_apple_id" ]; then
+  notary_fail "APPLE_ID / APPLE_PASSWORD notarization is not supported: notarytool would get the app-specific password as a command-line argument, which other processes can read. Unset both."
+fi
+api_parts=0
+for part in "$notary_api_key" "$notary_api_issuer" "$notary_api_key_path"; do
+  if [ -n "$part" ]; then api_parts=$((api_parts + 1)); fi
+done
+notary_method=""
+case "$api_parts" in
+  0) ;;
+  3) notary_method=api-key ;;
+  *) notary_fail "APPLE_API_KEY, APPLE_API_ISSUER and APPLE_API_KEY_PATH must be set together ($api_parts of 3 are set)." ;;
+esac
+if [ -n "$notary_profile" ]; then
+  [ -z "$notary_method" ] || notary_fail "set either the App Store Connect API key or APPLE_NOTARY_PROFILE, not both."
+  notary_method=profile
+fi
+if [ "$notary_method" = api-key ]; then
+  { [ -f "$notary_api_key_path" ] && [ -r "$notary_api_key_path" ]; } ||
+    notary_fail "APPLE_API_KEY_PATH is not a readable file."
+  # The key is a secret: group and others must have no access to it.
+  case "$(stat -f '%Lp' "$notary_api_key_path")" in
+    *00) ;;
+    *) notary_fail "APPLE_API_KEY_PATH is accessible to other users; run chmod 600 on it." ;;
+  esac
+  notary_api_key_path="$(cd "$(dirname "$notary_api_key_path")" && pwd -P)/$(basename "$notary_api_key_path")"
+fi
+unset api_parts part refused_apple_id
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -228,30 +278,42 @@ codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -convert xml1 -o 
 echo "==> entitlements (server)"
 codesign -d --entitlements - --xml "$app/Contents/MacOS/offtray-server" 2>/dev/null | plutil -convert xml1 -o - - | grep -E '<key>' || true
 
-# 4. Notarize and staple (Developer ID + credentials only).
+# 4. Notarize and staple (Developer ID + a notarization method only). Only
+#    the key file's path, the key and issuer IDs, or the Keychain profile's
+#    name reach notarytool's command line; the secret stays in the key file
+#    or the Keychain. notarize is never called as an `if` condition, so a
+#    failure stops the build instead of passing for "not configured".
 notarize() {
   local target="$1"
-  if [ -n "$notary_api_key" ] && [ -n "$notary_api_issuer" ] && [ -n "$notary_api_key_path" ]; then
-    xcrun notarytool submit "$target" --key "$notary_api_key_path" --key-id "$notary_api_key" \
-      --issuer "$notary_api_issuer" --wait
-  elif [ -n "$notary_apple_id" ] && [ -n "$notary_password" ] && [ -n "$notary_team_id" ]; then
-    xcrun notarytool submit "$target" --apple-id "$notary_apple_id" --password "$notary_password" \
-      --team-id "$notary_team_id" --wait
-  else
-    return 1
-  fi
+  case "$notary_method" in
+    api-key)
+      xcrun notarytool submit "$target" --key "$notary_api_key_path" --key-id "$notary_api_key" \
+        --issuer "$notary_api_issuer" --wait
+      ;;
+    profile)
+      xcrun notarytool submit "$target" --keychain-profile "$notary_profile" --wait
+      ;;
+    *)
+      echo "build: notarize called without a notarization method" >&2
+      return 1
+      ;;
+  esac
 }
 notarized=0
 if [ -n "$identity" ]; then
-  zip="$gen/$artifact.zip"
-  ditto -c -k --keepParent "$app" "$zip"
-  if notarize "$zip"; then
+  if [ -n "$notary_method" ]; then
+    zip="$gen/$artifact.zip"
+    ditto -c -k --keepParent "$app" "$zip"
+    echo "==> notarizing ($notary_method)"
+    notarize "$zip"
     xcrun stapler staple "$app"
     spctl --assess --type execute --verbose=2 "$app"
     notarized=1
   else
-    echo "==> no notarization credentials: signed but NOT notarized"
+    echo "==> no notarization method set: signed but NOT notarized"
   fi
+elif [ -n "$notary_method" ]; then
+  echo "==> a notarization method is set but APPLE_SIGNING_IDENTITY is not: ad hoc build, NOT notarized"
 fi
 
 # 5. Smoke test of the built app (temporary data, test Keychain service,
@@ -290,7 +352,8 @@ ln -s /Applications "$dmgroot/Applications"
 hdiutil create -quiet -volname "$name $version" -srcfolder "$dmgroot" -fs HFS+ -format UDZO "$dmg"
 if [ -n "$identity" ]; then
   codesign --force --timestamp --sign "$identity" "$dmg"
-  if [ "$notarized" = 1 ] && notarize "$dmg"; then
+  if [ "$notarized" = 1 ]; then
+    notarize "$dmg"
     xcrun stapler staple "$dmg"
   fi
 fi
