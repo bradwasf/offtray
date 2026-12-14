@@ -29,7 +29,7 @@ use crate::config::{
 use crate::endpoints::{AUTH_PATH, GoogleEndpoints, REVOKE_PATH};
 use crate::errors::oauth_error;
 use crate::http::{HttpClient, HttpRequest};
-use crate::tokens::token_request;
+use crate::tokens::{TokenGrant, token_request};
 
 /// Pending flows older than this are refused by `complete`.
 const PENDING_TTL_MS: i64 = 30 * 60 * 1000;
@@ -239,13 +239,12 @@ impl ProviderOAuthFlow for GmailOAuthFlow {
                 "pending",
             ));
         }
-        if self
+        let age_ms = self
             .clock
             .now()
             .as_millis()
-            .saturating_sub(pending.created_at)
-            > PENDING_TTL_MS
-        {
+            .saturating_sub(pending.created_at);
+        if age_ms > PENDING_TTL_MS {
             return Err(bad_request(
                 "The sign-in attempt expired. Start again.",
                 "pending-expired",
@@ -257,21 +256,7 @@ impl ProviderOAuthFlow for GmailOAuthFlow {
                 "code",
             ));
         }
-        let mut form = vec![
-            ("grant_type", "authorization_code"),
-            ("code", code),
-            ("code_verifier", pending.code_verifier.as_str()),
-            ("client_id", pending.client_id.as_str()),
-            ("redirect_uri", pending.redirect_uri.as_str()),
-        ];
-        if let Some(secret) = pending.client_secret.as_deref() {
-            form.push(("client_secret", secret));
-        }
-        let grant = token_request(&self.http, &self.endpoints, &form, self.timeout, cancel)
-            .await
-            .inspect_err(|e| {
-                warn!(op = "oauth_exchange", category = ?e.category, diagnostic = e.diagnostic.as_deref().unwrap_or(""), "code exchange failed");
-            })?;
+        let grant = self.redeem(&pending, code, cancel).await?;
         let scopes = grant.scopes.clone().unwrap_or_default();
         if !scopes.iter().any(|s| s == GMAIL_MODIFY_SCOPE) {
             self.revoke_quietly(&grant.access_token).await;
@@ -293,6 +278,7 @@ impl ProviderOAuthFlow for GmailOAuthFlow {
             &grant.access_token,
             self.timeout,
             cancel,
+            self.clock.as_ref(),
         )
         .await?;
         let email = profile.email_address.trim().to_owned();
@@ -328,10 +314,48 @@ impl ProviderOAuthFlow for GmailOAuthFlow {
 }
 
 impl GmailOAuthFlow {
+    /// Exchanges the authorization code at the token endpoint.
+    async fn redeem(
+        &self,
+        pending: &Pending,
+        code: &str,
+        cancel: &CancellationToken,
+    ) -> Result<TokenGrant, ProviderError> {
+        let mut form = vec![
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("code_verifier", pending.code_verifier.as_str()),
+            ("client_id", pending.client_id.as_str()),
+            ("redirect_uri", pending.redirect_uri.as_str()),
+        ];
+        if let Some(secret) = pending.client_secret.as_deref() {
+            form.push(("client_secret", secret));
+        }
+        token_request(
+            &self.http,
+            &self.endpoints,
+            &form,
+            self.timeout,
+            cancel,
+            self.clock.as_ref(),
+        )
+        .await
+        .inspect_err(|e| {
+            warn!(op = "oauth_exchange", category = ?e.category, diagnostic = e.diagnostic.as_deref().unwrap_or(""), "code exchange failed");
+        })
+    }
+
     async fn revoke_quietly(&self, token: &str) {
         let cancel = CancellationToken::new();
-        if let Err(e) =
-            revoke_token(&self.http, &self.endpoints, token, self.timeout, &cancel).await
+        if let Err(e) = revoke_token(
+            &self.http,
+            &self.endpoints,
+            token,
+            self.timeout,
+            &cancel,
+            self.clock.as_ref(),
+        )
+        .await
         {
             warn!(op = "oauth_revoke", category = ?e.category, "revoking an unusable grant failed");
         }
@@ -345,6 +369,7 @@ pub(crate) async fn revoke_token(
     token: &str,
     timeout: Duration,
     cancel: &CancellationToken,
+    clock: &dyn Clock,
 ) -> Result<(), ProviderError> {
     let body = form_urlencoded::Serializer::new(String::new())
         .append_pair("token", token)
@@ -369,7 +394,12 @@ pub(crate) async fn revoke_token(
     match response.status {
         // 400: already invalid, nothing left to revoke.
         200..=299 | 400 => Ok(()),
-        s => Err(oauth_error(s, &response.headers, &response.body)),
+        s => Err(oauth_error(
+            s,
+            &response.headers,
+            &response.body,
+            clock.now(),
+        )),
     }
 }
 

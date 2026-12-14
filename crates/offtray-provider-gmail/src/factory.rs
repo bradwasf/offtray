@@ -55,6 +55,7 @@ pub struct GmailProviderFactory {
     runtime: RuntimeOptions,
     http: Arc<HttpClient>,
     oauth: GmailOAuthFlow,
+    clock: Arc<dyn offtray_contracts::provider::Clock>,
 }
 
 impl Default for GmailProviderFactory {
@@ -87,13 +88,14 @@ impl GmailProviderFactory {
         let oauth = GmailOAuthFlow::new(
             Arc::clone(&http),
             endpoints,
-            clock,
+            Arc::clone(&clock),
             runtime.timeouts.request,
         );
         Self {
             runtime,
             http,
             oauth,
+            clock,
         }
     }
 
@@ -126,6 +128,7 @@ impl GmailProviderFactory {
             &creds.refresh_token,
             self.runtime.timeouts.request,
             cancel,
+            self.clock.as_ref(),
         )
         .await
     }
@@ -157,6 +160,7 @@ impl GmailProviderFactory {
             &form,
             self.runtime.timeouts.request,
             &ctx.cancel,
+            ctx.clock.as_ref(),
         )
         .await?;
         creds.access_token = Some(grant.access_token.clone());
@@ -216,6 +220,7 @@ impl ProviderFactory for GmailProviderFactory {
             &token,
             self.runtime.timeouts.request,
             &ctx.cancel,
+            ctx.clock.as_ref(),
         )
         .await?;
         if !profile

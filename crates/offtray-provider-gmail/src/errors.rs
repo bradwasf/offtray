@@ -3,9 +3,10 @@
 //! `oauth:<error>` with the reason reduced to `[A-Za-z0-9_]` (Google's
 //! reason codes). Response text is never copied into errors or logs.
 
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, UNIX_EPOCH};
 
 use hyper::header::{HeaderMap, RETRY_AFTER};
+use offtray_contracts::Instant;
 use offtray_contracts::provider::ProviderError;
 use serde_json::Value;
 
@@ -32,14 +33,18 @@ pub(crate) fn safe_code(code: &str) -> String {
 pub(crate) const MAX_RETRY_AFTER: Duration = Duration::from_mins(15);
 
 /// `Retry-After` as delta seconds or an HTTP date, at most [`MAX_RETRY_AFTER`].
-pub(crate) fn retry_after(headers: &HeaderMap) -> Option<Duration> {
+/// An HTTP date is measured from `now`, the injected clock's time.
+pub(crate) fn retry_after(headers: &HeaderMap, now: Instant) -> Option<Duration> {
     let value = headers.get(RETRY_AFTER)?.to_str().ok()?.trim();
     let d = if let Ok(secs) = value.parse::<u64>() {
         Duration::from_secs(secs)
     } else {
         let at = httpdate::parse_http_date(value).ok()?;
-        at.duration_since(SystemTime::now())
-            .unwrap_or(Duration::ZERO)
+        let at_ms = at
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+        let wait_ms = u64::try_from(at_ms.saturating_sub(now.as_millis())).unwrap_or(0);
+        Duration::from_millis(wait_ms)
     };
     Some(d.min(MAX_RETRY_AFTER))
 }
@@ -90,6 +95,7 @@ pub(crate) fn api_error(
     headers: &HeaderMap,
     body: &[u8],
     not_found: NotFoundAs,
+    now: Instant,
 ) -> ProviderError {
     let reason = google_reason(body);
     let diag = match &reason {
@@ -106,7 +112,7 @@ pub(crate) fn api_error(
         ),
         403 if is(&RATE_REASONS) => ProviderError::rate_limited(
             "Gmail is limiting requests for this account.",
-            retry_after(headers),
+            retry_after(headers, now),
         ),
         403 if reason.as_deref() == Some("domainPolicy") => ProviderError::permanent(
             "The Google Workspace administrator does not allow this app to access Gmail.",
@@ -124,7 +130,7 @@ pub(crate) fn api_error(
         409 | 412 => ProviderError::conflict("The Gmail state changed."),
         429 => ProviderError::rate_limited(
             "Gmail is limiting requests for this account.",
-            retry_after(headers),
+            retry_after(headers, now),
         ),
         500..=599 => ProviderError::transient("Gmail is temporarily unavailable."),
         _ => ProviderError::permanent("Gmail refused the request."),
@@ -133,7 +139,12 @@ pub(crate) fn api_error(
 }
 
 /// Maps an error of the OAuth token endpoint (`{"error": "...", "error_description": "..."}`).
-pub(crate) fn oauth_error(status: u16, headers: &HeaderMap, body: &[u8]) -> ProviderError {
+pub(crate) fn oauth_error(
+    status: u16,
+    headers: &HeaderMap,
+    body: &[u8],
+    now: Instant,
+) -> ProviderError {
     let parsed: Option<Value> = serde_json::from_slice(body).ok();
     let code = parsed
         .as_ref()
@@ -166,7 +177,7 @@ pub(crate) fn oauth_error(status: u16, headers: &HeaderMap, body: &[u8]) -> Prov
         _ => match status {
             429 => ProviderError::rate_limited(
                 "Google is limiting sign-in requests.",
-                retry_after(headers),
+                retry_after(headers, now),
             ),
             500..=599 => ProviderError::transient("Google sign-in is temporarily unavailable."),
             300..=399 => ProviderError::permanent(
@@ -184,23 +195,45 @@ mod tests {
 
     use super::*;
 
-    #[test]
+    /// A fixed injected time (2027-01-15T08:00:00Z), far from the test
+    /// machine's clock.
+    const NOW_MS: u64 = 1_800_000_000_000;
+    #[allow(clippy::cast_possible_wrap)]
+    const NOW: Instant = match Instant::from_millis(NOW_MS as i64) {
+        Ok(at) => at,
+        Err(_) => Instant::UNIX_EPOCH,
+    };
+
+    /// An HTTP date `offset_secs` from [`NOW`].
     #[allow(clippy::unwrap_used)]
-    fn retry_after_is_capped() {
+    fn http_date(offset_secs: i64) -> hyper::header::HeaderValue {
+        let now = UNIX_EPOCH + Duration::from_millis(NOW_MS);
+        let offset = Duration::from_secs(offset_secs.unsigned_abs());
+        let at = if offset_secs < 0 {
+            now - offset
+        } else {
+            now + offset
+        };
+        hyper::header::HeaderValue::from_str(&httpdate::fmt_http_date(at)).unwrap()
+    }
+
+    #[test]
+    fn retry_after_is_capped_and_measured_from_the_injected_clock() {
         let mut h = HeaderMap::new();
         h.insert(
             RETRY_AFTER,
             hyper::header::HeaderValue::from_static("86400"),
         );
-        assert_eq!(retry_after(&h), Some(MAX_RETRY_AFTER));
-        let far = httpdate::fmt_http_date(SystemTime::now() + Duration::from_hours(48));
-        h.insert(
-            RETRY_AFTER,
-            hyper::header::HeaderValue::from_str(&far).unwrap(),
-        );
-        assert_eq!(retry_after(&h), Some(MAX_RETRY_AFTER));
+        assert_eq!(retry_after(&h, NOW), Some(MAX_RETRY_AFTER));
+        h.insert(RETRY_AFTER, http_date(48 * 3600));
+        assert_eq!(retry_after(&h, NOW), Some(MAX_RETRY_AFTER));
+        // 90 s after the injected time, whatever the system clock says.
+        h.insert(RETRY_AFTER, http_date(90));
+        assert_eq!(retry_after(&h, NOW), Some(Duration::from_secs(90)));
+        h.insert(RETRY_AFTER, http_date(-90));
+        assert_eq!(retry_after(&h, NOW), Some(Duration::ZERO));
         h.insert(RETRY_AFTER, hyper::header::HeaderValue::from_static("7"));
-        assert_eq!(retry_after(&h), Some(Duration::from_secs(7)));
+        assert_eq!(retry_after(&h, NOW), Some(Duration::from_secs(7)));
     }
 
     fn body(reason: &str) -> Vec<u8> {
@@ -230,18 +263,18 @@ mod tests {
             (400, "badRequest", ErrorCategory::Permanent),
         ];
         for (status, reason, category) in cases {
-            let e = api_error(status, &h, &body(reason), NotFoundAs::NotFound);
+            let e = api_error(status, &h, &body(reason), NotFoundAs::NotFound, NOW);
             assert_eq!(e.category, category, "{status} {reason}");
             assert_eq!(
                 e.diagnostic.as_deref(),
                 Some(format!("http:{status}:{reason}").as_str())
             );
         }
-        let e = api_error(429, &h, b"", NotFoundAs::NotFound);
+        let e = api_error(429, &h, b"", NotFoundAs::NotFound, NOW);
         assert_eq!(e.retry_after, Some(Duration::from_secs(7)));
-        let e = api_error(404, &h, b"", NotFoundAs::InvalidCursor);
+        let e = api_error(404, &h, b"", NotFoundAs::InvalidCursor, NOW);
         assert_eq!(e.category, ErrorCategory::InvalidCursor);
-        let e = api_error(302, &h, b"", NotFoundAs::NotFound);
+        let e = api_error(302, &h, b"", NotFoundAs::NotFound, NOW);
         assert_eq!(e.category, ErrorCategory::Permanent);
     }
 
@@ -252,6 +285,7 @@ mod tests {
             400,
             &HeaderMap::new(),
             br#"{"error":"invalid_grant","error_subtype":"invalid_rapt"}"#,
+            NOW,
         );
         assert_eq!(e.category, ErrorCategory::Auth);
         assert_eq!(

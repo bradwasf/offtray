@@ -4,9 +4,10 @@
 //! reduced to `[A-Za-z0-9_]`. Response text (`message`,
 //! `error_description`) is never copied into errors or logs.
 
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, UNIX_EPOCH};
 
 use hyper::header::{HeaderMap, RETRY_AFTER};
+use offtray_contracts::Instant;
 use offtray_contracts::provider::ProviderError;
 use serde_json::Value;
 
@@ -33,14 +34,18 @@ pub(crate) fn safe_code(code: &str) -> String {
 pub(crate) const MAX_RETRY_AFTER: Duration = Duration::from_mins(15);
 
 /// `Retry-After` as delta seconds or an HTTP date, at most [`MAX_RETRY_AFTER`].
-pub(crate) fn retry_after(headers: &HeaderMap) -> Option<Duration> {
+/// An HTTP date is measured from `now`, the injected clock's time.
+pub(crate) fn retry_after(headers: &HeaderMap, now: Instant) -> Option<Duration> {
     let value = headers.get(RETRY_AFTER)?.to_str().ok()?.trim();
     let d = if let Ok(secs) = value.parse::<u64>() {
         Duration::from_secs(secs)
     } else {
         let at = httpdate::parse_http_date(value).ok()?;
-        at.duration_since(SystemTime::now())
-            .unwrap_or(Duration::ZERO)
+        let at_ms = at
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+        let wait_ms = u64::try_from(at_ms.saturating_sub(now.as_millis())).unwrap_or(0);
+        Duration::from_millis(wait_ms)
     };
     Some(d.min(MAX_RETRY_AFTER))
 }
@@ -75,10 +80,10 @@ const ACCESS_CODES: [&str; 4] = [
     "ErrorInsufficientPermissionsInAccessToken",
 ];
 
-fn throttled(headers: &HeaderMap) -> ProviderError {
+fn throttled(headers: &HeaderMap, now: Instant) -> ProviderError {
     ProviderError::rate_limited(
         "Microsoft is limiting requests for this mailbox.",
-        retry_after(headers),
+        retry_after(headers, now),
     )
 }
 
@@ -88,6 +93,7 @@ pub(crate) fn api_error(
     headers: &HeaderMap,
     body: &[u8],
     kind: CallKind,
+    now: Instant,
 ) -> ProviderError {
     let code = graph_code(body);
     let diag = match &code {
@@ -125,8 +131,8 @@ pub(crate) fn api_error(
         404 | 410 => ProviderError::not_found("The item no longer exists in the mailbox."),
         409 | 412 => ProviderError::conflict("The mailbox changed."),
         413 => ProviderError::permanent("The message is too large for Microsoft Graph."),
-        429 => throttled(headers),
-        503 if retry_after(headers).is_some() => throttled(headers),
+        429 => throttled(headers, now),
+        503 if retry_after(headers, now).is_some() => throttled(headers, now),
         507 => ProviderError::permanent("The mailbox is full."),
         500..=599 => ProviderError::transient("Microsoft Graph is temporarily unavailable."),
         _ => ProviderError::permanent("Microsoft Graph refused the request."),
@@ -153,7 +159,12 @@ fn aadsts(v: &Value) -> Option<u64> {
 /// Maps an error of the token endpoint
 /// (`{"error", "error_description", "error_codes": [...]}`).
 #[allow(clippy::too_many_lines)] // one arm per documented AADSTS code
-pub(crate) fn oauth_error(status: u16, headers: &HeaderMap, body: &[u8]) -> ProviderError {
+pub(crate) fn oauth_error(
+    status: u16,
+    headers: &HeaderMap,
+    body: &[u8],
+    now: Instant,
+) -> ProviderError {
     let parsed: Option<Value> = serde_json::from_slice(body).ok();
     let code = parsed
         .as_ref()
@@ -215,7 +226,7 @@ pub(crate) fn oauth_error(status: u16, headers: &HeaderMap, body: &[u8]) -> Prov
         _ => match status {
             429 => ProviderError::rate_limited(
                 "Microsoft is limiting sign-in requests.",
-                retry_after(headers),
+                retry_after(headers, now),
             ),
             500..=599 => ProviderError::transient("Microsoft sign-in is temporarily unavailable."),
             300..=399 => ProviderError::permanent(
@@ -233,23 +244,45 @@ mod tests {
 
     use super::*;
 
-    #[test]
+    /// A fixed injected time (2027-01-15T08:00:00Z), far from the test
+    /// machine's clock.
+    const NOW_MS: u64 = 1_800_000_000_000;
+    #[allow(clippy::cast_possible_wrap)]
+    const NOW: Instant = match Instant::from_millis(NOW_MS as i64) {
+        Ok(at) => at,
+        Err(_) => Instant::UNIX_EPOCH,
+    };
+
+    /// An HTTP date `offset_secs` from [`NOW`].
     #[allow(clippy::unwrap_used)]
-    fn retry_after_is_capped() {
+    fn http_date(offset_secs: i64) -> hyper::header::HeaderValue {
+        let now = UNIX_EPOCH + Duration::from_millis(NOW_MS);
+        let offset = Duration::from_secs(offset_secs.unsigned_abs());
+        let at = if offset_secs < 0 {
+            now - offset
+        } else {
+            now + offset
+        };
+        hyper::header::HeaderValue::from_str(&httpdate::fmt_http_date(at)).unwrap()
+    }
+
+    #[test]
+    fn retry_after_is_capped_and_measured_from_the_injected_clock() {
         let mut h = HeaderMap::new();
         h.insert(
             RETRY_AFTER,
             hyper::header::HeaderValue::from_static("86400"),
         );
-        assert_eq!(retry_after(&h), Some(MAX_RETRY_AFTER));
-        let far = httpdate::fmt_http_date(SystemTime::now() + Duration::from_hours(48));
-        h.insert(
-            RETRY_AFTER,
-            hyper::header::HeaderValue::from_str(&far).unwrap(),
-        );
-        assert_eq!(retry_after(&h), Some(MAX_RETRY_AFTER));
+        assert_eq!(retry_after(&h, NOW), Some(MAX_RETRY_AFTER));
+        h.insert(RETRY_AFTER, http_date(48 * 3600));
+        assert_eq!(retry_after(&h, NOW), Some(MAX_RETRY_AFTER));
+        // 90 s after the injected time, whatever the system clock says.
+        h.insert(RETRY_AFTER, http_date(90));
+        assert_eq!(retry_after(&h, NOW), Some(Duration::from_secs(90)));
+        h.insert(RETRY_AFTER, http_date(-90));
+        assert_eq!(retry_after(&h, NOW), Some(Duration::ZERO));
         h.insert(RETRY_AFTER, hyper::header::HeaderValue::from_static("7"));
-        assert_eq!(retry_after(&h), Some(Duration::from_secs(7)));
+        assert_eq!(retry_after(&h, NOW), Some(Duration::from_secs(7)));
     }
 
     fn body(code: &str) -> Vec<u8> {
@@ -349,11 +382,11 @@ mod tests {
             (302, "", CallKind::Normal, &none, ErrorCategory::Permanent),
         ];
         for (status, code, kind, headers, category) in cases {
-            let e = api_error(status, headers, &body(code), kind);
+            let e = api_error(status, headers, &body(code), kind, NOW);
             assert_eq!(e.category, category, "{status} {code}");
             assert!(!e.message.contains("secret"));
         }
-        let e = api_error(429, &h, b"", CallKind::Normal);
+        let e = api_error(429, &h, b"", CallKind::Normal, NOW);
         assert_eq!(e.retry_after, Some(Duration::from_secs(7)));
         assert_eq!(e.diagnostic.as_deref(), Some("http:429"));
     }
@@ -364,6 +397,7 @@ mod tests {
             400,
             &HeaderMap::new(),
             br#"{"error":"invalid_grant","error_description":"AADSTS70008: expired <x>","error_codes":[70008]}"#,
+            NOW,
         );
         assert_eq!(e.category, ErrorCategory::Auth);
         assert_eq!(
@@ -374,6 +408,7 @@ mod tests {
             400,
             &HeaderMap::new(),
             br#"{"error":"invalid_request","error_description":"AADSTS9002331: x"}"#,
+            NOW,
         );
         assert_eq!(e.category, ErrorCategory::Auth);
         assert!(e.message.contains("consumers"));
@@ -381,9 +416,10 @@ mod tests {
             400,
             &HeaderMap::new(),
             br#"{"error":"invalid_grant","error_codes":[53003]}"#,
+            NOW,
         );
         assert_eq!(e.category, ErrorCategory::Permanent);
-        let e = oauth_error(503, &HeaderMap::new(), b"<html>");
+        let e = oauth_error(503, &HeaderMap::new(), b"<html>", NOW);
         assert_eq!(e.category, ErrorCategory::Transient);
         assert_eq!(safe_code("bad code<script>"), "badcodescript");
     }
