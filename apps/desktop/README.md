@@ -346,7 +346,8 @@ extra contract message is needed.
 
 ## Packaging and signing
 
-`scripts/build.sh [--server PATH | --stub] [--out DIR] [--no-smoke]`:
+`scripts/build.sh [--server PATH | --stub] [--out DIR] [--no-smoke]` (what
+`make desktop` runs):
 
 1. sidecar: by default the **real server**, built with the web UI embedded
    through the repository's `scripts/build-release.sh` (path-remapped,
@@ -437,11 +438,43 @@ neither, a Developer ID build is signed but not notarized. `build.sh`
 removes all of these variables from the environment of every process it
 starts.
 
-In the release workflow (`.github/workflows/release.yml`) the protected
-`release` environment holds the key as `APPLE_API_KEY_ID`,
+Distributable builds come from the release workflow
+(`.github/workflows/release.yml`, started by hand with kind `release`),
+which splits the build from the signing so that the Developer ID never
+shares a machine with code from the build (security review N-2):
+
+- job `build` has no environment and no secrets. It installs the
+  dependencies and runs every build, then
+  `build.sh --unsigned-release --server PATH`: steps 1-4 and 6 above, with the
+  app stamped `release` (no "local development build" in the About panel)
+  but signed ad hoc, no notarization and no DMG, written to
+  `<out>/Offtray-<version>-arm64-unsigned/Offtray.app`. It refuses any
+  signing or notarization setting. The job uploads the app and the unsigned
+  server as one zip and passes its SHA-256 as a job output.
+- job `sign` (the protected `release` environment) checks the zip against
+  that hash, imports the Developer ID certificate into a temporary keychain
+  with the private key non-extractable (`security import -x`) and the
+  `.p12` password on a descriptor only (`openssl pkcs12 -passin fd:3`, never
+  `security import -P`), signs the standalone server, then runs
+  `build.sh --sign-only APP --out DIR`. That mode runs no pnpm, cargo, rustc
+  or tauri: it checks that APP is this app at this version stamped
+  `release`, checks its build paths, signs it inside out, notarizes and
+  staples it, then builds, signs, notarizes and staples the DMG. It refuses
+  to run without both `APPLE_SIGNING_IDENTITY` and a notarization method, so
+  a release build is never signed but not notarized. An `always()` step
+  deletes the keychain and the notarization key, and only then
+  `build.sh --smoke-only APP` runs the smoke test on the signed, stapled app
+  (the one inside the DMG). Only after that is the build labelled
+  `release`, which the manifest-signing job requires.
+
+The `release` environment must define all six Apple secrets for such a run:
+`APPLE_CERTIFICATE` (base64 of the `.p12`), `APPLE_CERTIFICATE_PASSWORD`,
+`APPLE_SIGNING_IDENTITY`, and the API key as `APPLE_API_KEY_ID`,
 `APPLE_API_ISSUER_ID` and `APPLE_API_KEY_P8_BASE64` (`base64 -i
-AuthKey_<key id>.p8`). The build step writes the key to an owner-only file
-under `$RUNNER_TEMP` and an `always()` step deletes it.
+AuthKey_<key id>.p8`); `sign` fails if any is missing. It writes the key to
+an owner-only file under `$RUNNER_TEMP`, deleted by the `always()` step.
+Kind `development` (the default) runs only `build`, with the `make desktop`
+path: ad hoc, labelled not for distribution.
 
 This path (timestamped signature, `notarytool submit --wait`, `stapler
 staple`, `spctl --assess`) is written but has **not been run**: there is no

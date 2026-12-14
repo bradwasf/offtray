@@ -195,8 +195,11 @@ Follow-ups from the re-verification of those fixes (same report):
 - N-1: many networks holding half-sent requests can no longer evict every new
   connection: a connection counts as busy only once its request has arrived,
   and a newly accepted one is spared for a few seconds.
-- N-2, N-3: the Apple signing and notarization secrets reach only the release
-  steps that use them, and the release signing key never shares a job with a
+- N-2, N-3: Developer ID signing and notarization run in a release job of
+  their own that builds nothing: the build job has no secrets and hands over
+  the app with a checksum; the certificate is imported non-extractable
+  without its password on a command line; a release build is never signed
+  without being notarized; the release signing key never shares a job with a
   build.
 - G-01: a Microsoft draft whose version cannot be confirmed is kept rather
   than deleted without a precondition.

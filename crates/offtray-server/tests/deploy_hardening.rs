@@ -2,7 +2,8 @@
 //! `.dockerignore`), the Compose example (`deploy/container/compose.yaml`),
 //! the systemd unit (`deploy/systemd/offtray.service`), the container jobs of
 //! the release workflow, and the notarization path of the release workflow
-//! and the desktop build script (`apps/desktop/scripts/build.sh`). They keep
+//! and the desktop build script (`apps/desktop/scripts/build.sh`), and the
+//! split of the release build from Developer ID signing. They keep
 //! the secure defaults from silently eroding: a loopback-only port, a
 //! read-only root filesystem, dropped capabilities, a non-root user, keys
 //! outside the data volume, pinned base images and actions, the sandboxing
@@ -606,6 +607,24 @@ fn systemd_unit_is_hardened() {
 
 /* -------------------------------------------------------- release workflow */
 
+/// The jobs of a workflow by name: two-space keys under `jobs:`.
+fn workflow_jobs(text: &str) -> BTreeMap<String, String> {
+    let jobs_at = text.find("\njobs:\n").unwrap();
+    let mut jobs: BTreeMap<String, String> = BTreeMap::new();
+    let mut current = None;
+    for line in text[jobs_at + 7..].lines() {
+        if line.starts_with("  ") && !line.starts_with("   ") && line.trim_end().ends_with(':') {
+            current = Some(line.trim().trim_end_matches(':').to_owned());
+        }
+        if let Some(job) = &current {
+            let body = jobs.entry(job.clone()).or_default();
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    jobs
+}
+
 #[test]
 fn release_workflow_container_jobs_are_minimal_and_pinned() {
     let text = read(".github/workflows/release.yml");
@@ -620,20 +639,8 @@ fn release_workflow_container_jobs_are_minimal_and_pinned() {
         assert!(is_hex(sha, 40), "{action} not pinned by SHA");
         assert_ne!(comment, "");
     }
-    // Split into jobs: two-space keys under `jobs:`.
     let jobs_at = text.find("\njobs:\n").unwrap();
-    let mut jobs: BTreeMap<String, String> = BTreeMap::new();
-    let mut current = None;
-    for line in text[jobs_at + 7..].lines() {
-        if line.starts_with("  ") && !line.starts_with("   ") && line.trim_end().ends_with(':') {
-            current = Some(line.trim().trim_end_matches(':').to_owned());
-        }
-        if let Some(job) = &current {
-            let body = jobs.entry(job.clone()).or_default();
-            body.push_str(line);
-            body.push('\n');
-        }
-    }
+    let jobs = workflow_jobs(&text);
     for (job, body) in &jobs {
         let writes_packages = body.contains("packages: write");
         let is_container = job.starts_with("container");
@@ -745,24 +752,10 @@ fn notarization_never_puts_a_secret_on_a_command_line() {
             "release.yml must not mention {banned}"
         );
     }
-    assert!(workflow.contains("\non:\n  workflow_dispatch:\n\npermissions:"));
-    let build_at = workflow.find("\n  build:\n").unwrap();
-    let build_end = workflow[build_at + 1..].find("\n  attest:\n").unwrap() + build_at + 1;
-    let build = &workflow[build_at..build_end];
-    let preamble = &build[..build.find("\n    steps:\n").unwrap()];
-    assert!(
-        !preamble
-            .lines()
-            .any(|l| !l.trim_start().starts_with('#') && l.contains("secrets.")),
-        "no secret at job level"
-    );
-    let steps = job_steps(build);
-    let named = |name: &str| {
-        steps
-            .iter()
-            .position(|s| s.starts_with(&format!("      - name: {name}\n")))
-            .unwrap_or_else(|| panic!("step {name}"))
-    };
+    let jobs = workflow_jobs(&workflow);
+    let sign = &jobs["sign"];
+    let steps = job_steps(sign);
+    let named = |name: &str| step_index(&steps, name);
     for secret in [
         "APPLE_API_KEY_ID",
         "APPLE_API_ISSUER_ID",
@@ -775,23 +768,27 @@ fn notarization_never_puts_a_secret_on_a_command_line() {
         assert_eq!(
             users,
             vec![
-                named("Decide signing mode"),
-                named("Build the desktop app and DMG")
+                named("Require every signing and notarization secret"),
+                named("Sign, notarize and staple the app and the DMG")
             ],
             "{secret}"
         );
-        // The mode step only learns whether it is set.
-        let mode = &steps[named("Decide signing mode")];
+        // The check step only learns whether it is set.
+        let check = &steps[named("Require every signing and notarization secret")];
         assert_eq!(
-            mode.matches(&reference).count(),
-            mode.matches(&format!("{reference} != ''")).count()
+            check.matches(&reference).count(),
+            check.matches(&format!("{reference} != ''")).count()
         );
+        // No other job sees it.
+        for (job, body) in &jobs {
+            if job != "sign" {
+                assert!(!body.contains(&reference), "{job}: {secret}");
+            }
+        }
     }
-    let build_step_at = named("Build the desktop app and DMG");
+    let build_step_at = named("Sign, notarize and staple the app and the DMG");
     let build_step = &steps[build_step_at];
-    assert!(build_step.contains(
-        "APPLE_API_KEY_P8_BASE64: ${{ steps.mode.outputs.notarize == 'true' && secrets.APPLE_API_KEY_P8_BASE64 || '' }}"
-    ));
+    assert!(build_step.contains("APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}"));
     let key_dir = "\"$RUNNER_TEMP/notary-key\"";
     assert!(build_step.contains(&format!("key_dir={key_dir}")));
     assert!(build_step.contains("umask 077"));
@@ -808,5 +805,314 @@ fn notarization_never_puts_a_secret_on_a_command_line() {
     let cleanup = &steps[build_step_at + 1];
     assert!(cleanup.contains("if: always()\n"), "{cleanup}");
     assert!(cleanup.contains(&format!("rm -rf {key_dir}")), "{cleanup}");
-    assert_eq!(workflow.matches("notary-key").count(), 2);
+    assert_eq!(workflow.matches("notary-key").count(), 3);
+}
+
+/// Index of the step called `name`.
+fn step_index(steps: &[String], name: &str) -> usize {
+    steps
+        .iter()
+        .position(|s| s.starts_with(&format!("      - name: {name}\n")))
+        .unwrap_or_else(|| panic!("step {name}"))
+}
+
+/// The lines of a job that are not comments.
+fn code_lines(job: &str) -> Vec<&str> {
+    job.lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .collect()
+}
+
+/// Security review N-2: the Developer ID must never share a machine with the
+/// build. Job `build` (no environment, no secrets) runs every third-party
+/// build step; job `sign` holds the Apple secrets and runs no package
+/// manager or compiler, gets the build as one archive whose hash comes from
+/// `build`'s outputs, and smoke-tests the signed app only after the keychain
+/// and the notarization key are gone.
+#[test]
+fn release_signing_runs_in_a_job_without_build_tools() {
+    let workflow = read(".github/workflows/release.yml");
+    assert!(workflow.contains("\non:\n  workflow_dispatch:\n    inputs:\n      kind:\n"));
+    assert!(
+        workflow.contains(
+            "          - development\n          - release\n        default: development\n"
+        )
+    );
+    assert!(!workflow.contains("\n  push:") && !workflow.contains("\n  pull_request:"));
+    let jobs = workflow_jobs(&workflow);
+
+    // build: no environment, no secret at all.
+    let build = &jobs["build"];
+    for line in code_lines(build) {
+        assert!(!line.contains("secrets."), "build: {line}");
+        assert!(
+            !line.trim_start().starts_with("environment:"),
+            "build: {line}"
+        );
+    }
+    assert!(build.contains("scripts/build-release.sh"));
+    assert!(build.contains("pnpm install --frozen-lockfile"));
+    assert!(build.contains("apps/desktop/scripts/build.sh --unsigned-release "));
+    assert!(build.contains("      unsigned_sha256: ${{ steps.unsigned.outputs.sha256 }}\n"));
+    let build_steps = job_steps(build);
+    let package = &build_steps[step_index(&build_steps, "Package the unsigned release build")];
+    assert!(package.contains("        id: unsigned\n"));
+    assert!(
+        package.contains(
+            "sum=\"$(shasum -a 256 \"$handoff/unsigned-release.zip\" | cut -d ' ' -f 1)\""
+        )
+    );
+    assert!(package.contains("echo \"sha256=$sum\" >> \"$GITHUB_OUTPUT\""));
+    // The hand-off artifact is not a release artifact.
+    assert!(build.contains("          name: unsigned-release-build\n"));
+    assert!(!"unsigned-release-build".starts_with("offtray-macos-arm64-"));
+
+    // sign: the release environment, after build, release runs only.
+    let sign = &jobs["sign"];
+    assert!(sign.contains("    needs: build\n"));
+    assert!(sign.contains("    if: inputs.kind == 'release'\n"));
+    assert!(sign.contains("    environment: release\n"));
+    let preamble = &sign[..sign.find("\n    steps:\n").unwrap()];
+    assert!(
+        !code_lines(preamble).iter().any(|l| l.contains("secrets.")),
+        "no secret at job level"
+    );
+    // No package manager, compiler, build script or toolchain action.
+    for line in code_lines(sign) {
+        let words: Vec<&str> = line
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.'))
+            .collect();
+        for tool in [
+            "pnpm", "npm", "npx", "cargo", "rustc", "rustup", "tauri", "corepack", "yarn",
+        ] {
+            assert!(!words.contains(&tool), "sign runs {tool}: {line}");
+        }
+        for banned in [
+            "build-release.sh",
+            "prepare-sidecar.sh",
+            "setup-node",
+            "rust-cache",
+        ] {
+            assert!(!line.contains(banned), "sign: {line}");
+        }
+        if let Some(action) = line.trim_start().strip_prefix("- uses: ") {
+            let action = action.split('@').next().unwrap();
+            assert!(
+                [
+                    "actions/checkout",
+                    "actions/download-artifact",
+                    "actions/upload-artifact"
+                ]
+                .contains(&action),
+                "sign uses {action}"
+            );
+        }
+        if line.contains("apps/desktop/scripts/build.sh") {
+            assert!(
+                line.contains("build.sh --sign-only ") || line.contains("build.sh --smoke-only "),
+                "sign builds: {line}"
+            );
+        }
+    }
+    let steps = job_steps(sign);
+    let at = |name: &str| step_index(&steps, name);
+
+    // Every secret is required: a release is signed AND notarized or fails.
+    let require = &steps[at("Require every signing and notarization secret")];
+    for secret in [
+        "APPLE_SIGNING_IDENTITY",
+        "APPLE_CERTIFICATE",
+        "APPLE_CERTIFICATE_PASSWORD",
+        "APPLE_API_KEY_ID",
+        "APPLE_API_ISSUER_ID",
+        "APPLE_API_KEY_P8_BASE64",
+    ] {
+        assert!(
+            require.contains(&format!("HAVE_{secret}: ${{{{ secrets.{secret} != '' }}}}")),
+            "{secret}"
+        );
+    }
+    assert!(require.contains("exit 1"));
+    // Secrets only in the steps that need them.
+    for (secret, users) in [
+        ("APPLE_CERTIFICATE ", vec!["Import the signing certificate"]),
+        (
+            "APPLE_CERTIFICATE_PASSWORD ",
+            vec!["Import the signing certificate"],
+        ),
+        (
+            "APPLE_SIGNING_IDENTITY ",
+            vec![
+                "Sign the server binary",
+                "Sign, notarize and staple the app and the DMG",
+            ],
+        ),
+    ] {
+        let reference = format!("${{{{ secrets.{secret}}}}}");
+        let found: Vec<usize> = (0..steps.len())
+            .filter(|&i| steps[i].contains(&reference))
+            .collect();
+        let want: Vec<usize> = users.iter().map(|n| at(n)).collect();
+        assert_eq!(found, want, "{secret}");
+    }
+
+    // The archive is checked against build's hash before it is unpacked.
+    let download = steps
+        .iter()
+        .position(|s| {
+            s.contains("actions/download-artifact@") && s.contains("name: unsigned-release-build\n")
+        })
+        .expect("download of the unsigned build");
+    let verify_at = at("Verify the checksum and unpack the unsigned build");
+    assert_eq!(download + 1, verify_at);
+    let verify = &steps[verify_at];
+    assert!(verify.contains("UNSIGNED_SHA256: ${{ needs.build.outputs.unsigned_sha256 }}\n"));
+    assert!(verify.contains("[ -n \"$UNSIGNED_SHA256\" ]"));
+    let check = verify
+        .find("echo \"$UNSIGNED_SHA256  unsigned-release.zip\" | shasum -a 256 --check")
+        .unwrap();
+    let unpack = verify.find("ditto -x -k unsigned-release.zip").unwrap();
+    assert!(check < unpack);
+    assert!(verify_at < at("Import the signing certificate"));
+
+    // The certificate: temporary keychain, private key non-extractable, the
+    // .p12 password on a descriptor only, never on a command line.
+    let import = &steps[at("Import the signing certificate")];
+    assert!(import.contains("unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD\n"));
+    assert!(import.contains("umask 077") && import.contains("mkdir -m 0700 \"$work\""));
+    let imports: Vec<&str> = import
+        .lines()
+        .filter(|l| l.contains("security import"))
+        .collect();
+    assert_eq!(imports.len(), 2, "{imports:?}");
+    for l in &imports {
+        assert!(l.contains("security import /dev/stdin "), "{l}");
+        assert!(!l.contains(" -P"), "a passphrase on the command line: {l}");
+        assert!(!l.contains(" -A"), "any application may use the key: {l}");
+    }
+    assert!(
+        imports
+            .iter()
+            .any(|l| l.contains("-t priv -f openssl -x -T /usr/bin/codesign")),
+        "the private key is imported non-extractable"
+    );
+    assert_eq!(import.matches("-passin fd:3").count(), 2);
+    assert_eq!(
+        import
+            .matches("3< <(printf '%s' \"$certificate_password\")")
+            .count(),
+        2
+    );
+    // The password appears only in the assignment, the descriptors and the
+    // unset; never as an argument of a command.
+    for line in import.lines() {
+        if line.contains("certificate_password") || line.contains("CERTIFICATE_PASSWORD") {
+            let t = line.trim();
+            assert!(
+                t == "APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}"
+                    || t == "certificate_password=\"$APPLE_CERTIFICATE_PASSWORD\""
+                    || t == "3< <(printf '%s' \"$certificate_password\") |"
+                    || t == "unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD"
+                    || t == "unset certificate_password",
+                "the certificate password in `{t}`"
+            );
+        }
+    }
+    for banned in ["pass:", "-passin env", "-passin stdin", "-passin file"] {
+        assert!(!import.contains(banned), "{banned}");
+    }
+    assert!(import.contains("rm -rf \"$work\""));
+
+    // Cleanup right after the signing step, always; then the smoke test of
+    // the signed app with nothing secret left; the label comes last.
+    let sign_step = at("Sign, notarize and staple the app and the DMG");
+    assert!(steps[sign_step].contains("apps/desktop/scripts/build.sh --sign-only \"${apps[0]}\""));
+    let cleanup = &steps[sign_step + 1];
+    assert!(cleanup.contains("if: always()\n"));
+    assert!(cleanup.contains("rm -rf \"$RUNNER_TEMP/notary-key\" \"$RUNNER_TEMP/certificate\""));
+    assert!(cleanup.contains("security delete-keychain \"$RUNNER_TEMP/release.keychain-db\""));
+    let smoke_at = at("Smoke test of the signed app");
+    assert_eq!(smoke_at, sign_step + 2);
+    let smoke = &steps[smoke_at];
+    assert!(!smoke.contains("secrets.") && !smoke.contains("if:"));
+    assert!(smoke.contains("test ! -e \"$RUNNER_TEMP/release.keychain-db\""));
+    assert!(smoke.contains("test ! -e \"$RUNNER_TEMP/notary-key\""));
+    assert!(smoke.contains("apps/desktop/scripts/build.sh --smoke-only \"${apps[0]}\""));
+    let label_at = at("Label the build");
+    assert_eq!(label_at, steps.len() - 1, "the label is set last");
+    assert!(steps[label_at].contains("echo \"label=release\" >> \"$GITHUB_OUTPUT\""));
+    assert!(sign.contains("      label: ${{ steps.label.outputs.label }}\n"));
+    assert_eq!(workflow.matches("label=release").count(), 1);
+    assert!(sign.contains("          name: offtray-macos-arm64-release\n"));
+
+    // Downstream: attestation and manifest signing take sign's artifacts,
+    // the manifest only for a build sign labelled `release`.
+    let attest = &jobs["attest"];
+    assert!(attest.contains("    needs: [build, sign]\n"));
+    assert!(attest.contains("needs.sign.result == 'success'"));
+    assert!(attest.contains("pattern: offtray-macos-arm64-*"));
+    assert!(attest.contains("sha256sum --check SHA256SUMS"));
+    let manifest = &jobs["sign-manifest"];
+    assert!(manifest.contains("    needs: [sign, release-sign-tool]\n"));
+    assert!(
+        manifest.contains(
+            "    if: github.ref_type == 'tag' && needs.sign.outputs.label == 'release'\n"
+        )
+    );
+    assert!(manifest.contains("pattern: offtray-macos-arm64-*"));
+    assert!(manifest.contains("sha256sum --check SHA256SUMS"));
+    assert!(!workflow.contains("needs.build.outputs.label"));
+}
+
+/// build.sh --sign-only and --smoke-only run no build tool, and --sign-only
+/// never signs a release without notarizing it.
+#[test]
+fn build_script_sign_only_mode_builds_nothing() {
+    let script = read("apps/desktop/scripts/build.sh");
+    assert!(script.contains(
+        "    [ -n \"$identity\" ] || { echo \"build: --sign-only needs APPLE_SIGNING_IDENTITY\" >&2; exit 64; }\n    [ -n \"$notary_method\" ] ||\n      notary_fail \"--sign-only needs a notarization method: a release build is never signed without being notarized.\"\n"
+    ));
+    assert!(
+        script.contains("--unsigned-release takes no signing identity and no notarization method")
+    );
+    // The branch that builds is the `else` of the sign-only check; the
+    // smoke-only mode has exited before either.
+    let branch = script
+        .find("\nif [ \"$mode\" = sign-only ]; then\n")
+        .unwrap();
+    let else_at = branch + script[branch..].find("\nelse\n").unwrap();
+    let fi_at = else_at + script[else_at..].find("\nfi\n").unwrap();
+    let smoke_exit = script
+        .find("if [ \"$mode\" = smoke-only ]; then\n  smoke_test \"$(cd \"$input_app\" && pwd -P)\"\n  exit 0\nfi\n")
+        .unwrap();
+    assert!(smoke_exit < branch);
+    let mut offset = 0;
+    for line in script.lines() {
+        let start = offset;
+        offset += line.len() + 1;
+        if line.trim_start().starts_with('#') {
+            continue;
+        }
+        for tool in [
+            "rustc ",
+            "cargo ",
+            "pnpm ",
+            "tauri build",
+            "prepare-sidecar.sh",
+            "build-release.sh",
+        ] {
+            if line.contains(tool) {
+                assert!(
+                    start > else_at && start < fi_at,
+                    "build.sh runs {tool} outside the build branch: {line}"
+                );
+            }
+        }
+    }
+    // The input of --sign-only is this project's release-stamped app.
+    let sign_only = &script[branch..else_at];
+    assert!(sign_only.contains("[ \"$(plist \"$built\" OfftrayBuildKind)\" = release ]"));
+    assert!(sign_only.contains("CFBundleIdentifier"));
+    // --sign-only leaves the smoke test to --smoke-only.
+    assert!(script.contains("if [ \"$smoke\" = 1 ] && [ \"$mode\" != sign-only ]; then"));
 }
