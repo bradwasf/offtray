@@ -123,6 +123,11 @@ once it makes releases. There are no releases yet.
 
 ### Changed
 
+- The release workflow takes a `kind` input (`development` or `release`)
+  instead of signing whenever the secrets happen to be set. A release run
+  needs the Developer ID and an App Store Connect API key
+  (`APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`, `APPLE_API_KEY_P8_BASE64`);
+  `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` are no longer used.
 - Dependencies: `base64` 0.23, `miniz_oxide` 0.9, and in the desktop app
   `getrandom` 0.4 and `libproc` 0.15. Dependabot no longer proposes major
   `@types/node` updates ahead of the Node 24 pin.
@@ -132,6 +137,14 @@ once it makes releases. There are no releases yet.
   bound. Queued and failed provider changes are never pruned.
 
 ### Fixed
+
+- Local AI request outcomes (`ai request done` / `ai request failed`) and
+  the Gmail and Microsoft adapters' connect, send and sign-in outcomes are
+  logged at the default verbosity; the filter used to drop them.
+- Local AI again leaves quoted history out of the text it sends (Gmail and
+  Thunderbird forwards, Outlook replies).
+- The changelog's two Removed sections are one, so the website's release
+  page has unique heading ids.
 
 - The Gmail form no longer tells a desktop-app owner to register the loopback
   redirect URI under "Authorized redirect URIs": a "Desktop app" OAuth client
@@ -203,6 +216,30 @@ Follow-ups from the re-verification of those fixes (same report):
   build.
 - G-01: a Microsoft draft whose version cannot be confirmed is kept rather
   than deleted without a precondition.
+
+Remaining findings and the second re-verification, 2026-12-14 (same report):
+
+- I-1: mail can no longer set Offtray's quote or blocked-image markers, so it
+  cannot hide its own text or fake a blocked image. Sanitized bodies are
+  recomputed once.
+- I-2: absolute-form and authority-form request targets are refused.
+- I-4: testing or adding an IMAP/SMTP account that may reach private network
+  addresses needs a recent sign-in.
+- I-7: a malformed `mailto:` link shows a message instead of failing.
+- I-12: a message marked too expensive to display is tried again after an
+  hour, so a slow moment on a busy host no longer degrades it for good.
+- G-03: `Retry-After` dates are measured from the injected clock.
+- R-1, M-1: at the connection cap the server refuses a newcomer rather than
+  evict a connection younger than 5 s, caps each IPv4 /24 or IPv6 /48 at 128
+  never-signed-in connections, and one address can no longer keep the other
+  devices on its network out.
+- R-4: a Microsoft draft is deleted only with a single entity tag as
+  `If-Match`, never `*` or a list.
+- M-2: the signed release app is smoke-tested in a job without secrets; the
+  `sign` job runs nothing from the build.
+- Notarization uses only an App Store Connect API key or a notarytool
+  Keychain profile; the Apple ID password method is gone.
+- The container image is published only from a release run.
 
 ### Removed
 

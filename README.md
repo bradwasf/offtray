@@ -28,7 +28,9 @@ no OAuth broker and no telemetry. You bring your own hosting.
 >   last verified commit nothing at Medium or above was open. Two later
 >   reviews of the new code (backups, push, local AI, release signing,
 >   container, drafts, Microsoft) found 6 Low and 8 informational issues and
->   nothing above; the fixes are not yet re-verified
+>   nothing above. Their fixes were re-verified independently on 2026-12-11
+>   and 2026-12-14; the last pass found and fixed two Medium issues in the
+>   new fixes, and nothing at Medium or above is open
 >   ([report](docs/security/review-2026-12.md)). This is a review, not a
 >   formal audit.
 > - No continuous integration until the first release: the CI, Security and
