@@ -19,10 +19,21 @@
 //! - **A wall-clock budget.** A request waits at most `body_budget`. A job
 //!   that runs longer is allowed to finish (it cannot be stopped), once: the
 //!   message is recorded as too expensive for this sanitizer version
-//!   (storage `render_blocks`, persistent), every later open answers a
-//!   plain-text fallback at once, and prefetch never retries it. An overrun
-//!   job gives its worker back while another overrun slot is free, so one
-//!   pathological message never monopolises the pool.
+//!   (storage `render_blocks`, persistent), every open in the next
+//!   [`OVERRUN_RETRY_AFTER`] answers a plain-text fallback at once, and
+//!   prefetch never retries it. An overrun job gives its worker back while
+//!   another overrun slot is free, so one pathological message never
+//!   monopolises the pool.
+//! - **Retry after a cool-down.** The budget is wall-clock time, so a benign
+//!   message on a loaded or throttled host can overrun too (review note
+//!   I-12). The record therefore expires (measured on the injected clock):
+//!   an open after [`OVERRUN_RETRY_AFTER`] runs the work again under the
+//!   same budget, through the same single flight. Success removes the
+//!   record; another overrun restarts the cool-down at once. A hostile
+//!   message thus costs at most one budget-overrunning job per cool-down and
+//!   remote-images mode, and only when the owner opens it. Thread CPU time would
+//!   tell load from cost directly, but the standard library does not expose
+//!   it and reading it needs `unsafe` or a new dependency.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -41,6 +52,9 @@ use crate::shared::Shared;
 
 /// How long a failed computation is remembered (not re-run).
 pub const FAILURE_TTL: Duration = Duration::from_secs(30);
+/// How long a message recorded as too expensive is shown as its fallback
+/// before one open may try again (review note I-12; see the module docs).
+pub const OVERRUN_RETRY_AFTER: Duration = Duration::from_hours(1);
 /// Retry hint when the pool is saturated or a body is not ready yet.
 pub const RETRY_AFTER_SECS: u64 = 5;
 

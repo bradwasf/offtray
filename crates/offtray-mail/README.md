@@ -47,7 +47,7 @@ core, which was removed from the tree in `0e3a44c` and remains in git history
 
 | Item                                                                                                                                                                                                                                                                                               | Purpose                                                                                                                                                                                                                                                                    |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sanitize_email_html(html: &str, options: &SanitizeEmailOptions) -> SanitizedHtml`                                                                                                                                                                                                                 | `SanitizeEmailOptions { allow_remote_images, inline_images: InlineImages, limits: SanitizeLimits }`. Returns `SanitizedHtml { html, blocked_remote_images, has_quoted_history, truncated, degraded_to_text }`: a body fragment for the sandboxed reader frame. Idempotent. |
+| `sanitize_email_html(html: &str, options: &SanitizeEmailOptions) -> SanitizedHtml`                                                                                                                                                                                                                 | `SanitizeEmailOptions { allow_remote_images, inline_images: InlineImages, limits: SanitizeLimits }`. Returns `SanitizedHtml { html, blocked_remote_images, has_quoted_history, truncated, degraded_to_text }`: a body fragment for the sandboxed reader frame. Idempotent apart from the private markers. |
 | `InlineImages::from_attachments(&[ParsedAttachment])`, `InlineImages::insert(cid, InlineImage { mime_type, content })`                                                                                                                                                                             | Parts that `cid:` sources may resolve to.                                                                                                                                                                                                                                  |
 | `sanitize_compose_html(html: &str) -> String`, `sanitize_compose_html_with(html, SanitizeLimits)`                                                                                                                                                                                                  | Owner-authored rich text: `a b strong i em u s strike del sub sup p br div span ul ol li blockquote pre code hr h1-h3`, `href` on links, `dir`, `start` on `ol`, text styles only. No images, tables, classes or private attributes.                                       |
 | `quote_for_reply(source: &QuoteSource, kind: QuoteKind, timezone: &str, max_quoted_chars) -> QuotedContent { text, html }`                                                                                                                                                                         | `> ` quoting with an "On ..., ... wrote:" attribution (English, owner's timezone), or a forward header block. The source HTML goes through the reader sanitizer (no remote or inline images) and then the compose allowlist.                                               |
@@ -499,8 +499,19 @@ frame.
 **Quoted history** (`blockquote`, `gmail_quote`, `yahoo_quoted`,
 `protonmail_quote`, `moz-cite-prefix`, Outlook `divRplyFwdMsg`/`appendonsend`
 and every following sibling, an "On ... wrote:" attribution line in several
-languages followed by a quote) is marked `data-offtray-quote="1"`. A sender
-can set this attribute too; it only makes content collapsible.
+languages followed by a quote) is marked `data-offtray-quote="1"`.
+
+**Private markers.** `data-offtray-quote` and `data-offtray-blocked` drive the
+reader UI (collapsed quoted history, blocked-image placeholders). Every
+`data-offtray-*` attribute in the input is removed in stage 1, before quoted
+history is detected, so only the pipeline sets them: a sender can neither
+fold its own text away behind "show quoted text" nor show fake "image
+blocked" placeholders (review note I-1). Quote detection and
+`html_to_text`'s `skip_quotes` never read the marker on input. Because input
+markers are not trusted, sanitizing the output again drops the markers that
+cannot be derived from the output alone (client classes and ids are gone, a
+blocked image has no source left); the result is otherwise identical and a
+fixed point.
 
 ### Where `ammonia` needed help
 
@@ -631,8 +642,7 @@ Each requirement ammonia cannot express is handled around it:
   3676 and this crate does not hand-roll it).
 - A `multipart/*` part without a boundary is reported as an opaque
   attachment of that type.
-- Sender-controlled `data-offtray-quote` can make content collapsible;
-  deceptive CSS hiding is not detected.
+- Deceptive CSS hiding is not detected.
 - Bidi controls inside body text are left as text (filenames, display names
   and subjects are cleaned).
 - Non-ASCII local parts (SMTPUTF8) are rejected when composing.

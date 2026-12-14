@@ -184,13 +184,15 @@ pub(crate) async fn create_draft(
                 return Err(error::not_found("Message"));
             }
             // A message recorded as too expensive to process is not quoted
-            // (that would pay its cost again, F-10).
+            // (that would pay its cost again, F-10), even after the
+            // cool-down: only opening it retries under the budget, and a
+            // success removes the record (I-12).
             let m = src.clone();
             let blocked = shared
                 .store
                 .read(move |rx| rx.messages().render_block(&m))
                 .await?
-                .is_some_and(|(v, _)| v == crate::html_cache::SANITIZER_VERSION);
+                .is_some_and(|b| b.sanitizer_version == crate::html_cache::SANITIZER_VERSION);
             if blocked {
                 return Err(too_expensive_to_quote());
             }

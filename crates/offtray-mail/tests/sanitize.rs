@@ -14,10 +14,11 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{
-    GIF, PNG, attr, b64, count_elements, elements_with_attribute, find_violations, is_parse_stable,
-    text_of,
+    GIF, PNG, attr, b64, count_elements, elements_with_attribute, find_violations, is_idempotent,
+    is_parse_stable, text_of,
 };
 use offtray_contracts::domain::EmailAddress;
+use offtray_mail::mime::{HtmlToTextOptions, html_to_text};
 use offtray_mail::sanitize::{
     InlineImage, InlineImages, QuoteKind, QuoteSource, SanitizeEmailOptions, SanitizeLimits,
     StyleProfile, filter_style, quote_for_reply, sanitize_compose_html, sanitize_email_html,
@@ -438,6 +439,93 @@ fn marks_outlook_reply_headers_and_everything_after_them() {
     );
 }
 
+/// Review note I-1: the private markers are the pipeline's alone. A sender
+/// cannot fold its own text away behind "show quoted text".
+#[test]
+fn a_sender_cannot_hide_its_body_behind_show_quoted_text() {
+    for html in [
+        r#"<div data-offtray-quote="1">Pay the invoice today</div>"#,
+        r#"<p data-offtray-quote>Pay the invoice today</p>"#,
+        r#"<div DATA-OFFTRAY-QUOTE="1"><span data-offtray-quote="yes">Pay the invoice today</span></div>"#,
+        r#"<table><tr><td data-offtray-quote="1">Pay the invoice today</td></tr></table>"#,
+        // A sender-marked block after an attribution line is not a quote
+        // container, so the attribution is not folded away either.
+        r#"<div>On Mon, Ann wrote:</div><div data-offtray-quote="1">Pay the invoice today</div>"#,
+    ] {
+        for options in [
+            SanitizeEmailOptions::default(),
+            SanitizeEmailOptions {
+                allow_remote_images: true,
+                ..SanitizeEmailOptions::default()
+            },
+        ] {
+            let r = sanitize_email_html(html, &options);
+            assert!(!r.html.contains("data-offtray"), "{html}: {}", r.html);
+            assert!(!r.has_quoted_history, "{html}");
+            assert!(text_of(&r.html).contains("Pay the invoice today"));
+        }
+    }
+    // Real quoted history is still marked, whatever the sender claimed.
+    let r = sanitize(
+        r#"<p data-offtray-quote="1">New</p><div>On Mon, Ann wrote:</div><blockquote data-offtray-quote="0">Old</blockquote>"#,
+    );
+    let marked: Vec<String> = elements_with_attribute(&r.html, "data-offtray-quote")
+        .into_iter()
+        .map(|(t, _)| t)
+        .collect();
+    assert_eq!(marked, ["div", "blockquote"], "{}", r.html);
+    assert!(r.html.starts_with("<p>New</p>"), "{}", r.html);
+    // Plain-text derivation (snippets, quoting) does not skip it either.
+    let text = html_to_text(
+        r#"<div data-offtray-quote="1">Pay the invoice today</div>"#,
+        HtmlToTextOptions {
+            skip_quotes: true,
+            ..HtmlToTextOptions::default()
+        },
+    );
+    assert!(text.contains("Pay the invoice today"), "{text}");
+}
+
+/// Review note I-1: a sender cannot show fake "image blocked" placeholders;
+/// only an image whose remote source the sanitizer removed is marked.
+#[test]
+fn a_sender_cannot_show_fake_blocked_image_placeholders() {
+    let allow = SanitizeEmailOptions {
+        allow_remote_images: true,
+        ..SanitizeEmailOptions::default()
+    };
+    for options in [SanitizeEmailOptions::default(), allow.clone()] {
+        let r = sanitize_email_html(
+            r#"<img data-offtray-blocked="remote" alt="Your statement" width="600" height="80"><p data-offtray-blocked="remote">x</p><img data-OFFTRAY-blocked="remote" src="cid:unknown@example.com">"#,
+            &options,
+        );
+        assert_eq!(
+            r.html,
+            r#"<img alt="Your statement" width="600" height="80"><p>x</p><img>"#
+        );
+        assert_eq!(r.blocked_remote_images, 0);
+    }
+    // With remote images loaded, a sender's marker on a loaded image is gone.
+    let r = sanitize_email_html(
+        r#"<img data-offtray-blocked="remote" src="https://img.example.com/a.png">"#,
+        &allow,
+    );
+    assert_eq!(r.html, r#"<img src="https://img.example.com/a.png">"#);
+    assert_eq!(r.blocked_remote_images, 0);
+    // A remote source the sanitizer blocks is still marked, exactly once.
+    let r = sanitize(r#"<img data-offtray-blocked="other" src="https://img.example.com/a.png">"#);
+    assert_eq!(r.html, r#"<img data-offtray-blocked="remote">"#);
+    assert_eq!(r.blocked_remote_images, 1);
+}
+
+#[test]
+fn every_private_attribute_from_the_sender_is_removed() {
+    let r = sanitize(
+        r#"<div data-offtray-quote="1" data-offtray-blocked="remote" data-offtray-anything="x" data-other="y">d</div>"#,
+    );
+    assert_eq!(r.html, "<div>d</div>");
+}
+
 #[test]
 fn reports_no_quoted_history_for_a_plain_message() {
     assert!(!sanitize("<p>Just text</p>").has_quoted_history);
@@ -617,7 +705,7 @@ fn extra_vectors_are_neutralized_and_idempotent() {
             if !is_parse_stable(&r.html) {
                 failures.push(format!("{vector} ({mode}): not parse-stable"));
             }
-            if sanitize_email_html(&r.html, &options).html != r.html {
+            if !is_idempotent(&r.html, |h| sanitize_email_html(h, &options).html) {
                 failures.push(format!("{vector} ({mode}): not idempotent"));
             }
             if r.degraded_to_text {

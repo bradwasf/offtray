@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use markup5ever_rcdom::Handle;
 use regex::Regex;
 
-use super::{children, get_attr, has_attr, html_name, is_element, text_content};
+use super::{children, get_attr, html_name, is_element, text_content};
 
 /// Attribute the sanitizer sets on quoted history (value `1`).
 pub const QUOTE_ATTR: &str = "data-offtray-quote";
@@ -90,11 +90,13 @@ fn outlook_id(el: &Handle) -> Option<String> {
 }
 
 /// True when the element itself is a quote container by tag, class or id.
+/// [`QUOTE_ATTR`] does not count: it is this crate's output, and on input it
+/// would let a sender hide text (review note I-1).
 pub(crate) fn is_quote_container(el: &Handle) -> bool {
     let Some(name) = html_name(el) else {
         return false;
     };
-    if &**name == "blockquote" || has_attr(el, QUOTE_ATTR) {
+    if &**name == "blockquote" {
         return true;
     }
     if class_tokens(el)

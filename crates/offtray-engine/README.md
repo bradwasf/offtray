@@ -423,17 +423,30 @@ and a hostile message can make one run take minutes (`body_work.rs`):
   may use one worker only.
 - **Budget:** a request waits at most `body_budget` (10 s). A job that runs
   longer finishes once and the message is recorded as too expensive for
-  this `SANITIZER_VERSION` (storage `render_blocks`, persistent): every
-  later open answers at once with `MessageBody.notice = too_expensive`, no
-  HTML and the plain text when there is one (the UI offers the original via
+  this `SANITIZER_VERSION` (storage `render_blocks`, persistent, with the
+  time recorded): every open within `OVERRUN_RETRY_AFTER` (1 hour) answers
+  at once with `MessageBody.notice = too_expensive`, no HTML and the plain
+  text when there is one (the UI offers the original via
   `getMessageSource`); prefetch marks it `error` and never retries it;
-  replies refuse to quote it. An overrunning job gives its worker back while
-  an overrun slot is free, so one pathological message never starves the
-  rest (at most 2 workers + 2 overruns run at once).
+  replies refuse to quote it while the record exists. An overrunning job
+  gives its worker back while an overrun slot is free, so one pathological
+  message never starves the rest (at most 2 workers + 2 overruns run at
+  once).
+- **Retry after the cool-down** (review note I-12): the budget is wall-clock
+  time, so a benign message on a loaded host can overrun too. After
+  `OVERRUN_RETRY_AFTER` (on the injected clock) the next open runs the work
+  again under the same budget and single flight: success removes the record
+  (and quoting works again), another overrun restarts the cool-down. A
+  hostile message costs at most one overrunning job per hour and
+  remote-images mode, and only when the owner opens it. Thread CPU time is
+  not used: the standard library does not expose it, and reading it needs
+  `unsafe` or a new dependency.
 - `body_hook` is a test seam (counts jobs, injects delays); `tests/body_work.rs`
   proves one computation for eight concurrent opens, no work from abandoned
-  requests, a recorded overrun never recomputed (also by prefetch), other
-  messages readable meanwhile, and `busy` when the queue is full.
+  requests, a recorded overrun not recomputed within the cool-down (never by
+  prefetch), recovery of a benign message and a restarted cool-down for a
+  hostile one after it (sanitize and parse stages), other messages readable
+  meanwhile, and `busy` when the queue is full.
 
 ## Accounts and OAuth
 
