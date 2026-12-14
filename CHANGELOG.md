@@ -8,12 +8,6 @@ once it makes releases. There are no releases yet.
 
 ## [Unreleased]
 
-### Removed
-
-- The CI, Security and Pages GitHub Actions workflows (and the CodeQL
-  config), until the first release. The same checks run locally
-  (`make check`, `make audit`); restore them from commit `6c19321`.
-
 ### Added
 
 - `offtray-server`, one standalone Rust executable with the web UI embedded:
@@ -209,6 +203,9 @@ Follow-ups from the re-verification of those fixes (same report):
 
 ### Removed
 
+- The CI, Security and Pages GitHub Actions workflows (and the CodeQL
+  config), until the first release. The same checks run locally
+  (`make check`, `make audit`); restore them from commit `6c19321`.
 - The earlier TypeScript backend and Swift shell, replaced by the Rust server
   and the Tauri app (available in git history).
 - The TypeScript adapter conformance suite (`@offtray/testing/conformance`),
