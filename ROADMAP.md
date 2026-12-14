@@ -21,14 +21,13 @@ fixed. Details in
 
 ## Now: the first release (v0.1.0 beta)
 
-The latest review fixes were re-verified on 2026-12-11 and the follow-ups
-fixed ([report](docs/security/review-2026-12.md#re-verification-of-the-latest-fixes-2026-12-11)).
+Every review finding is fixed or recorded as accepted, and the fixes were
+re-verified independently on 2026-12-14
+([report](docs/security/review-2026-12.md#second-re-verification-and-remaining-findings-2026-12-14)).
 What stands between the code and a first public release:
 
 - **Owner prerequisites**: an Apple Developer ID (signed, notarized macOS
   builds), the project release signing key, and dedicated test accounts.
-- **Notarization with an App Store Connect API key** instead of an Apple ID
-  password, so no password reaches `notarytool` as an argument.
 - **Live checks** of at least Gmail, iCloud and Microsoft, passkeys with a
   real authenticator, and the web app on a real iPhone and iPad
   ([`docs/live-testing.md`](docs/live-testing.md)).
@@ -47,17 +46,17 @@ check`, `make check-desktop` and the browser suites run locally before each
   the sandboxed desktop app; its side up to Google is covered by the smoke
   test. For Microsoft, the owner steps are in
   [`docs/providers/microsoft.md`](docs/providers/microsoft.md).
-- **Local AI against a real Ollama**: the optional local AI is built and
-  tested against a fake model server and the prompt-injection fixtures; run
-  the owner steps in
-  [`docs/features/local-ai.md`](docs/features/local-ai.md#verifying-with-a-real-model).
+- **Local AI with the desktop app**: checked against a real Ollama with the
+  standalone server (2026-12-14); repeat the owner steps in
+  [`docs/features/local-ai.md`](docs/features/local-ai.md#verifying-with-a-real-model)
+  with the desktop app's bundled server and a 3–8 B model.
 - **Linux**: measure the server on Linux and run the systemd unit on a
   real host, following
   [`docs/self-hosting/linux.md`](docs/self-hosting/linux.md).
-- **Container image**: implemented, never built. Build it and run
-  `deploy/container/smoke-test.sh` on a Linux host
+- **Container image**: built and smoke-tested in Docker Desktop on a Mac
+  (2026-12-14). Run `deploy/container/smoke-test.sh` on a native Linux host
   ([`docs/self-hosting/container.md`](docs/self-hosting/container.md)), then
-  publish the first image from a release tag.
+  publish the first image from a release run.
 - **Signed, notarized macOS builds** once an Apple Developer ID exists (owner
   prerequisite). Until then, local development builds only.
 - **Desktop checks that need a person**: client mode over HTTPS in the

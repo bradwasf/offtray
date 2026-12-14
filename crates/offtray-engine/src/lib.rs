@@ -33,7 +33,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use api::{AttachmentContent, DraftAttachmentUpload, EngineError, EngineStatus, MailEngine};
-pub use body_work::{BodyStage, BodyWorkHook};
+pub use body_work::{BodyStage, BodyWorkHook, OVERRUN_RETRY_AFTER};
 pub use offtray_mail::retry::RetryPolicy;
 pub use time::{ManualClock, Timer, TokioTimer};
 
@@ -96,7 +96,8 @@ pub struct EngineOptions {
     pub event_capacity: usize,
     /// Most time a request waits for a body to be parsed and sanitized. A
     /// job that runs longer finishes once and the message is recorded as
-    /// too expensive to display (security review F-10).
+    /// too expensive to display (security review F-10) until one open after
+    /// [`OVERRUN_RETRY_AFTER`] succeeds within the budget.
     pub body_budget: Duration,
     /// Blocking workers for parse and sanitize work (whole engine).
     pub body_workers: usize,

@@ -62,8 +62,9 @@ Tailscale Serve ([`self-hosting/remote-access.md`](self-hosting/remote-access.md
 
 ## 4. Optional local AI
 
-Install Ollama on the server machine, pull a small model, turn local AI on in
-Settings and run each task:
+Done on 2026-12-14 with Ollama 0.40.22 and `qwen2.5:1.5b` in Docker on the
+development Mac (recorded in the acceptance matrix). Repeat it with the model
+you intend to use, and once with the desktop app's bundled server:
 [`features/local-ai.md`](features/local-ai.md#verifying-with-a-real-model).
 
 ## 5. Other hosts
@@ -74,7 +75,8 @@ Settings and run each task:
 - Container (Docker Engine 28 or later, or Podman): build the image and run
   `deploy/container/smoke-test.sh`, see
   [`self-hosting/container.md`](self-hosting/container.md#check-a-host-the-smoke-test).
-  The image has never been built.
+  The image has been built and smoke-tested in Docker Desktop on a Mac
+  (2026-12-14), not yet on a native Linux host.
 - Backups: take a backup to a recipient key (`offtray-server backup-key`,
   then `backup --recipient`) and restore it on a second machine
   ([`self-hosting/server.md`](self-hosting/server.md)). A restore signs
@@ -89,7 +91,8 @@ These change what the public sees; do them when you decide to.
 - Release signing: create the project signing key and add it to the
   `release` environment
   ([`security/verifying-releases.md`](security/verifying-releases.md#for-the-maintainer-setting-up-signing)).
-- Signed, notarized macOS builds need an Apple Developer ID
+- Signed, notarized macOS builds need an Apple Developer ID and an App Store
+  Connect API key in the `release` environment
   ([`apps/desktop/README.md`](../apps/desktop/README.md#packaging-and-signing)).
 - CI: the CI, Security and Pages workflows were removed from the repository
   on 2026-12-12 until the first release. Restore them before it

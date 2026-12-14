@@ -107,7 +107,8 @@ export class FakeDb {
   signedOut = false;
   /**
    * This device's sign-in is not recent: like the real server, sensitive
-   * account changes (re-authorising) answer `403 forbidden`.
+   * account changes (re-authorising, testing or adding a server on the
+   * private network) answer `403 forbidden`.
    */
   signInStale = false;
   scheduledAt = new Map<string, number>();

@@ -73,7 +73,11 @@ service.cancel(task_id);                                       // stop a running
   connection per request), `ClientConfig`, `is_valid_model_name`.
 - `prompt`: `ConversationInput`, `MailMessage`, `LabelChoice`,
   `FolderChoice`, `Choices`, `PromptLimits`, `body_text` (text part, else
-  HTML converted to text).
+  HTML converted to text, quoted history skipped), `sanitized_body_text`
+  (the same for the reader sanitizer's output, as the engine serves bodies:
+  quoted history is skipped by the sanitizer's own quote markers too, since
+  the class and id attributes that identify it are gone; never for other
+  HTML).
 - `output`: strict validation of a reply into `AiTaskResult`.
 - `service`: `AiService`, `TaskInput`, `NonceSource`, `DEFAULT_QUEUE`.
 - `mock`: `MockBackend` (scripted replies, records requests) for tests.

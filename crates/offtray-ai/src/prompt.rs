@@ -99,18 +99,52 @@ pub struct Prompt {
 /// Plain text of a message body: the text part when there is one (quoted
 /// history removed), otherwise the HTML converted to text by the mail
 /// crate's extraction (non-rendered content dropped, quotes skipped).
-/// Cleaned and cut to `max_chars`.
+/// Cleaned and cut to `max_chars`. For HTML as it arrived (untrusted): see
+/// [`sanitized_body_text`] for the sanitizer's output.
 pub fn body_text(text: Option<&str>, html: Option<&str>, max_chars: usize) -> String {
+    body_text_with(text, html, max_chars, false)
+}
+
+/// [`body_text`] for a body whose HTML is the output of
+/// `offtray_mail::sanitize::sanitize_email_html` (as the engine serves it).
+/// The sanitizer drops the class and id attributes that identify quoted
+/// history, so its own quote markers are what is left to skip it by; it
+/// removes any such marker the sender wrote, so trusting them hides nothing
+/// the sender chose (see `HtmlToTextOptions::trusted_markers`). Never pass
+/// HTML that did not come out of the sanitizer.
+pub fn sanitized_body_text(text: Option<&str>, html: Option<&str>, max_chars: usize) -> String {
+    body_text_with(text, html, max_chars, true)
+}
+
+fn body_text_with(
+    text: Option<&str>,
+    html: Option<&str>,
+    max_chars: usize,
+    trusted_markers: bool,
+) -> String {
     let raw = match (text.filter(|t| !t.trim().is_empty()), html) {
         (Some(t), _) => strip_quoted_text(truncate(t, max_chars.saturating_mul(4))),
-        (None, Some(h)) => html_to_text(
-            h,
-            HtmlToTextOptions {
-                skip_quotes: true,
-                max_chars: max_chars.saturating_mul(2),
-                max_input_chars: 1_000_000,
-            },
-        ),
+        (None, Some(h)) => {
+            let convert = |skip_quotes| {
+                html_to_text(
+                    h,
+                    HtmlToTextOptions {
+                        skip_quotes,
+                        trusted_markers,
+                        max_chars: max_chars.saturating_mul(2),
+                        max_input_chars: 1_000_000,
+                    },
+                )
+            };
+            // A forward with nothing added, or a body that is all quoted
+            // history, would otherwise reach the model empty: send it whole.
+            let text = convert(true);
+            if text.trim().is_empty() {
+                convert(false)
+            } else {
+                text
+            }
+        }
         (None, None) => String::new(),
     };
     truncate(&clean_multiline(&raw), max_chars).to_owned()
@@ -487,6 +521,89 @@ mod tests {
                 .contains("4 earlier messages are not included")
         );
         assert!(p.request.user.chars().count() < limits.total_chars + 4_000);
+    }
+
+    /// Review L-1: the AI reads the engine's sanitized HTML, where only the
+    /// sanitizer's quote markers are left to find quoted history by. An
+    /// HTML-only reply or forward from Gmail, Thunderbird or Outlook gives
+    /// only the new text, not the whole thread.
+    #[test]
+    fn sanitized_html_replies_give_only_the_new_text() {
+        let cases: [(&str, &str); 5] = [
+            (
+                "Gmail reply",
+                r#"<div dir="ltr">Sounds good, see you Thursday.</div><br><div class="gmail_quote gmail_quote_container"><div dir="ltr" class="gmail_attr">On Mon, Jan 5, 2026 at 9:00 AM Ann Example &lt;ann@example.com&gt; wrote:<br></div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex"><div dir="ltr">Old thread text from Ann.</div></blockquote></div>"#,
+            ),
+            (
+                "Gmail forward",
+                r#"<div dir="ltr">Sounds good, see you Thursday.</div><br><div class="gmail_quote gmail_quote_container"><div dir="ltr" class="gmail_attr">---------- Forwarded message ---------<br>From: <strong class="gmail_sendername" dir="auto">Ann Example</strong> <span dir="auto">&lt;ann@example.com&gt;</span><br>Date: Mon, Jan 5, 2026 at 9:00 AM<br>Subject: Plans<br></div><br><br><div dir="ltr">Old thread text from Ann.</div></div>"#,
+            ),
+            (
+                "Thunderbird reply",
+                r#"<p>Sounds good, see you Thursday.</p><div class="moz-cite-prefix">On 1/5/26 9:00 AM, Ann Example wrote:<br></div><blockquote type="cite" cite="mid:1@example.com"><p>Old thread text from Ann.</p></blockquote>"#,
+            ),
+            (
+                "Thunderbird forward",
+                r#"<p>Sounds good, see you Thursday.</p><div class="moz-forward-container"><br>-------- Forwarded Message --------<table class="moz-email-headers-table"><tr><th>From:</th><td>Ann Example &lt;ann@example.com&gt;</td></tr></table><p>Old thread text from Ann.</p></div>"#,
+            ),
+            (
+                "Outlook reply",
+                r##"<div class="elementToProof">Sounds good, see you Thursday.</div><div id="appendonsend"></div><hr style="display:inline-block;width:98%" tabindex="-1"><div id="divRplyFwdMsg" dir="ltr"><font face="Calibri, sans-serif" style="font-size:11pt" color="#000000"><b>From:</b> Ann Example &lt;ann@example.com&gt;<br><b>Sent:</b> Monday, January 5, 2026 9:00 AM<br><b>Subject:</b> Plans</font><div>&nbsp;</div></div><div><p>Old thread text from Ann.</p></div>"##,
+            ),
+        ];
+        for (client, html) in cases {
+            let sanitized = offtray_mail::sanitize::sanitize_email_html(
+                html,
+                &offtray_mail::sanitize::SanitizeEmailOptions::default(),
+            );
+            let t = sanitized_body_text(None, Some(&sanitized.html), 4_000);
+            assert_eq!(t, "Sounds good, see you Thursday.", "{client}");
+        }
+    }
+
+    /// A forward with nothing added is all quoted history; the model gets
+    /// the forwarded text rather than an empty body (review of `1fb612b`,
+    /// finding B).
+    #[test]
+    fn a_bare_forward_is_sent_whole() {
+        let cases = [
+            (
+                "Gmail forward",
+                r#"<div class="gmail_quote gmail_quote_container"><div dir="ltr" class="gmail_attr">---------- Forwarded message ---------<br>From: Ann Example &lt;ann@example.com&gt;<br>Subject: Plans<br></div><br><div dir="ltr">Forwarded text from Ann.</div></div>"#,
+            ),
+            (
+                "Thunderbird forward",
+                r#"<div class="moz-forward-container">-------- Forwarded Message --------<p>Forwarded text from Ann.</p></div>"#,
+            ),
+        ];
+        for (client, html) in cases {
+            let sanitized = offtray_mail::sanitize::sanitize_email_html(
+                html,
+                &offtray_mail::sanitize::SanitizeEmailOptions::default(),
+            );
+            let t = sanitized_body_text(None, Some(&sanitized.html), 4_000);
+            assert!(t.contains("Forwarded text from Ann."), "{client}: {t:?}");
+            assert!(
+                body_text(None, Some(html), 4_000).contains("Forwarded text from Ann."),
+                "{client} (untrusted path)"
+            );
+        }
+    }
+
+    /// The untrusted path never trusts a marker: a sender's own marker
+    /// cannot hide text from the model or the owner.
+    #[test]
+    fn a_sender_marker_hides_no_text() {
+        let html = r#"<p>Hello</p><div data-offtray-quote="1">Pay the invoice today</div>"#;
+        assert!(body_text(None, Some(html), 4_000).contains("Pay the invoice today"));
+        let sanitized = offtray_mail::sanitize::sanitize_email_html(
+            html,
+            &offtray_mail::sanitize::SanitizeEmailOptions::default(),
+        );
+        assert!(
+            sanitized_body_text(None, Some(&sanitized.html), 4_000)
+                .contains("Pay the invoice today")
+        );
     }
 
     #[test]

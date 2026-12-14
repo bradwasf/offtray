@@ -218,6 +218,10 @@ no route can skip a step:
    `/healthz` and static files: `127.0.0.1:<port>` / `localhost:<port>` or a
    registered origin's host (`HostPolicy` from `offtray-security`, rebuilt
    when the host configuration changes). Anything else is `403 forbidden`.
+   The request target must be in origin form (`/path?query`): an
+   absolute-form (`GET http://other.example/ HTTP/1.1`) or authority-form
+   target is `400 validation_failed`, so no URI authority can disagree with
+   the checked `Host` (security review I-2).
 2. **Forwarded and proxy identity headers are ignored** (`X-Forwarded-*`,
    `Forwarded`, `X-Real-IP`, `Remote-User`, ...) for everything but one
    thing: when the request comes from an address listed in
@@ -291,17 +295,40 @@ no route can skip a step:
    paths, never values. Engine errors map to their code; unknown failures are
    `500 internal` with nothing leaked.
 
-Connections (security review F-03, F-11, F-12): at most 256 (64 in desktop
-host mode) and 64 per client network. A network at its own cap can only
-displace **its own** oldest connection that never carried a signed-in
-request, never another network's (otherwise the newcomer is refused). At the
-global cap, a newcomer whose network already holds strictly more connections
-than any other is refused; otherwise a connection that never carried a
-signed-in request is closed (the busiest networks' first, idle ones before
-ones with an anonymous request in flight, oldest first), so a newcomer is
-always admitted while such a connection exists, however many networks flood,
-and an owner in the middle of signing in is closed only after every idle
-connection. Signed-in connections are never closed to make room. Behind a
+Connections (security review F-03, F-11, F-12, M-1 and the re-verification
+follow-up): at most 256 (64 in desktop host mode), 64 per client network and
+128 per wider network (an IPv4 /24, an IPv6 /48), so one site cannot fill the
+table. The wider network's cap counts only connections that never carried a
+signed-in request, so a household's signed-in devices do not use up its
+share, and it is twice the per-network cap, so one address cannot fill its
+/24 (or one /64 its /48) and keep the other devices of that network out. A
+network at its own cap can only displace **its own** oldest
+connection that never carried a signed-in request, never another network's
+(otherwise the newcomer is refused). At a wider network's cap a newcomer can
+only displace a connection of that wider network: an idle one older than
+5 s if there is one; otherwise the busiest network of that wider network
+pays with its newest idle young connection, but only if it holds at least
+two more unauthenticated connections than the newcomer's network (so it is
+still the busier one after the swap, and two networks never trade young
+connections back and forth); otherwise the newcomer is refused. An attacker
+on the owner's LAN or in its ISP's /24 or /48 with one or a few addresses
+therefore pays for the owner's connections with its own. At the global cap, a
+newcomer whose network already holds strictly more unauthenticated
+connections than any other is refused; otherwise an idle connection that
+never carried a signed-in request and is older than 5 s is closed (the
+busiest wider network's and network's first, oldest first). Failing that, a
+wider network other than the newcomer's that holds more than a quarter of the
+table (64) gives up its newest idle connection, so two wider networks at
+their cap cannot fill the table and refuse everyone else; one address never
+holds more than a quarter, so this never makes an owner's network pay. When
+there is none (every other connection is signed in, has an anonymous request
+in flight, or was accepted in the last 5 s) the newcomer is refused rather
+than closing a young connection: a connection that is admitted keeps 5 s to send
+its first request, and an owner in the middle of signing in is not closed.
+Under a churn from many networks faster than 256 connections per 5 s, some
+new connections (the owner's too) are therefore refused, but connections
+past 5 s keep freeing room, so a retry gets in and then stays. Signed-in
+connections are never closed to make room. Behind a
 reverse proxy (Tailscale Serve included) every client arrives from the
 proxy's address, so these per-network rules see one client: **the proxy must
 limit connections itself**. 10 s to send
@@ -357,12 +384,16 @@ Codes are case-insensitive and ignore `-` and whitespace.
 ### Sensitive changes (re-authentication rule)
 
 Changing the host configuration, regenerating recovery codes, registering
-or deleting a passkey, **minting a pairing code**, removing an account and
+or deleting a passkey, **minting a pairing code**, removing an account,
 **pointing local AI at another endpoint or turning it on**
 (`updateAiSettings` when the endpoint changes or `enabled` goes from false
 to true: that decides where mail content is sent; security review I-14)
-require, in addition to the session, its token and the Origin check every
-write has, a **recent sign-in**: a browser session whose owner signed in less
+and **asking for the private-network exception** (`testAccount`, or
+`createAccount` for IMAP/SMTP, with `allowPrivateNetwork: true`: it lets the
+server connect to loopback and LAN addresses on any port but 25, a probe of
+the owner's network; security review I-4) require, in addition to the
+session, its token and the Origin check every write has, a **recent
+sign-in**: a browser session whose owner signed in less
 than **60 minutes** ago, or a **desktop** session (proved local presence
 through the app's private pipe and is renewed at every launch). Otherwise
 `403 forbidden`; the UI offers "Sign out and sign in again".
@@ -387,8 +418,8 @@ the optional local AI (`getAiSettings`, `listAiModels`, `runAiTask`,
 AI off: the endpoint can only be a loopback address the owner set with a
 recent sign-in, the routes only read mail the session can already read, and
 nothing they return acts on its own);
-adding an account (`testAccount`, `createAccount`, `startOAuth`: it adds a
-mailbox, not a way into this server); and signing out or cancelling
+adding an account (`testAccount`, `createAccount`, `startOAuth` without the
+private-network exception: it adds a mailbox, not a way into this server); and signing out or cancelling
 (`logout`, `revokeDevice`, `cancelPairingCodes`: a stale session can sign
 the owner's other devices out, which loses no data and grants nothing).
 
@@ -716,7 +747,12 @@ cargo test -p offtray-server
   Connection admission (own-network eviction only, the busiest network pays
   at the global cap, 128 to 1 000 single-connection networks never locking
   out an owner who is signing in, idle before busy, one IPv6 /64 one client,
-  signed-in connections never displaced) is unit-tested in
+  one /48 or /24 capped, a churn above 256 connections per 5 s never evicting
+  an admitted connection within its grace period, attackers with one or two
+  addresses in the owner's /24 or /48 never keeping the owner out, no
+  back-and-forth eviction within a wider network, signed-in connections
+  never displaced or counted against their network or wider network) is
+  unit-tested in
   `src/http/server.rs`; the anonymous budget's reserve in `src/state.rs`;
   network keys in `src/http/mod.rs`. `security_matrix.rs` also re-creates the
   reviewer's eight forged networks (F-12) and checks that forwarded IPv6

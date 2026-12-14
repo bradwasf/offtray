@@ -30,7 +30,8 @@
 //! - [`AiService`]: `check_settings`, `list_models`, `run`, `cancel`.
 //! - [`OllamaClient`] (the real [`Backend`]) and [`MockBackend`].
 //! - [`LoopbackEndpoint`], [`ConversationInput`], [`MailMessage`],
-//!   [`LabelChoice`], [`FolderChoice`], [`Choices`], [`body_text`], [`AiError`].
+//!   [`LabelChoice`], [`FolderChoice`], [`Choices`], [`body_text`], [`sanitized_body_text`],
+//!   [`AiError`].
 
 pub mod client;
 pub mod endpoint;
@@ -51,5 +52,6 @@ pub use error::AiError;
 pub use mock::{MockBackend, MockReply};
 pub use prompt::{
     Choices, ConversationInput, FolderChoice, LabelChoice, MailMessage, PromptLimits, body_text,
+    sanitized_body_text,
 };
 pub use service::{AiService, DEFAULT_QUEUE, NonceSource, TaskInput};

@@ -105,6 +105,15 @@ class FakeEventStream implements EventStreamLike {
   }
 }
 
+/** The real server's answer to a sensitive change from a session that did not sign in recently. */
+function needsRecentSignIn(): HttpError {
+  return new HttpError(
+    403,
+    'forbidden',
+    'For your security, this needs a recent sign-in. Sign out and sign in again on this device, then try again.',
+  );
+}
+
 function json(status: number, body: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
     status,
@@ -495,6 +504,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
       case 'testAccount': {
         // `body` was validated against the contract's `ImapSmtpSettings`.
         const s = body as ImapSmtpSettings;
+        if (s.allowPrivateNetwork && db.signInStale) throw needsRecentSignIn();
         const tls = {
           protocol: 'TLSv1.3',
           cipher: 'TLS_AES_256_GCM_SHA384',
@@ -572,7 +582,10 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
           displayName?: string;
           emailAddress?: string;
           authorizationId?: string;
+          settings?: ImapSmtpSettings;
         };
+        if (req.provider === 'imap-smtp' && req.settings?.allowPrivateNetwork && db.signInStale)
+          throw needsRecentSignIn();
         if (req.provider === 'gmail' || req.provider === 'microsoft-graph')
           req.emailAddress = auth.consumeOAuth(req.authorizationId ?? '');
         const template = seedAccounts(Date.now())[req.provider === 'mock' ? 0 : 0] as Account;

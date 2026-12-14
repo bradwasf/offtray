@@ -28,7 +28,9 @@ no OAuth broker and no telemetry. You bring your own hosting.
 >   last verified commit nothing at Medium or above was open. Two later
 >   reviews of the new code (backups, push, local AI, release signing,
 >   container, drafts, Microsoft) found 6 Low and 8 informational issues and
->   nothing above; the fixes are not yet re-verified
+>   nothing above. Their fixes were re-verified independently on 2026-12-11
+>   and 2026-12-14; the last pass found and fixed two Medium issues in the
+>   new fixes, and nothing at Medium or above is open
 >   ([report](docs/security/review-2026-12.md)). This is a review, not a
 >   formal audit.
 > - No continuous integration until the first release: the CI, Security and
@@ -39,10 +41,11 @@ no OAuth broker and no telemetry. You bring your own hosting.
 >   [acceptance matrix](docs/acceptance-matrix.md).
 > - Built and tested, not yet checked for real: the installable web app
 >   (PWA) and push notifications on an iPhone or iPad (tested in desktop
->   browsers and against a fake push service), optional local AI (against a
->   fake model server, not a real Ollama), the container image (never built:
->   no container runtime was available), the systemd unit (never run on a
->   host) and the public website (built, not deployed).
+>   browsers and against a fake push service), the container image (built
+>   and smoke-tested only in Docker Desktop on a Mac, not on a Linux host),
+>   the systemd unit (never run on a host) and the public website (built, not
+>   deployed). Optional local AI was checked against a real Ollama with a
+>   small model on 2026-12-14.
 >   See [`docs/implementation-status.md`](docs/implementation-status.md).
 
 ![The Offtray inbox with a conversation open, synthetic demo data, dark theme](docs/assets/screenshots/inbox-dark.png)

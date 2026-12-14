@@ -187,6 +187,7 @@ impl GmailAdapter {
             &creds.refresh_token,
             self.inner.runtime.timeouts.request,
             cancel,
+            self.inner.api.tokens().clock(),
         )
         .await
     }

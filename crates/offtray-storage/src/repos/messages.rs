@@ -1395,33 +1395,47 @@ pub enum RenderStage {
     Sanitize,
 }
 
+/// A message recorded as too expensive to display (security review F-10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RenderBlock {
+    /// The sanitizer version the overrun happened with.
+    pub sanitizer_version: u32,
+    pub stage: RenderStage,
+    /// When the overrun was recorded (or a retry claimed), from the store's
+    /// clock: the engine lets the record expire after a cool-down (review
+    /// note I-12).
+    pub recorded_at: offtray_contracts::Instant,
+}
+
 impl Messages<'_> {
-    /// The sanitizer version for which this message was recorded as too
-    /// expensive to display, if any.
-    pub fn render_block(&self, id: &MessageId) -> Result<Option<(u32, RenderStage)>> {
-        let row: Option<(i64, String)> = self
+    /// The record of this message being too expensive to display, if any.
+    pub fn render_block(&self, id: &MessageId) -> Result<Option<RenderBlock>> {
+        let row: Option<(i64, String, i64)> = self
             .rx
             .conn
             .prepare_cached(
-                "SELECT sanitizer_version, stage FROM render_blocks WHERE message_id = ?1",
+                "SELECT sanitizer_version, stage, recorded_at FROM render_blocks
+                 WHERE message_id = ?1",
             )?
-            .query_row([id.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row([id.as_str()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .optional()?;
-        Ok(row.map(|(v, s)| {
-            let stage = if s == "parse" {
+        Ok(row.map(|(v, s, at)| RenderBlock {
+            sanitizer_version: u32::try_from(v).unwrap_or(u32::MAX),
+            stage: if s == "parse" {
                 RenderStage::Parse
             } else {
                 RenderStage::Sanitize
-            };
-            (u32::try_from(v).unwrap_or(u32::MAX), stage)
+            },
+            recorded_at: util::instant(at),
         }))
     }
 }
 
 impl MessagesMut<'_> {
     /// Records that the body of `id` is too expensive to display with this
-    /// sanitizer version (replaces an older record). False when the message
-    /// is gone.
+    /// sanitizer version, at the transaction's time (replaces an older
+    /// record, so recording again restarts the cool-down). False when the
+    /// message is gone.
     pub fn set_render_block(
         &self,
         id: &MessageId,
@@ -1453,5 +1467,15 @@ impl MessagesMut<'_> {
             ],
         )?;
         Ok(true)
+    }
+
+    /// Removes the record of `id` being too expensive to display (its body
+    /// was processed within the budget after all). False when there was none.
+    pub fn clear_render_block(&self, id: &MessageId) -> Result<bool> {
+        let removed = self.tx.conn.execute(
+            "DELETE FROM render_blocks WHERE message_id = ?1",
+            [id.as_str()],
+        )?;
+        Ok(removed > 0)
     }
 }

@@ -166,6 +166,7 @@ impl MailEngine for FakeEngine {
         }
     }
     async fn test_imap_smtp(&self, _: ImapSmtpSettings) -> Result<AccountTestResult, EngineError> {
+        self.called("test_imap_smtp");
         Ok(example("AccountTestResult", 0))
     }
     async fn start_oauth(

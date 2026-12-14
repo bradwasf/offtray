@@ -3,8 +3,10 @@
 //!  1. Bound the input, parse it with html5ever (the WHATWG algorithm
 //!     browsers use) as the body of a document, drop comments, foreign
 //!     (SVG/MathML) content and dangerous subtrees with their contents,
-//!     flatten nesting beyond the depth limit, cap the element count and mark
-//!     quoted history.
+//!     flatten nesting beyond the depth limit, cap the element count, remove
+//!     the sender's copies of the private markers (`data-offtray-*`) and mark
+//!     quoted history. From here on every private marker is the pipeline's
+//!     own.
 //!  2. Allowlist, twice, by independent implementations. (a) This crate's
 //!     walk over the tree: disallowed elements are unwrapped (text kept),
 //!     every attribute is checked against the profile and its value
@@ -26,7 +28,9 @@ use html5ever::{LocalName, ns};
 use markup5ever_rcdom::{Handle, NodeData};
 
 use super::allowlist;
-use super::policy::{BLOCKED_ATTR, DROP_SUBTREE, LINK_REL, Policy, validate_attribute};
+use super::policy::{
+    BLOCKED_ATTR, DROP_SUBTREE, LINK_REL, Policy, is_private_attribute, validate_attribute,
+};
 use super::url::{
     ImageSrcContext, ImageSrcDecision, InlineImages, decide_image_src, is_canonical_data_image,
     is_canonical_https_url, sanitize_link_href,
@@ -191,6 +195,7 @@ fn prepare(body: &Handle, policy: &Policy, limits: &SanitizeLimits, counters: &m
             }
             return false;
         }
+        strip_private_attributes(node);
         if is_element(node) && depth >= limits.max_depth && !node.children.borrow().is_empty() {
             let text = visible_text(node, 100_000);
             let flattened = if text.is_empty() {
@@ -212,6 +217,18 @@ fn prepare(body: &Handle, policy: &Policy, limits: &SanitizeLimits, counters: &m
     }
     if policy.mark_quotes {
         mark_quotes(body);
+    }
+}
+
+/// Removes every private marker (`data-offtray-*`) the input put on `node`:
+/// a sender must not be able to hide its own text behind "show quoted text"
+/// or show fake blocked-image placeholders (review note I-1). Only the
+/// pipeline adds markers, after this.
+fn strip_private_attributes(node: &Handle) {
+    if let NodeData::Element { attrs, .. } = &node.data {
+        attrs
+            .borrow_mut()
+            .retain(|a| !is_private_attribute(&a.name.local));
     }
 }
 
@@ -300,10 +317,9 @@ fn sanitize_attributes(
                 out.push((LocalName::from("src"), src));
             }
             Some(ImageSrcDecision::RemoteBlocked) => {
+                // The input's own markers were removed in stage 1.
                 counters.blocked_remote_images += 1;
-                if !out.iter().any(|(n, _)| &**n == BLOCKED_ATTR) {
-                    out.push((LocalName::from(BLOCKED_ATTR), "remote".to_owned()));
-                }
+                out.push((LocalName::from(BLOCKED_ATTR), "remote".to_owned()));
             }
             Some(ImageSrcDecision::Dropped) | None => {}
         }

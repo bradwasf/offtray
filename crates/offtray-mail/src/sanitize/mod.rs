@@ -11,7 +11,8 @@ mod url;
 
 pub use css::{MAX_STYLE_LENGTH, StyleProfile, filter_style};
 pub use policy::{
-    BLOCKED_ATTR, COMPOSE_POLICY, DROP_SUBTREE, EMAIL_POLICY, LINK_REL, Policy, validate_attribute,
+    BLOCKED_ATTR, COMPOSE_POLICY, DROP_SUBTREE, EMAIL_POLICY, LINK_REL, PRIVATE_ATTR_PREFIX,
+    Policy, is_private_attribute, validate_attribute,
 };
 pub use quote::{QuoteKind, QuoteSource, QuotedContent, format_address, quote_for_reply};
 pub use url::{
@@ -103,8 +104,12 @@ pub struct SanitizedHtml {
 }
 
 /// Sanitizes hostile message HTML for display in the reader frame.
-/// Idempotent: sanitizing the output again with the same options returns the
-/// same HTML.
+/// Idempotent apart from the private markers: sanitizing the output again
+/// with the same options returns the same HTML, except that markers the
+/// input carried are never trusted (review note I-1), so only those derived
+/// again from what is left survive (`blockquote` and attribution lines, not
+/// client classes or ids; no blocked-image marker without a source). A
+/// third run changes nothing.
 pub fn sanitize_email_html(html: &str, options: &SanitizeEmailOptions<'_>) -> SanitizedHtml {
     let ctx = Context {
         allow_remote_images: options.allow_remote_images,

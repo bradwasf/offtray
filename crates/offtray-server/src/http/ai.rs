@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use offtray_ai::{
     AiError, AiService, ConversationInput, EndpointError, FolderChoice, LabelChoice, MailMessage,
-    TaskInput, body_text,
+    TaskInput, body_text, sanitized_body_text,
 };
 use offtray_contracts::ai::{AiModelList, AiSettings, AiTask, AiTaskPath, AiTaskRequest};
 use offtray_contracts::domain::{ConversationDetail, EmailAddress};
@@ -157,7 +157,11 @@ async fn conversation_text(ctx: &Ctx, detail: &ConversationDetail) -> Conversati
             match tokio::time::timeout(BODY_TIMEOUT, ctx.state.engine.message_body(&id, false))
                 .await
             {
-                Ok(Ok(b)) => body_text(b.text.as_deref(), b.html.as_deref(), MAX_BODY_CHARS),
+                // The engine serves the sanitizer's output: its quote
+                // markers are the only signal left to skip quoted history by.
+                Ok(Ok(b)) => {
+                    sanitized_body_text(b.text.as_deref(), b.html.as_deref(), MAX_BODY_CHARS)
+                }
                 // A body that cannot be loaded right now: use its preview.
                 _ => body_text(Some(&m.snippet), None, MAX_BODY_CHARS),
             };

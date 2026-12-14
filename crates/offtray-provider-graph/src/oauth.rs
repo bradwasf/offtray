@@ -253,13 +253,12 @@ impl ProviderOAuthFlow for GraphOAuthFlow {
         {
             return Err(invalid());
         }
-        if self
+        let age_ms = self
             .clock
             .now()
             .as_millis()
-            .saturating_sub(pending.created_at)
-            > PENDING_TTL_MS
-        {
+            .saturating_sub(pending.created_at);
+        if age_ms > PENDING_TTL_MS {
             return Err(bad_request(
                 "The sign-in attempt expired. Start again.",
                 "pending-expired",
@@ -287,6 +286,7 @@ impl ProviderOAuthFlow for GraphOAuthFlow {
             &form,
             self.timeout,
             cancel,
+            self.clock.as_ref(),
         )
         .await
         .inspect_err(|e| {
@@ -311,6 +311,7 @@ impl ProviderOAuthFlow for GraphOAuthFlow {
             &grant.access_token,
             self.timeout,
             cancel,
+            self.clock.as_ref(),
         )
         .await?;
         let email = profile.address().ok_or_else(|| {

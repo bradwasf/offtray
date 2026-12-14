@@ -31,7 +31,15 @@ export function openLink(href: string, text: string): void {
     return;
   }
   if (url.protocol === 'mailto:') {
-    const to = parseRecipients(decodeURIComponent(url.pathname));
+    let recipients: string;
+    try {
+      recipients = decodeURIComponent(url.pathname);
+    } catch {
+      // A malformed percent escape (e.g. "mailto:a%ZZ@example.com"): open nothing.
+      showToast({ tone: 'danger', message: 'This email link is malformed.' });
+      return;
+    }
+    const to = parseRecipients(recipients);
     const subject = url.searchParams.get('subject') ?? undefined;
     openCompose({ kind: 'new', to, subject: subject?.slice(0, 998), fromMailto: true });
     return;

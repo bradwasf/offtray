@@ -4,26 +4,55 @@
 #
 # STATUS: NOT YET EXERCISED. This workflow has never run, on GitHub or
 # anywhere else. In particular the Developer ID signing and notarization path
-# (certificate import, notarytool) is untested. `workflow_dispatch` only: no
-# tag or push trigger until it has produced a verified build.
+# (job `sign`: certificate import, notarytool) is untested. `workflow_dispatch`
+# only: no tag or push trigger until it has produced a verified build.
 #
 # What it never does: publish a GitHub Release, push a tag, or upload anywhere
-# except this run's workflow artifacts and, only when started on a release
-# tag, the container image to GHCR (jobs `container` and `container-publish`).
+# except this run's workflow artifacts and, only when started with kind
+# `release` on a release tag, the container image to GHCR (jobs `container`
+# and `container-publish`).
 #
-# Signing is OPTIONAL and happens only when the protected `release`
-# environment (Settings > Environments) defines these secrets:
+# Started with kind `development` (the default) it signs nothing: job `build`
+# makes an ad hoc signed app, every artifact name and the run summary say
+# "unsigned local development build, not for distribution", and the
+# attestation covers the files but does not make them trustworthy.
+#
+# Started with kind `release`, the build is split so that the Developer ID
+# never shares a machine with code from the build (security review N-2):
+#   build  no environment, no secrets. Runs the dependency install and every
+#          build (package scripts, cargo build scripts, tauri), smoke-tests an
+#          ad hoc signed app stamped `release`, and uploads it with the
+#          unsigned server binary as one archive whose SHA-256 is a job output.
+#   sign   the protected `release` environment. Checks that archive against
+#          the hash, imports the certificate non-extractable into a temporary
+#          keychain, signs, notarizes and staples the app and the DMG with
+#          apps/desktop/scripts/build.sh --sign-only, deletes the keychain and
+#          the notarization key, and uploads the signed artifacts with the
+#          SHA-256 of their SHA256SUMS as a job output. It runs no pnpm, npm,
+#          cargo, rustc or tauri, and executes nothing from the build, not
+#          even the app (security review M-2). Every one of these secrets is
+#          REQUIRED; without any of them the job fails (a release build is
+#          never signed without being notarized):
 #   APPLE_CERTIFICATE            base64 of the Developer ID Application .p12
 #   APPLE_CERTIFICATE_PASSWORD   its password
 #   APPLE_SIGNING_IDENTITY       "Developer ID Application: Name (TEAMID)"
-#   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID   notarization (app-specific password)
-# Without them the build is ad hoc signed, every artifact name and the run
-# summary say "unsigned local development build, not for distribution", and
-# the attestation still covers the files but does not make them trustworthy.
+#   APPLE_API_KEY_ID             App Store Connect API key (Users and Access >
+#   APPLE_API_ISSUER_ID            Integrations > App Store Connect API, a team
+#   APPLE_API_KEY_P8_BASE64        key with the Developer role): its key ID,
+#                                  the issuer ID and base64 of AuthKey_<id>.p8
+#          Apple ID + app-specific password notarization is not supported:
+#          notarytool would get the password on its command line.
+#   smoke-signed  no environment, no secrets. Checks the signed artifacts
+#          against that hash, takes the app out of the DMG, checks its
+#          signature, ticket and Gatekeeper assessment, runs its smoke test
+#          (apps/desktop/scripts/build.sh --smoke-only), and only then labels
+#          the build `release`. Jobs `attest` (which then publishes the files
+#          as offtray-macos-arm64-release) and `sign-manifest` run only on
+#          that label.
 #
 # The release manifest (names, sizes, SHA-512 of the artifacts) is signed
-# with Ed25519 AND ML-DSA-65 by `offtray-release-sign` only when the same
-# environment defines:
+# with Ed25519 AND ML-DSA-65 by `offtray-release-sign` only for a `release`
+# run on a release tag, and only when the same environment defines:
 #   RELEASE_SIGNING_KEY          the armoured, passphrase-sealed private key
 #                                (`offtray-release-sign keygen`)
 #   RELEASE_SIGNING_PASSPHRASE   its passphrase
@@ -33,6 +62,14 @@ name: Release build
 
 on:
   workflow_dispatch:
+    inputs:
+      kind:
+        description: 'development: ad hoc signed, not for distribution. release: Developer ID signed and notarized (needs every Apple secret of the release environment).'
+        type: choice
+        options:
+          - development
+          - release
+        default: development
 
 permissions:
   contents: read
@@ -42,21 +79,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # No environment and no secrets: everything that runs third-party code
+  # (package scripts, cargo build scripts, tauri) runs here.
   build:
     name: build (macOS arm64)
     runs-on: macos-latest
     timeout-minutes: 90
-    # Add required reviewers to this environment to gate signing secrets.
-    environment: release
     permissions:
       contents: read
     outputs:
-      label: ${{ steps.mode.outputs.label }}
-    # The Apple secrets are given to single steps, never to the job: the
-    # dependency install and the builds run third-party code (package
-    # scripts, cargo build scripts) that must not see them (security review
-    # N-2). apps/desktop/scripts/build.sh also keeps the notarization
-    # credentials out of the environment of everything it starts.
+      unsigned_sha256: ${{ steps.unsigned.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,87 +116,44 @@ jobs:
       - name: Install JavaScript dependencies
         run: pnpm install --frozen-lockfile
 
-      # Only whether the secrets are set reaches this step, not their values.
-      # A half-configured environment does not sign: every later step gets
-      # the identity only when this step says "signed".
-      - name: Decide signing mode
-        id: mode
-        env:
-          HAVE_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY != '' }}
-          HAVE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
-          HAVE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
-        run: |
-          if [ "$HAVE_IDENTITY" = true ] && [ "$HAVE_CERTIFICATE" = true ] && [ "$HAVE_CERTIFICATE_PASSWORD" = true ]; then
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-            echo "label=release" >> "$GITHUB_OUTPUT"
-          else
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "label=UNSIGNED-LOCAL-DEVELOPMENT-NOT-FOR-DISTRIBUTION" >> "$GITHUB_OUTPUT"
-          fi
-
-      # Developer ID certificate into a temporary keychain that is deleted at
-      # the end of the job. Values come from the environment, never from
-      # command-line interpolation, and are not echoed.
-      - name: Import the signing certificate
-        if: steps.mode.outputs.signed == 'true'
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          keychain="$RUNNER_TEMP/release.keychain-db"
-          keychain_password="$(uuidgen)"
-          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
-          security create-keychain -p "$keychain_password" "$keychain"
-          security set-keychain-settings -lut 3600 "$keychain"
-          security unlock-keychain -p "$keychain_password" "$keychain"
-          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
-            -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
-          # word splitting of the existing keychain list is intended
-          # shellcheck disable=SC2046
-          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
-          rm -f "$RUNNER_TEMP/certificate.p12"
-
       # Builds the web UI and the server with build-machine paths remapped,
       # then fails if the binary still contains the runner's paths.
       - name: Build the web UI and offtray-server (release, verified)
         run: scripts/build-release.sh
 
-      - name: Build the desktop app and DMG
+      # development: the local `make desktop` path (ad hoc, smoke test, DMG).
+      # release: an app stamped `release`, path-checked, ad hoc signed and
+      # smoke-tested, without a DMG; job `sign` signs it.
+      - name: Build the desktop app
         env:
-          APPLE_SIGNING_IDENTITY: ${{ steps.mode.outputs.signed == 'true' && secrets.APPLE_SIGNING_IDENTITY || '' }}
-          APPLE_ID: ${{ steps.mode.outputs.signed == 'true' && secrets.APPLE_ID || '' }}
-          APPLE_PASSWORD: ${{ steps.mode.outputs.signed == 'true' && secrets.APPLE_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ steps.mode.outputs.signed == 'true' && secrets.APPLE_TEAM_ID || '' }}
-        run: apps/desktop/scripts/build.sh --server target/release-dist/release/offtray-server --out "$RUNNER_TEMP/desktop"
+          KIND: ${{ inputs.kind }}
+        run: |
+          set -euo pipefail
+          case "$KIND" in
+            development) apps/desktop/scripts/build.sh --server target/release-dist/release/offtray-server --out "$RUNNER_TEMP/desktop" ;;
+            release) apps/desktop/scripts/build.sh --unsigned-release --server target/release-dist/release/offtray-server --out "$RUNNER_TEMP/desktop" ;;
+            *) echo "::error::unknown kind $KIND"; exit 1 ;;
+          esac
 
-      - name: Collect, name and checksum the artifacts
+      - name: Collect, name and checksum the development artifacts
         id: collect
+        if: inputs.kind == 'development'
         env:
-          LABEL: ${{ steps.mode.outputs.label }}
-          SIGNED: ${{ steps.mode.outputs.signed }}
-          APPLE_SIGNING_IDENTITY: ${{ steps.mode.outputs.signed == 'true' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          LABEL: UNSIGNED-LOCAL-DEVELOPMENT-NOT-FOR-DISTRIBUTION
         run: |
           set -euo pipefail
           version="$(node -p "require('./project.config.json').version")"
           dist="$RUNNER_TEMP/dist"
           mkdir -p "$dist"
 
-          server="offtray-server-${version}-aarch64-apple-darwin"
-          [ "$SIGNED" = true ] || server="${server}-${LABEL}"
+          server="offtray-server-${version}-aarch64-apple-darwin-${LABEL}"
           cp target/release-dist/release/offtray-server "$dist/$server"
-          if [ "$SIGNED" = true ]; then
-            codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$dist/$server"
-          else
-            codesign --force --sign - "$dist/$server"
-          fi
+          codesign --force --sign - "$dist/$server"
           tar -C "$dist" -czf "$dist/$server.tar.gz" "$server"
           rm "$dist/$server"
 
           dmg="$(ls "$RUNNER_TEMP"/desktop/*.dmg)"
-          base="$(basename "$dmg" .dmg)"
-          [ "$SIGNED" = true ] || base="${base}-${LABEL}"
+          base="$(basename "$dmg" .dmg)-${LABEL}"
           cp "$dmg" "$dist/$base.dmg"
 
           (cd "$dist" && shasum -a 256 -- *.tar.gz *.dmg > SHA256SUMS && cat SHA256SUMS)
@@ -173,24 +162,17 @@ jobs:
           {
             echo "## Release build"
             echo
-            if [ "$SIGNED" = true ]; then
-              echo "Signed with Developer ID. Notarization ran if the credentials were set; check the build log (\`stapler\` / \`spctl\` lines)."
-            else
-              echo "**Unsigned local development build, not for distribution.** Ad hoc signature, not notarized; it runs only on a Mac that trusts it."
-            fi
+            echo "**Unsigned local development build, not for distribution.** Ad hoc signature, not notarized; it runs only on a Mac that trusts it."
             echo
             echo '```text'
             cat "$dist/SHA256SUMS"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Remove the temporary keychain
-        if: always() && steps.mode.outputs.signed == 'true'
-        run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.kind == 'development'
         with:
-          name: offtray-macos-arm64-${{ steps.mode.outputs.label }}
+          name: offtray-macos-arm64-UNSIGNED-LOCAL-DEVELOPMENT-NOT-FOR-DISTRIBUTION
           path: |
             ${{ steps.collect.outputs.dist }}/*.tar.gz
             ${{ steps.collect.outputs.dist }}/*.dmg
@@ -198,10 +180,347 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # One zip (ditto keeps modes and the bundle intact; upload-artifact
+      # would drop the executable bits) holding the app and the unsigned
+      # server. Its hash travels as a job output, apart from the artifact.
+      # The name does not match `offtray-macos-arm64-*`: nothing downstream
+      # mistakes it for a release artifact.
+      - name: Package the unsigned release build
+        id: unsigned
+        if: inputs.kind == 'release'
+        run: |
+          set -euo pipefail
+          apps=("$RUNNER_TEMP"/desktop/*-unsigned/*.app)
+          [ "${#apps[@]}" = 1 ] && [ -d "${apps[0]}" ] || { echo "::error::expected one unsigned app"; exit 1; }
+          payload="$RUNNER_TEMP/unsigned-payload"
+          handoff="$RUNNER_TEMP/unsigned-handoff"
+          rm -rf "$payload" "$handoff"
+          mkdir -p "$payload" "$handoff"
+          ditto "${apps[0]}" "$payload/$(basename "${apps[0]}")"
+          install -m 0755 target/release-dist/release/offtray-server "$payload/offtray-server"
+          ditto -c -k --norsrc --noextattr --noacl "$payload" "$handoff/unsigned-release.zip"
+          sum="$(shasum -a 256 "$handoff/unsigned-release.zip" | cut -d ' ' -f 1)"
+          echo "sha256=$sum" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Release build (unsigned stage)"
+            echo
+            echo "Built, path-checked and smoke-tested (ad hoc signature). Job \`sign\` signs and notarizes it."
+            echo
+            echo '```text'
+            echo "$sum  unsigned-release.zip"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.kind == 'release'
+        with:
+          name: unsigned-release-build
+          path: ${{ runner.temp }}/unsigned-handoff/unsigned-release.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  # Developer ID signing and notarization, in a job of its own on a fresh
+  # runner (security review N-2): GitHub's macOS runners give every process
+  # passwordless sudo, so step-scoped secrets would not contain a malicious
+  # build script running beside them. This job gets the built app and its
+  # hash and runs no pnpm, npm, cargo, rustc or tauri; only Apple's tools
+  # (security, openssl, codesign, notarytool, stapler, spctl, hdiutil) and
+  # the runner's node for project.config.json. It never executes anything
+  # from the build, not even the signed app, and deleting the keychain and
+  # the key first would not make that safe (security review M-2): the
+  # runner's own process keeps every secret this job references in memory
+  # (to mask them in the log), where root can read them. The smoke test runs
+  # in job `smoke-signed`. This job cannot stop a malicious dependency built
+  # into the app from being signed; it stops build code from signing
+  # anything else or carrying the key away.
+  sign:
+    name: sign and notarize (macOS arm64)
+    needs: build
+    if: inputs.kind == 'release'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    # Add required reviewers to this environment to gate signing secrets.
+    environment: release
+    permissions:
+      contents: read
+    outputs:
+      sha256sums_sha256: ${{ steps.collect.outputs.sha256sums_sha256 }}
+    # The secrets are given to single steps, never to the job.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require Apple Silicon
+        run: |
+          test "$(uname -m)" = arm64 || { echo "::error::this workflow needs an arm64 macOS runner"; exit 1; }
+
+      # Only whether each secret is set reaches this step, not its value.
+      - name: Require every signing and notarization secret
+        env:
+          HAVE_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY != '' }}
+          HAVE_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
+          HAVE_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
+          HAVE_APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID != '' }}
+          HAVE_APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID != '' }}
+          HAVE_APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 != '' }}
+        run: |
+          missing=""
+          for name in APPLE_SIGNING_IDENTITY APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD \
+            APPLE_API_KEY_ID APPLE_API_ISSUER_ID APPLE_API_KEY_P8_BASE64; do
+            var="HAVE_$name"
+            [ "${!var}" = true ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::a release build is signed AND notarized; the release environment lacks:$missing"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-release-build
+          path: ${{ runner.temp }}/unsigned-handoff
+      - name: Verify the checksum and unpack the unsigned build
+        env:
+          UNSIGNED_SHA256: ${{ needs.build.outputs.unsigned_sha256 }}
+        run: |
+          set -euo pipefail
+          [ -n "$UNSIGNED_SHA256" ] || { echo "::error::job build gave no checksum"; exit 1; }
+          cd "$RUNNER_TEMP/unsigned-handoff"
+          echo "$UNSIGNED_SHA256  unsigned-release.zip" | shasum -a 256 --check
+          rm -rf "$RUNNER_TEMP/unsigned"
+          ditto -x -k unsigned-release.zip "$RUNNER_TEMP/unsigned"
+
+      # Developer ID certificate into a temporary keychain that the cleanup
+      # step deletes. The private key is imported non-extractable (-x). The
+      # .p12 password never reaches a command line: /usr/bin/openssl (Apple's
+      # LibreSSL) reads it from descriptor 3 (printf is a shell builtin) and
+      # hands the key and certificates to `security import` through pipes, so
+      # neither `-P` nor an unencrypted key file is needed. Developer ID keys
+      # are RSA. Only the per-run random keychain password is in argv.
+      - name: Import the signing certificate
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          certificate="$APPLE_CERTIFICATE"
+          certificate_password="$APPLE_CERTIFICATE_PASSWORD"
+          unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD
+          work="$RUNNER_TEMP/certificate"
+          (
+            umask 077
+            rm -rf "$work"
+            mkdir -m 0700 "$work"
+            printf '%s' "$certificate" | base64 --decode > "$work/certificate.p12"
+          )
+          unset certificate
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          keychain_password="$(uuidgen)"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          /usr/bin/openssl pkcs12 -in "$work/certificate.p12" -nocerts -nodes -passin fd:3 \
+            3< <(printf '%s' "$certificate_password") |
+            /usr/bin/openssl rsa |
+            security import /dev/stdin -k "$keychain" -t priv -f openssl -x -T /usr/bin/codesign
+          /usr/bin/openssl pkcs12 -in "$work/certificate.p12" -nokeys -passin fd:3 \
+            3< <(printf '%s' "$certificate_password") |
+            security import /dev/stdin -k "$keychain" -t cert -f pemseq
+          unset certificate_password
+          rm -rf "$work"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          # word splitting of the existing keychain list is intended
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$keychain" | tail -n 1
+
+      - name: Sign the server binary
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$RUNNER_TEMP/unsigned/offtray-server"
+          codesign --verify --strict --verbose=2 "$RUNNER_TEMP/unsigned/offtray-server"
+
+      # Notarization uses the App Store Connect API key, so no secret is ever
+      # on a command line. The .p8 is decoded owner-only (umask 077, in a
+      # fresh 0700 directory); base64 reads it from a pipe fed by the printf
+      # builtin. The encoded key is moved out of the environment before
+      # build.sh starts, and build.sh removes the other notarization
+      # variables from the environment of everything it starts. --sign-only
+      # builds nothing, refuses to run without a notarization method, and
+      # runs no smoke test (job `smoke-signed` does). The cleanup step
+      # deletes the key file whatever happens here.
+      - name: Sign, notarize and staple the app and the DMG
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          key_p8_base64="$APPLE_API_KEY_P8_BASE64"
+          unset APPLE_API_KEY_P8_BASE64
+          key_dir="$RUNNER_TEMP/notary-key"
+          (
+            umask 077
+            rm -rf "$key_dir"
+            mkdir -m 0700 "$key_dir"
+            printf '%s' "$key_p8_base64" | base64 --decode > "$key_dir/AuthKey.p8"
+          )
+          unset key_p8_base64
+          grep -q -- '-----BEGIN PRIVATE KEY-----' "$key_dir/AuthKey.p8" ||
+            { echo "::error::APPLE_API_KEY_P8_BASE64 does not decode to a .p8 private key"; exit 1; }
+          export APPLE_API_KEY_PATH="$key_dir/AuthKey.p8"
+          apps=("$RUNNER_TEMP"/unsigned/*.app)
+          [ "${#apps[@]}" = 1 ] && [ -d "${apps[0]}" ] || { echo "::error::expected one app"; exit 1; }
+          apps/desktop/scripts/build.sh --sign-only "${apps[0]}" --out "$RUNNER_TEMP/desktop"
+
+      - name: Remove the notarization key and the temporary keychain
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/notary-key" "$RUNNER_TEMP/certificate"
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+
+      # The SHA-256 of SHA256SUMS travels as a job output, apart from the
+      # artifact; it covers the archive and the DMG through SHA256SUMS.
+      - name: Collect, name and checksum the artifacts
+        id: collect
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./project.config.json').version")"
+          dist="$RUNNER_TEMP/dist"
+          mkdir -p "$dist"
+
+          server="offtray-server-${version}-aarch64-apple-darwin"
+          cp "$RUNNER_TEMP/unsigned/offtray-server" "$dist/$server"
+          tar -C "$dist" -czf "$dist/$server.tar.gz" "$server"
+          rm "$dist/$server"
+
+          dmgs=("$RUNNER_TEMP"/desktop/*.dmg)
+          [ "${#dmgs[@]}" = 1 ] && [ -f "${dmgs[0]}" ] || { echo "::error::expected one DMG"; exit 1; }
+          xcrun stapler validate "${dmgs[0]}"
+          cp "${dmgs[0]}" "$dist/"
+
+          (cd "$dist" && shasum -a 256 -- *.tar.gz *.dmg > SHA256SUMS && cat SHA256SUMS)
+          echo "dist=$dist" >> "$GITHUB_OUTPUT"
+          echo "sha256sums_sha256=$(shasum -a 256 "$dist/SHA256SUMS" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Release build (signed stage)"
+            echo
+            echo "Signed with Developer ID, notarized and stapled (App Store Connect API key); the sign job's log has the \`stapler\` and \`spctl\` lines. Not yet smoke-tested: job \`smoke-signed\` runs the app, and only then is the build labelled \`release\`."
+            echo
+            echo '```text'
+            cat "$dist/SHA256SUMS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # A hand-off, not a release: the name does not match
+      # `offtray-macos-arm64-*`. Job `attest` publishes these files as
+      # offtray-macos-arm64-release once job `smoke-signed` has passed.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-release-build
+          path: |
+            ${{ steps.collect.outputs.dist }}/*.tar.gz
+            ${{ steps.collect.outputs.dist }}/*.dmg
+            ${{ steps.collect.outputs.dist }}/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 1
+
+  # The release smoke test, on a fresh runner with no environment and no
+  # secrets (security review M-2): running the app runs code from the build,
+  # which must never share a machine with the Apple secrets. It checks the
+  # signed artifacts against job sign's hash, takes the app out of the DMG
+  # (the copy users get), checks its signature, stapled ticket and
+  # Gatekeeper assessment, smoke-tests it, and only then labels the build
+  # `release`. It uploads nothing: whatever the app did to this runner cannot
+  # reach what is distributed, which later jobs take from `sign` and check
+  # against its hash again.
+  smoke-signed:
+    name: smoke test of the signed app (macOS arm64)
+    needs: sign
+    if: inputs.kind == 'release'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      label: ${{ steps.label.outputs.label }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require Apple Silicon
+        run: |
+          test "$(uname -m)" = arm64 || { echo "::error::this workflow needs an arm64 macOS runner"; exit 1; }
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-release-build
+          path: ${{ runner.temp }}/signed
+      - name: Verify the checksums of the signed build
+        env:
+          SIGNED_SHA256SUMS: ${{ needs.sign.outputs.sha256sums_sha256 }}
+        run: |
+          set -euo pipefail
+          [ -n "$SIGNED_SHA256SUMS" ] || { echo "::error::job sign gave no checksum"; exit 1; }
+          cd "$RUNNER_TEMP/signed"
+          echo "$SIGNED_SHA256SUMS  SHA256SUMS" | shasum -a 256 --check
+          shasum -a 256 --check SHA256SUMS
+
+      # None of these executes the app.
+      - name: Take the app out of the DMG and check its signature
+        run: |
+          set -euo pipefail
+          dmgs=("$RUNNER_TEMP"/signed/*.dmg)
+          [ "${#dmgs[@]}" = 1 ] && [ -f "${dmgs[0]}" ] || { echo "::error::expected one DMG"; exit 1; }
+          xcrun stapler validate "${dmgs[0]}"
+          mnt="$RUNNER_TEMP/dmg"
+          smoke="$RUNNER_TEMP/smoke"
+          rm -rf "$mnt" "$smoke"
+          mkdir -p "$mnt" "$smoke"
+          hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$mnt" "${dmgs[0]}"
+          apps=("$mnt"/*.app)
+          [ "${#apps[@]}" = 1 ] && [ -d "${apps[0]}" ] || { echo "::error::expected one app in the DMG"; exit 1; }
+          ditto "${apps[0]}" "$smoke/$(basename "${apps[0]}")"
+          hdiutil detach "$mnt"
+          app="$smoke/$(basename "${apps[0]}")"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose=2 "$app"
+
+      - name: Smoke test of the signed app
+        run: |
+          set -euo pipefail
+          apps=("$RUNNER_TEMP"/smoke/*.app)
+          [ "${#apps[@]}" = 1 ] && [ -d "${apps[0]}" ] || { echo "::error::expected one signed app"; exit 1; }
+          apps/desktop/scripts/build.sh --smoke-only "${apps[0]}"
+          {
+            echo "## Release build (smoke test)"
+            echo
+            echo "The app from the signed, notarized and stapled DMG passed its signature, ticket and Gatekeeper checks and the smoke test. Labelled \`release\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Last: only a build that was signed, notarized, stapled and
+      # smoke-tested is labelled `release` (what attest and sign-manifest
+      # require).
+      - name: Label the build
+        id: label
+        run: echo "label=release" >> "$GITHUB_OUTPUT"
+
   # Separate job so that only it can mint an OIDC token and write attestations.
+  # It attests the development artifacts of `build`, or the signed artifacts
+  # of `sign` once `smoke-signed` has labelled them `release`, and only then
+  # publishes those as offtray-macos-arm64-release; a failed `sign` or
+  # `smoke-signed` attests and publishes nothing.
   attest:
     name: build provenance attestation
-    needs: build
+    needs: [build, sign, smoke-signed]
+    if: ${{ !cancelled() && needs.build.result == 'success' && ((inputs.kind == 'release' && needs.sign.result == 'success' && needs.smoke-signed.result == 'success' && needs.smoke-signed.outputs.label == 'release') || (inputs.kind == 'development' && needs.sign.result == 'skipped' && needs.smoke-signed.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -210,25 +529,50 @@ jobs:
       attestations: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.kind == 'development'
         with:
-          pattern: offtray-macos-arm64-*
-          merge-multiple: true
+          name: offtray-macos-arm64-UNSIGNED-LOCAL-DEVELOPMENT-NOT-FOR-DISTRIBUTION
           path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.kind == 'release'
+        with:
+          name: signed-release-build
+          path: dist
+      - name: Check the signed build against job sign's checksum
+        if: inputs.kind == 'release'
+        env:
+          SIGNED_SHA256SUMS: ${{ needs.sign.outputs.sha256sums_sha256 }}
+        run: |
+          set -euo pipefail
+          [ -n "$SIGNED_SHA256SUMS" ] || { echo "::error::job sign gave no checksum"; exit 1; }
+          echo "$SIGNED_SHA256SUMS  dist/SHA256SUMS" | sha256sum --check
       - name: Verify the checksums before attesting
         run: cd dist && sha256sum --check SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: dist/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.kind == 'release'
+        with:
+          name: offtray-macos-arm64-release
+          path: |
+            dist/*.tar.gz
+            dist/*.dmg
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
 
   # ------------------------------------------------------------------------
   # Container image: linux/amd64 and linux/arm64, pushed to GHCR. Runs only
   # when this workflow is started on a release tag (v<version>, equal to
   # project.config.json), never for a branch. Each architecture builds
   # natively on its own runner (no emulation), passes the Compose smoke test
-  # (deploy/container/smoke-test.sh) and only then is pushed by digest; the
-  # publish job joins the digests under the version tag. BuildKit attaches an
-  # SBOM and max-mode provenance to each image. Only these jobs can write
-  # packages. See docs/self-hosting/container.md.
+  # (deploy/container/smoke-test.sh) and only then, with kind `release`, is
+  # pushed by digest; the publish job, also `release` only, joins the
+  # digests under the version tag. Kind `development` builds and
+  # smoke-tests the image and pushes nothing. BuildKit attaches an SBOM and
+  # max-mode provenance to each image. Only these jobs can write packages.
+  # See docs/self-hosting/container.md.
   container:
     name: container image (${{ matrix.platform }})
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
@@ -290,6 +634,7 @@ jobs:
         run: deploy/container/smoke-test.sh offtray-server:local
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: inputs.kind == 'release'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -299,6 +644,7 @@ jobs:
       # what is pushed is what was smoke-tested.
       - name: Push by digest (with SBOM and provenance)
         id: push
+        if: inputs.kind == 'release'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -311,6 +657,7 @@ jobs:
           sbom: true
 
       - name: Record the digest
+        if: inputs.kind == 'release'
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: |
@@ -319,6 +666,7 @@ jobs:
           touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.kind == 'release'
         with:
           name: container-digest-${{ steps.meta.outputs.arch }}
           path: ${{ runner.temp }}/digests/*
@@ -328,6 +676,7 @@ jobs:
   container-publish:
     name: container image (multi-arch tag)
     needs: container
+    if: inputs.kind == 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -379,10 +728,17 @@ jobs:
   # and a process they leave behind must never share a machine with the
   # signing key (security review N-3). The signing job gets the binary and its
   # checksum, and runs no build.
+  # Residual risk (not solved here): the checksum is taken AFTER the build,
+  # so it proves only that sign-manifest runs the binary this job produced.
+  # A malicious build-time dependency (a build script of aws-lc-sys or any
+  # other crate) could have altered that binary, which then receives the
+  # manifest signing key. Building it twice and comparing hashes would not
+  # catch this: the same dependency would alter both builds alike. Dependency
+  # review (cargo-deny, the lockfile) is the control.
   release-sign-tool:
     name: build offtray-release-sign
     needs: build
-    if: github.ref_type == 'tag' && needs.build.outputs.label == 'release'
+    if: github.ref_type == 'tag' && inputs.kind == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -415,18 +771,19 @@ jobs:
   # build script.
   sign-manifest:
     name: signed release manifest
-    needs: [build, release-sign-tool]
+    needs: [sign, smoke-signed, release-sign-tool]
     # Only a real release is signed: a release tag (checked against
-    # project.config.json below) built with the Apple signing credentials.
-    # Branch runs and unsigned development builds never get a signed manifest.
-    if: github.ref_type == 'tag' && needs.build.outputs.label == 'release'
+    # project.config.json below) whose build job `sign` signed, notarized and
+    # stapled and job `smoke-signed` smoke-tested and labelled `release`.
+    # Branch runs and development builds never get a signed manifest.
+    if: github.ref_type == 'tag' && needs.smoke-signed.outputs.label == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: release
     permissions:
       contents: read
     env:
-      LABEL: ${{ needs.build.outputs.label }}
+      LABEL: ${{ needs.smoke-signed.outputs.label }}
     # The signing secrets are given only to the two steps that need them, never
     # to the job.
     steps:
@@ -468,12 +825,17 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.mode.outputs.sign == 'true'
         with:
-          pattern: offtray-macos-arm64-*
-          merge-multiple: true
+          name: signed-release-build
           path: dist
       - name: Verify the checksums before signing
         if: steps.mode.outputs.sign == 'true'
-        run: cd dist && sha256sum --check SHA256SUMS
+        env:
+          SIGNED_SHA256SUMS: ${{ needs.sign.outputs.sha256sums_sha256 }}
+        run: |
+          set -euo pipefail
+          [ -n "$SIGNED_SHA256SUMS" ] || { echo "::error::job sign gave no checksum"; exit 1; }
+          echo "$SIGNED_SHA256SUMS  dist/SHA256SUMS" | sha256sum --check
+          cd dist && sha256sum --check SHA256SUMS
 
       # The key and the passphrase reach the tool only through descriptors 3
       # and 4 (printf is a shell builtin: nothing in any process's argv).
@@ -524,7 +886,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.mode.outputs.sign == 'true'
         with:
-          name: offtray-release-manifest-${{ needs.build.outputs.label }}
+          name: offtray-release-manifest-${{ needs.smoke-signed.outputs.label }}
           path: |
             signed/offtray-release-manifest.txt
             signed/offtray-release-manifest.sig

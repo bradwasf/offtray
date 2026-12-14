@@ -147,6 +147,7 @@ impl GraphProviderFactory {
             creds,
             self.runtime.timeouts.request,
             &ctx.cancel,
+            ctx.clock.as_ref(),
         )
         .await?;
         let token = grant.access_token.clone();
@@ -197,6 +198,7 @@ impl ProviderFactory for GraphProviderFactory {
             &token,
             self.runtime.timeouts.request,
             &ctx.cancel,
+            ctx.clock.as_ref(),
         )
         .await?;
         let matches = me

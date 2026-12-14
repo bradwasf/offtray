@@ -167,7 +167,8 @@ enum Ensured {
     Ready,
     TooLarge,
     Unreadable,
-    /// Parsing exceeded the work budget (recorded; never retried).
+    /// Parsing exceeded the work budget (recorded; retried only after the
+    /// cool-down, see `body_work.rs`).
     TooExpensive,
 }
 
@@ -446,17 +447,20 @@ impl From<BodyError> for crate::api::EngineError {
 /* ================================================================ reading */
 
 /// The body of a message for display. A message recorded as too expensive
-/// to process answers its plain-text fallback at once; otherwise one
-/// computation per (message, mode) runs in a task of its own and callers
-/// wait at most the work budget (F-10; see `body_work.rs`).
+/// to process answers its plain-text fallback at once until the cool-down
+/// has passed; otherwise one computation per (message, mode) runs in a task
+/// of its own and callers wait at most the work budget (F-10, I-12; see
+/// `body_work.rs`).
 pub(crate) async fn message_body(
     shared: &Arc<Shared>,
     id: &MessageId,
     remote_images: bool,
 ) -> Result<MessageBody> {
-    if let Some(fallback) = blocked_fallback(shared, id).await? {
-        return Ok(fallback);
-    }
+    let retry = match blocked(shared, id).await? {
+        Blocked::No => false,
+        Blocked::Yes(fallback) => return Ok(fallback),
+        Blocked::Retry => true,
+    };
     let s = Arc::clone(shared);
     let m = id.clone();
     shared
@@ -464,33 +468,67 @@ pub(crate) async fn message_body(
         .single_flight(
             shared.options.body_budget,
             (id.clone(), remote_images),
-            move || async move { compute_body(&s, &m, remote_images).await },
+            move || async move {
+                let body = compute_body(&s, &m, remote_images).await?;
+                if retry && body.notice.is_none() {
+                    // Processed within the budget after all: no longer
+                    // recorded (quoting works again too).
+                    let c = m.clone();
+                    if let Err(e) = s
+                        .store
+                        .transaction(move |tx| tx.messages().clear_render_block(&c))
+                        .await
+                    {
+                        tracing::warn!(event = "body_render_block_clear_failed", code = e.code());
+                    }
+                }
+                Ok(body)
+            },
         )
         .await
 }
 
-/// The fallback of a message recorded as too expensive for the current
-/// sanitizer version (an older version's record is ignored: it may cope).
-async fn blocked_fallback(shared: &Shared, id: &MessageId) -> Result<Option<MessageBody>> {
+/// What the record of a budget overrun means for opening a message now.
+enum Blocked {
+    /// No record for the current sanitizer version (an older version's
+    /// record is ignored: it may cope).
+    No,
+    /// Recorded within the cool-down: the plain-text fallback, at once.
+    Yes(MessageBody),
+    /// The cool-down has passed: run the work again under the budget. An
+    /// overrun restarts the record (so the retry is paid at most once per
+    /// cool-down and mode: concurrent opens share one computation); a
+    /// success removes it; a failure before any work (pool busy, provider
+    /// error) leaves it expired, so the next open retries.
+    Retry,
+}
+
+/// Both times come from the store's (injected) clock.
+async fn blocked(shared: &Shared, id: &MessageId) -> Result<Blocked> {
+    let version = crate::html_cache::SANITIZER_VERSION;
+    let cool_down = crate::body_work::OVERRUN_RETRY_AFTER;
     let m = id.clone();
-    let (block, stored) = shared
+    let blocked = shared
         .store
         .read(move |rx| {
-            let block = rx.messages().render_block(&m)?;
-            let body = if block.is_some() {
-                rx.messages().body(&m, None)?
-            } else {
-                None
+            let Some(block) = rx
+                .messages()
+                .render_block(&m)?
+                .filter(|b| b.sanitizer_version == version)
+            else {
+                return Ok::<_, StorageError>(None);
             };
-            Ok::<_, StorageError>((block, body))
+            if rx.now() >= after(block.recorded_at, cool_down) {
+                return Ok(Some(None));
+            }
+            Ok(Some(Some(rx.messages().body(&m, None)?)))
         })
         .await?;
-    match block {
-        Some((version, _)) if version == crate::html_cache::SANITIZER_VERSION => {
-            Ok(Some(too_expensive(id, stored.and_then(|b| b.text))))
-        }
-        _ => Ok(None),
-    }
+    Ok(match blocked {
+        None => Blocked::No,
+        Some(None) => Blocked::Retry,
+        Some(Some(stored)) => Blocked::Yes(too_expensive(id, stored.and_then(|b| b.text))),
+    })
 }
 
 fn too_expensive(id: &MessageId, text: Option<String>) -> MessageBody {

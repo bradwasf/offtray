@@ -115,7 +115,10 @@ are in [`apps/desktop/README.md`](../../apps/desktop/README.md).
 A local development build is labelled as such in the About panel and in
 Settings. Do not distribute it, and do not work around Gatekeeper or
 quarantine to run it on another Mac. Signed, notarized builds need an Apple
-Developer ID; that path is written but has not been run.
+Developer ID and an App Store Connect API key or a `notarytool` Keychain
+profile (never an Apple ID password; see
+[Packaging and signing](../../apps/desktop/README.md#packaging-and-signing));
+that path is written but has not been run.
 
 After a rebuild, macOS asks once whether the new binary may read the existing
 Keychain items: ad hoc signed builds cannot use the data-protection keychain,

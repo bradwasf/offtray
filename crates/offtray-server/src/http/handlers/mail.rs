@@ -88,13 +88,36 @@ pub async fn list_accounts(ctx: &Ctx) -> HandlerResult {
     ok(&ItemList::new(ctx.state.engine.list_accounts().await?))
 }
 
+/// The private-network exception lets the server connect to loopback,
+/// private and link-local addresses on any port but 25, so a test or a new
+/// account that asks for it could probe the owner's network: it needs a
+/// recent sign-in (security review I-4).
+fn require_fresh_for_private_network(
+    ctx: &Ctx,
+    settings: &ImapSmtpSettings,
+) -> Result<(), ApiFailure> {
+    if !settings.allow_private_network {
+        return Ok(());
+    }
+    let s = ctx.session()?;
+    if ctx.state.auth.is_fresh(&s.record) {
+        Ok(())
+    } else {
+        Err(super::needs_recent_sign_in())
+    }
+}
+
 pub async fn test_account(ctx: &Ctx) -> HandlerResult {
     let settings: ImapSmtpSettings = request::json(&ctx.body)?;
+    require_fresh_for_private_network(ctx, &settings)?;
     ok(&ctx.state.engine.test_imap_smtp(settings).await?)
 }
 
 pub async fn create_account(ctx: &Ctx) -> HandlerResult {
     let req: CreateAccountRequest = request::json(&ctx.body)?;
+    if let CreateAccountRequest::ImapSmtp(imap) = &req {
+        require_fresh_for_private_network(ctx, &imap.settings)?;
+    }
     let account = ctx.state.engine.create_account(req).await?;
     ctx.state.counts.invalidate();
     ctx.state

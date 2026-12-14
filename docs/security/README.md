@@ -41,12 +41,15 @@ report:
   open. F-11 was fixed for a single address and re-filed as F-12 (Low) for an
   attacker with many addresses.
 
-Changes made after the last verified commit, and therefore **not
-independently re-verified**: F-12 (clients keyed by network, IPv6 by /64;
-eviction instead of refusal at the connection cap; part of the anonymous
-budget reserved) and I-11 (reserved sanitizer code points neutralized after
-decoding). I-12 (a message can be marked "too expensive to display" on a
-heavily loaded host) is an accepted limitation.
+Two later reviews covered the build-out and the Microsoft Graph adapter.
+Their fixes were re-verified on 2026-12-11 and again on 2026-12-14, when the
+remaining informational findings were also fixed (I-1, I-2, I-4, I-7, I-12,
+G-03) and every fix from that day was reviewed once more before merging. That
+last pass found two Medium issues in the new fixes themselves (one LAN address
+could keep the owner's other devices from connecting; the release `sign` job
+ran the build's app next to the signing secrets), both fixed. What remains
+open is listed under
+[Still open](review-2026-12.md#still-open-1) in the report.
 
 This was a review by an independent reviewer, not a formal audit or
 certification.

@@ -4,8 +4,8 @@
 use markup5ever_rcdom::{Handle, NodeData};
 
 use crate::html::quote::{
-    is_attribution_block, is_quote_container, next_element_siblings, starts_trailing_quote,
-    strip_quoted_text,
+    QUOTE_ATTR, is_attribution_block, is_quote_container, next_element_siblings,
+    starts_trailing_quote, strip_quoted_text,
 };
 use crate::html::{DEFAULT_CAPS, children, get_attr, html_name, is_element, parse_body};
 use crate::text::{
@@ -71,6 +71,14 @@ pub struct HtmlToTextOptions {
     /// Leave out quoted history (blockquote, client quote containers,
     /// attribution lines).
     pub skip_quotes: bool,
+    /// With `skip_quotes`, also leave out elements carrying the sanitizer's
+    /// quote marker ([`QUOTE_ATTR`]). Set it ONLY for the output of
+    /// `sanitize_email_html`: the sanitizer removes every `data-offtray-*`
+    /// attribute of the input and sets the marker itself, on the quoted
+    /// history it found by class, id and tag before it removed those. On any
+    /// other HTML the marker is the sender's, and trusting it would let a
+    /// sender hide text (review note I-1). Off by default.
+    pub trusted_markers: bool,
     /// Maximum output length in characters.
     pub max_chars: usize,
     /// Maximum input length in characters that is parsed.
@@ -81,6 +89,7 @@ impl Default for HtmlToTextOptions {
     fn default() -> Self {
         Self {
             skip_quotes: false,
+            trusted_markers: false,
             max_chars: 2_000_000,
             max_input_chars: 4_000_000,
         }
@@ -151,7 +160,8 @@ fn collapse_spaces(raw: &str) -> String {
     out
 }
 
-fn child_frames(node: &Handle, pre: bool, skip_quotes: bool) -> Vec<Frame> {
+fn child_frames(node: &Handle, pre: bool, options: HtmlToTextOptions) -> Vec<Frame> {
+    let skip_quotes = options.skip_quotes;
     let kids = children(node);
     let next = if skip_quotes {
         next_element_siblings(&kids)
@@ -170,6 +180,7 @@ fn child_frames(node: &Handle, pre: bool, skip_quotes: bool) -> Vec<Frame> {
                 continue;
             }
             if is_quote_container(&kid)
+                || (options.trusted_markers && get_attr(&kid, QUOTE_ATTR).as_deref() == Some("1"))
                 || is_attribution_block(&kid, next.get(i).and_then(Option::as_ref))
             {
                 continue;
@@ -190,7 +201,7 @@ pub fn html_to_text(html: &str, options: HtmlToTextOptions) -> String {
         chars: 0,
         at_line_start: true,
     };
-    let mut stack: Vec<Frame> = child_frames(&body, false, options.skip_quotes);
+    let mut stack: Vec<Frame> = child_frames(&body, false, options);
     stack.reverse();
 
     while let Some(frame) = stack.pop() {
@@ -262,7 +273,7 @@ pub fn html_to_text(html: &str, options: HtmlToTextOptions) -> String {
         if tag == "li" {
             out.push_text("- ".to_owned());
         }
-        let mut kids = child_frames(&node, pre || tag == "pre", options.skip_quotes);
+        let mut kids = child_frames(&node, pre || tag == "pre", options);
         kids.reverse();
         stack.extend(kids);
     }
@@ -333,6 +344,7 @@ pub fn make_snippet(text: Option<&str>, html: Option<&str>, max_graphemes: usize
                 skip_quotes: true,
                 max_chars: 100_000,
                 max_input_chars: 1_000_000,
+                ..HtmlToTextOptions::default()
             },
         ),
         _ => String::new(),
