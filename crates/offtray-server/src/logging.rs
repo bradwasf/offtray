@@ -52,6 +52,9 @@ pub fn filter(verbosity: Verbosity) -> Targets {
         .with_target("offtray_provider_mock", ours)
         .with_target("offtray_provider_imap", Level::INFO.min(ours))
         .with_target("offtray_security", ours)
+        // Local AI: `ai request done` / `ai request failed` with the task, an
+        // outcome code and the duration (docs/features/local-ai.md).
+        .with_target("offtray_ai", ours)
         .with_target("webauthn_rs", Level::WARN)
         .with_target("webauthn_rs_core", Level::WARN)
         .with_target("webauthn_rs_proto", Level::WARN)
@@ -79,4 +82,17 @@ where
 /// Installs the global subscriber writing to stderr.
 pub fn init(verbosity: Verbosity) {
     init_with(verbosity, std::io::stderr);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_ai_outcomes_are_logged_at_the_default_level() {
+        let normal = filter(Verbosity::Normal);
+        assert!(normal.would_enable("offtray_ai", &Level::INFO));
+        assert!(!normal.would_enable("offtray_ai", &Level::DEBUG));
+        assert!(!filter(Verbosity::Quiet).would_enable("offtray_ai", &Level::INFO));
+    }
 }
