@@ -9,7 +9,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use hyper::Method;
 use offtray_contracts::ErrorCategory;
-use offtray_contracts::provider::{CancellationToken, ProviderError};
+use offtray_contracts::provider::{CancellationToken, Clock, ProviderError};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -397,7 +397,13 @@ impl Api {
                         .await?;
                 }
                 status => {
-                    let e = api_error(status, &response.headers, &response.body, c.not_found);
+                    let e = api_error(
+                        status,
+                        &response.headers,
+                        &response.body,
+                        c.not_found,
+                        self.tokens.clock().now(),
+                    );
                     if e.category == ErrorCategory::RateLimited
                         && let Some(d) = e.retry_after
                     {
@@ -788,6 +794,7 @@ pub(crate) async fn profile_with_token(
     access_token: &str,
     timeout: Duration,
     cancel: &CancellationToken,
+    clock: &dyn Clock,
 ) -> Result<Profile, ProviderError> {
     let response = http
         .execute(
@@ -812,6 +819,7 @@ pub(crate) async fn profile_with_token(
             &response.headers,
             &response.body,
             NotFoundAs::NotFound,
+            clock.now(),
         ));
     }
     serde_json::from_slice(&response.body).map_err(|_| unreadable())

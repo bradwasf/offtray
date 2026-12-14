@@ -802,6 +802,7 @@ export const routes = {
     auth: 'session',
     response: z.object({ items: z.array(Account) }),
   }),
+  /** `allowPrivateNetwork: true` needs a recent sign-in (`forbidden`). */
   testAccount: route({
     method: 'POST',
     path: '/accounts/test',
@@ -809,6 +810,7 @@ export const routes = {
     body: ImapSmtpSettings,
     response: AccountTestResult,
   }),
+  /** IMAP/SMTP with `allowPrivateNetwork: true` needs a recent sign-in (`forbidden`). */
   createAccount: route({
     method: 'POST',
     path: '/accounts',

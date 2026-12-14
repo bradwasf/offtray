@@ -53,6 +53,7 @@ pub(crate) async fn token_request(
     form: &[(&str, &str)],
     timeout: Duration,
     cancel: &CancellationToken,
+    clock: &dyn Clock,
 ) -> Result<TokenGrant, ProviderError> {
     let body: String = form_urlencoded::Serializer::new(String::new())
         .extend_pairs(form.iter())
@@ -79,6 +80,7 @@ pub(crate) async fn token_request(
             response.status,
             &response.headers,
             &response.body,
+            clock.now(),
         ));
     }
     let json: TokenJson = serde_json::from_slice(&response.body).map_err(|_| bad_response())?;
@@ -197,6 +199,11 @@ impl TokenManager {
 
     /// The current access token, refreshed first when it is missing or about
     /// to expire.
+    /// The injected clock.
+    pub(crate) fn clock(&self) -> &dyn Clock {
+        self.clock.as_ref()
+    }
+
     pub(crate) async fn bearer(&self, cancel: &CancellationToken) -> Result<Bearer, ProviderError> {
         if self.dead.load(Ordering::SeqCst) {
             return Err(dead_error());
@@ -246,26 +253,34 @@ impl TokenManager {
             form.push(("client_secret", secret));
         }
         let started = std::time::Instant::now();
-        let grant =
-            match token_request(&self.http, &self.endpoints, &form, self.timeout, cancel).await {
-                Ok(g) => g,
-                Err(e) => {
-                    let latch = e.category == offtray_contracts::ErrorCategory::Auth
-                        || e.diagnostic
-                            .as_deref()
-                            .is_some_and(|d| d.contains("admin_policy_enforced"));
-                    if latch && !e.is_cancelled() {
-                        self.dead.store(true, Ordering::SeqCst);
-                    }
-                    warn!(
-                        op = "token_refresh",
-                        category = ?e.category,
-                        diagnostic = e.diagnostic.as_deref().unwrap_or(""),
-                        "access token refresh failed"
-                    );
-                    return Err(e);
+        let grant = match token_request(
+            &self.http,
+            &self.endpoints,
+            &form,
+            self.timeout,
+            cancel,
+            self.clock.as_ref(),
+        )
+        .await
+        {
+            Ok(g) => g,
+            Err(e) => {
+                let latch = e.category == offtray_contracts::ErrorCategory::Auth
+                    || e.diagnostic
+                        .as_deref()
+                        .is_some_and(|d| d.contains("admin_policy_enforced"));
+                if latch && !e.is_cancelled() {
+                    self.dead.store(true, Ordering::SeqCst);
                 }
-            };
+                warn!(
+                    op = "token_refresh",
+                    category = ?e.category,
+                    diagnostic = e.diagnostic.as_deref().unwrap_or(""),
+                    "access token refresh failed"
+                );
+                return Err(e);
+            }
+        };
         if let Some(scopes) = &grant.scopes
             && !scopes.iter().any(|s| s == GMAIL_MODIFY_SCOPE)
         {

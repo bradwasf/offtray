@@ -218,6 +218,10 @@ no route can skip a step:
    `/healthz` and static files: `127.0.0.1:<port>` / `localhost:<port>` or a
    registered origin's host (`HostPolicy` from `offtray-security`, rebuilt
    when the host configuration changes). Anything else is `403 forbidden`.
+   The request target must be in origin form (`/path?query`): an
+   absolute-form (`GET http://other.example/ HTTP/1.1`) or authority-form
+   target is `400 validation_failed`, so no URI authority can disagree with
+   the checked `Host` (security review I-2).
 2. **Forwarded and proxy identity headers are ignored** (`X-Forwarded-*`,
    `Forwarded`, `X-Real-IP`, `Remote-User`, ...) for everything but one
    thing: when the request comes from an address listed in
@@ -357,12 +361,16 @@ Codes are case-insensitive and ignore `-` and whitespace.
 ### Sensitive changes (re-authentication rule)
 
 Changing the host configuration, regenerating recovery codes, registering
-or deleting a passkey, **minting a pairing code**, removing an account and
+or deleting a passkey, **minting a pairing code**, removing an account,
 **pointing local AI at another endpoint or turning it on**
 (`updateAiSettings` when the endpoint changes or `enabled` goes from false
 to true: that decides where mail content is sent; security review I-14)
-require, in addition to the session, its token and the Origin check every
-write has, a **recent sign-in**: a browser session whose owner signed in less
+and **asking for the private-network exception** (`testAccount`, or
+`createAccount` for IMAP/SMTP, with `allowPrivateNetwork: true`: it lets the
+server connect to loopback and LAN addresses on any port but 25, a probe of
+the owner's network; security review I-4) require, in addition to the
+session, its token and the Origin check every write has, a **recent
+sign-in**: a browser session whose owner signed in less
 than **60 minutes** ago, or a **desktop** session (proved local presence
 through the app's private pipe and is renewed at every launch). Otherwise
 `403 forbidden`; the UI offers "Sign out and sign in again".
@@ -387,8 +395,8 @@ the optional local AI (`getAiSettings`, `listAiModels`, `runAiTask`,
 AI off: the endpoint can only be a loopback address the owner set with a
 recent sign-in, the routes only read mail the session can already read, and
 nothing they return acts on its own);
-adding an account (`testAccount`, `createAccount`, `startOAuth`: it adds a
-mailbox, not a way into this server); and signing out or cancelling
+adding an account (`testAccount`, `createAccount`, `startOAuth` without the
+private-network exception: it adds a mailbox, not a way into this server); and signing out or cancelling
 (`logout`, `revokeDevice`, `cancelPairingCodes`: a stale session can sign
 the owner's other devices out, which loses no data and grants nothing).
 

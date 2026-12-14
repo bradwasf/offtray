@@ -3,9 +3,12 @@
 //!
 //! Request pipeline (every request, every listener):
 //!
-//! 1. [`outer`] (all paths): request id, `Host` allowlist (DNS-rebinding
-//!    defence), forwarded headers ignored, security headers on the
-//!    response, a request log line with the route template only.
+//! 1. [`outer`] (all paths): request id, origin-form request targets only
+//!    (an absolute-form `GET http://other.example/ HTTP/1.1` is refused, so
+//!    no authority can disagree with the `Host` that is checked), `Host`
+//!    allowlist (DNS-rebinding defence), forwarded headers ignored,
+//!    security headers on the response, a request log line with the route
+//!    template only.
 //! 2. [`dispatch`] (every API route): `Origin`/`Sec-Fetch-Site`, rate
 //!    limits, session cookie, CSRF, body size and content type, then the
 //!    handler under a timeout.
@@ -255,11 +258,26 @@ async fn outer(State(state): State<SharedState>, mut req: Request, next: Next) -
         ResponseClass::Static
     };
 
+    // The listener speaks HTTP/1.1 only, where an origin-form target
+    // (`/path?query`) has neither scheme nor authority. Absolute-form and
+    // authority-form targets are refused: RFC 9112 gives their authority
+    // precedence over `Host`, which is what the guard below checks.
+    let origin_form = req.uri().scheme().is_none() && req.uri().authority().is_none();
     let host = state
         .host()
         .policy
         .check_host(header_input(&req, header::HOST));
     let mut response = match host {
+        _ if !origin_form => {
+            tracing::warn!(target: "offtray_server::guard", reason = "absolute_target", rid = %rid, "request target rejected");
+            let mut r = ApiFailure::new(
+                offtray_contracts::ApiErrorCode::ValidationFailed,
+                "The request target must be a path, not a full address.",
+            )
+            .respond(&rid);
+            r.extensions_mut().insert(OtherTag("target_rejected"));
+            r
+        }
         Ok(matched) => {
             req.extensions_mut().insert(RequestId(Arc::clone(&rid)));
             req.extensions_mut().insert(matched);

@@ -62,6 +62,7 @@ pub(crate) async fn token_request(
     form: &[(&str, &str)],
     timeout: Duration,
     cancel: &CancellationToken,
+    clock: &dyn Clock,
 ) -> Result<TokenGrant, ProviderError> {
     let body: String = form_urlencoded::Serializer::new(String::new())
         .extend_pairs(form.iter())
@@ -89,6 +90,7 @@ pub(crate) async fn token_request(
             response.status,
             &response.headers,
             &response.body,
+            clock.now(),
         ));
     }
     let json: TokenJson = serde_json::from_slice(&response.body).map_err(|_| bad_response())?;
@@ -121,6 +123,7 @@ pub(crate) async fn refresh_grant(
     creds: &GraphCredentials,
     timeout: Duration,
     cancel: &CancellationToken,
+    clock: &dyn Clock,
 ) -> Result<TokenGrant, ProviderError> {
     let scope = scope_param();
     let form = [
@@ -129,7 +132,16 @@ pub(crate) async fn refresh_grant(
         ("refresh_token", creds.refresh_token.as_str()),
         ("scope", scope.as_str()),
     ];
-    token_request(http, endpoints, &creds.tenant, &form, timeout, cancel).await
+    token_request(
+        http,
+        endpoints,
+        &creds.tenant,
+        &form,
+        timeout,
+        cancel,
+        clock,
+    )
+    .await
 }
 
 /// Applies a grant to stored credentials.
@@ -239,6 +251,11 @@ impl TokenManager {
 
     /// The current access token, refreshed first when it is missing or about
     /// to expire.
+    /// The injected clock.
+    pub(crate) fn clock(&self) -> &dyn Clock {
+        self.clock.as_ref()
+    }
+
     pub(crate) async fn bearer(&self, cancel: &CancellationToken) -> Result<Bearer, ProviderError> {
         if self.dead.load(Ordering::SeqCst) {
             return Err(dead_error());
@@ -285,6 +302,7 @@ impl TokenManager {
             &state.creds,
             self.timeout,
             cancel,
+            self.clock.as_ref(),
         )
         .await
         {
