@@ -17,7 +17,7 @@ mod common;
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
-use common::{Rng, find_violations, is_parse_stable, load_fixture};
+use common::{Rng, find_violations, is_idempotent, is_parse_stable, load_fixture};
 use offtray_mail::sanitize::{SanitizeEmailOptions, sanitize_compose_html, sanitize_email_html};
 
 const TOKENS: &[&str] = &[
@@ -266,9 +266,8 @@ fn mutated_inputs_keep_every_invariant() {
             "{context}"
         );
         assert!(is_parse_stable(&out.html), "{context}");
-        assert_eq!(
-            sanitize_email_html(&out.html, &options).html,
-            out.html,
+        assert!(
+            is_idempotent(&out.html, |h| sanitize_email_html(h, &options).html),
             "{context}"
         );
         degraded += usize::from(out.degraded_to_text);

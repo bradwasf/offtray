@@ -14,7 +14,10 @@ use offtray_contracts::MessageId;
 use offtray_security::tokens::sha384;
 
 /// Bump when the sanitizer's output for the same input may change.
-pub const SANITIZER_VERSION: u32 = 1;
+///
+/// - 2: the input's private markers (`data-offtray-*`) are removed (review
+///   note I-1).
+pub const SANITIZER_VERSION: u32 = 2;
 /// Most entries kept.
 pub const MAX_ENTRIES: usize = 64;
 /// Most bytes of sanitized HTML kept.

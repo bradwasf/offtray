@@ -12,6 +12,19 @@ use crate::text::{is_control, truncate_chars};
 /// Marker the sanitizer sets on `<img>` whose remote source was removed.
 pub const BLOCKED_ATTR: &str = "data-offtray-blocked";
 
+/// Prefix of the private marker attributes ([`BLOCKED_ATTR`] and
+/// [`QUOTE_ATTR`]) that the reader UI acts on. Only the pipeline sets them:
+/// every attribute with this prefix is removed from the input before quoted
+/// history is detected (review note I-1).
+pub const PRIVATE_ATTR_PREFIX: &str = "data-offtray-";
+
+/// True for an attribute name the input may not carry (see
+/// [`PRIVATE_ATTR_PREFIX`]). ASCII case-insensitive.
+pub fn is_private_attribute(name: &str) -> bool {
+    name.get(..PRIVATE_ATTR_PREFIX.len())
+        .is_some_and(|p| p.eq_ignore_ascii_case(PRIVATE_ATTR_PREFIX))
+}
+
 /// `rel` set on every link.
 pub const LINK_REL: &str = "noopener noreferrer nofollow";
 
@@ -374,7 +387,8 @@ pub fn validate_attribute(
             matches!(lower.as_str(), "disc" | "circle" | "square").then_some(lower)
         }
         "nowrap" | "noshade" => Some(name.to_owned()),
-        QUOTE_ATTR => Some("1".to_owned()),
+        // Set by the pipeline only (sender copies are removed first).
+        QUOTE_ATTR => (v == "1").then(|| "1".to_owned()),
         BLOCKED_ATTR => (tag == "img" && v == "remote").then(|| "remote".to_owned()),
         _ => None,
     }

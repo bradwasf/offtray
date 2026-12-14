@@ -312,6 +312,58 @@ pub fn is_parse_stable(html: &str) -> bool {
     String::from_utf8(out).unwrap() == html
 }
 
+/// `html` serialized again without the private markers (`data-offtray-*`).
+pub fn without_private_markers(html: &str) -> String {
+    let body = body_of(html);
+    for node in all_nodes(&body) {
+        if let NodeData::Element { attrs, .. } = &node.data {
+            attrs
+                .borrow_mut()
+                .retain(|a| !a.name.local.starts_with("data-offtray-"));
+        }
+    }
+    let mut out = Vec::new();
+    serialize(
+        &mut out,
+        &SerializableHandle::from(body),
+        SerializeOpts {
+            traversal_scope: TraversalScope::ChildrenOnly(None),
+            ..SerializeOpts::default()
+        },
+    )
+    .unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+/// Idempotence of a sanitizer `output` under `sanitize`. Markers in input are
+/// never trusted (review note I-1), so sanitizing the output again keeps only
+/// the markers the pipeline derives once more from what is left (no class or
+/// id, no remote image source): the HTML must be the same apart from private
+/// markers, and must not gain one; sanitizing that again changes nothing.
+pub fn is_idempotent(output: &str, sanitize: impl Fn(&str) -> String) -> bool {
+    let again = sanitize(output);
+    let markers = |html: &str| -> Vec<(String, String)> {
+        all_nodes(&body_of(html))
+            .iter()
+            .flat_map(|n| match &n.data {
+                NodeData::Element { attrs, .. } => attrs
+                    .borrow()
+                    .iter()
+                    .filter(|a| a.name.local.starts_with("data-offtray-"))
+                    .map(|a| (a.name.local.to_string(), a.value.to_string()))
+                    .collect(),
+                _ => Vec::new(),
+            })
+            .collect()
+    };
+    let before = markers(output);
+    let after = markers(&again);
+    let gained = after.len() > before.len() || after.iter().any(|m| !before.contains(m));
+    without_private_markers(&again) == without_private_markers(output)
+        && !gained
+        && sanitize(&again) == again
+}
+
 pub fn text_of(html: &str) -> String {
     all_nodes(&body_of(html))
         .iter()

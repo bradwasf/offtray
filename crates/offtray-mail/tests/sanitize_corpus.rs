@@ -16,7 +16,8 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{
-    decode_raw, find_violations, is_parse_stable, load_fixture, loadable_urls, strings, text_of,
+    decode_raw, find_violations, is_idempotent, is_parse_stable, load_fixture, loadable_urls,
+    strings, text_of,
 };
 use offtray_contracts::domain::AttachmentPreview;
 use offtray_mail::mime::{MimeLimits, parse_message};
@@ -67,7 +68,7 @@ fn check_sample(sample: &Value) -> Vec<String> {
     if !is_parse_stable(&result.html) {
         problems.push(format!("{id}: not parse-stable"));
     }
-    if sanitize_email_html(&result.html, &blocked()).html != result.html {
+    if !is_idempotent(&result.html, |h| sanitize_email_html(h, &blocked()).html) {
         problems.push(format!("{id}: not idempotent"));
     }
     let text = text_of(&result.html);
@@ -98,7 +99,7 @@ fn check_sample(sample: &Value) -> Vec<String> {
     for v in find_violations(&allowed.html, true) {
         problems.push(format!("{id} (remote allowed): {v}"));
     }
-    if sanitize_email_html(&allowed.html, &remote()).html != allowed.html {
+    if !is_idempotent(&allowed.html, |h| sanitize_email_html(h, &remote()).html) {
         problems.push(format!("{id} (remote allowed): not idempotent"));
     }
 
@@ -187,7 +188,7 @@ fn every_hostile_message_html_satisfies_the_invariants() {
             if !is_parse_stable(&result.html) {
                 failures.push(format!("{id} ({mode}): not parse-stable"));
             }
-            if sanitize_email_html(&result.html, &options).html != result.html {
+            if !is_idempotent(&result.html, |h| sanitize_email_html(h, &options).html) {
                 failures.push(format!("{id} ({mode}): not idempotent"));
             }
             if result.degraded_to_text {
