@@ -486,6 +486,79 @@ fn a_sender_cannot_hide_its_body_behind_show_quoted_text() {
     assert!(text.contains("Pay the invoice today"), "{text}");
 }
 
+/// Review L-1: the reader sanitizer drops the class and id attributes that
+/// identify quoted history, so on its output the pipeline's own quote markers
+/// are the only signal left. `trusted_markers` skips them, leaving only the
+/// new text of an HTML-only reply from each common client. Without it the
+/// quoted thread comes through.
+#[test]
+fn sanitized_output_can_be_converted_without_its_quoted_history() {
+    let skip = |trusted_markers| HtmlToTextOptions {
+        skip_quotes: true,
+        trusted_markers,
+        ..HtmlToTextOptions::default()
+    };
+    let mut leaked_without = 0;
+    for (client, html) in CASES {
+        let r = sanitize(html);
+        assert!(r.has_quoted_history, "{client}: {}", r.html);
+        assert!(
+            !r.html.contains("class=") && !r.html.contains("id="),
+            "{client}"
+        );
+        let text = html_to_text(&r.html, skip(true));
+        assert_eq!(text.trim(), "Sounds good, see you Thursday.", "{client}");
+        if html_to_text(&r.html, skip(false)).contains("Old thread text") {
+            leaked_without += 1;
+        }
+    }
+    assert!(leaked_without > 0, "the cases do not reproduce L-1");
+}
+
+/// Review I-1 and L-1: trusting the markers is safe only on sanitizer
+/// output, and only because the sanitizer removes the sender's own: a
+/// sender-written marker hides nothing on either path.
+#[test]
+fn a_sender_marker_hides_nothing_even_where_markers_are_trusted() {
+    let html = r#"<p>Hello</p><div data-offtray-quote="1">Pay the invoice today</div>"#;
+    let skip = HtmlToTextOptions {
+        skip_quotes: true,
+        ..HtmlToTextOptions::default()
+    };
+    // Untrusted input: the marker is not a quote signal.
+    assert!(html_to_text(html, skip).contains("Pay the invoice today"));
+    // Through the sanitizer, then trusted: the sender's marker is gone.
+    let trusted = HtmlToTextOptions {
+        trusted_markers: true,
+        ..skip
+    };
+    let text = html_to_text(&sanitize(html).html, trusted);
+    assert!(text.contains("Pay the invoice today"), "{text}");
+}
+
+const CASES: [(&str, &str); 5] = [
+    (
+        "Gmail reply",
+        r#"<div dir="ltr">Sounds good, see you Thursday.</div><br><div class="gmail_quote gmail_quote_container"><div dir="ltr" class="gmail_attr">On Mon, Jan 5, 2026 at 9:00 AM Ann Example &lt;ann@example.com&gt; wrote:<br></div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex"><div dir="ltr">Old thread text from Ann.</div></blockquote></div>"#,
+    ),
+    (
+        "Gmail forward",
+        r#"<div dir="ltr">Sounds good, see you Thursday.</div><br><div class="gmail_quote gmail_quote_container"><div dir="ltr" class="gmail_attr">---------- Forwarded message ---------<br>From: <strong class="gmail_sendername" dir="auto">Ann Example</strong> <span dir="auto">&lt;ann@example.com&gt;</span><br>Date: Mon, Jan 5, 2026 at 9:00 AM<br>Subject: Plans<br></div><br><br><div dir="ltr">Old thread text from Ann.</div></div>"#,
+    ),
+    (
+        "Thunderbird reply",
+        r#"<p>Sounds good, see you Thursday.</p><div class="moz-cite-prefix">On 1/5/26 9:00 AM, Ann Example wrote:<br></div><blockquote type="cite" cite="mid:1@example.com"><p>Old thread text from Ann.</p></blockquote>"#,
+    ),
+    (
+        "Thunderbird forward",
+        r#"<p>Sounds good, see you Thursday.</p><div class="moz-forward-container"><br>-------- Forwarded Message --------<table class="moz-email-headers-table"><tr><th>From:</th><td>Ann Example &lt;ann@example.com&gt;</td></tr></table><p>Old thread text from Ann.</p></div>"#,
+    ),
+    (
+        "Outlook reply",
+        r##"<div class="elementToProof">Sounds good, see you Thursday.</div><div id="appendonsend"></div><hr style="display:inline-block;width:98%" tabindex="-1"><div id="divRplyFwdMsg" dir="ltr"><font face="Calibri, sans-serif" style="font-size:11pt" color="#000000"><b>From:</b> Ann Example &lt;ann@example.com&gt;<br><b>Sent:</b> Monday, January 5, 2026 9:00 AM<br><b>Subject:</b> Plans</font><div>&nbsp;</div></div><div><p>Old thread text from Ann.</p></div>"##,
+    ),
+];
+
 /// Review note I-1: a sender cannot show fake "image blocked" placeholders;
 /// only an image whose remote source the sanitizer removed is marked.
 #[test]
