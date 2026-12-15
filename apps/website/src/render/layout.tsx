@@ -134,7 +134,7 @@ export function Layout({
               <p>
                 {released
                   ? `Latest release ${released.version ?? ''}.`
-                  : `Source version ${identity.version} (pre-release).`}{' '}
+                  : `Source version ${identity.version} (Mac beta).`}{' '}
                 Open source under the <a href={ctx.site.repo('LICENSE')}>{ctx.license} license</a>.
                 © {identity.copyrightHolder}.
               </p>

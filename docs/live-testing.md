@@ -79,7 +79,7 @@ you intend to use, and once with the desktop app's bundled server:
   `deploy/container/smoke-test.sh`, see
   [`self-hosting/container.md`](self-hosting/container.md#check-a-host-the-smoke-test).
   The image has been built and smoke-tested in Docker Desktop on a Mac
-  (2026-12-14), not yet on a native Linux host.
+  (2026-12-14) and on Ubuntu 24.04 runners for both architectures.
 - Backups: take a backup to a recipient key (`offtray-server backup-key`,
   then `backup --recipient`) and restore it on a second machine
   ([`self-hosting/server.md`](self-hosting/server.md)). A restore signs
@@ -90,10 +90,10 @@ you intend to use, and once with the desktop app's bundled server:
 
 These change what the public sees; do them when you decide to.
 
-- Website: enable GitHub Pages for the repository
-  ([`development/website.md`](development/website.md#deploying-to-github-pages)).
-- Homebrew only needs the reviewed formula on the default branch. Follow
-  the [formula checks](development/README.md#homebrew-packaging) before announcing it.
+- [Publish the website](development/website.md#deploying-to-github-pages)
+  from `main` after updates to the site or its source documents.
+- The Homebrew formula is on the default branch. Repeat the
+  [formula checks](development/README.md#homebrew-packaging) for each update.
 - For optional prebuilt downloads, create the project signing key and add it to the
   `release` environment
   ([`security/verifying-releases.md`](security/verifying-releases.md#for-the-maintainer-setting-up-signing)).

@@ -43,9 +43,9 @@ export function Releases({ ctx }: { ctx: Ctx }) {
         </p>
       </PageHeader>
       {latestRelease ? null : (
-        <Callout icon={Info} title="No release yet">
+        <Callout icon={Info} title="Mac beta available through Homebrew">
           <p>
-            These changes are available in the source tree. See the{' '}
+            The formula builds a pinned source snapshot. There is no tagged release yet. See the{' '}
             <a href={ctx.href('download/')}>install guide</a> for Homebrew and manual builds.
           </p>
         </Callout>

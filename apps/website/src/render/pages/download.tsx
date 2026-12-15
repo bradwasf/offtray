@@ -44,7 +44,7 @@ export function Download({ ctx }: { ctx: Ctx }) {
     <div className="container">
       <PageHeader
         eyebrow="Download"
-        title={release ? `Get ${name}` : `Get ${name}: build it from source`}
+        title={release ? `Get ${name}` : `Install the ${name} Mac beta`}
       >
         <p>
           {name} runs on hardware you control. This website only points you to the source and the
@@ -72,10 +72,10 @@ export function Download({ ctx }: { ctx: Ctx }) {
           </div>
         </section>
       ) : (
-        <Callout icon={TriangleAlert} tone="warning" title="There is no release yet">
+        <Callout icon={TriangleAlert} tone="warning" title="Available through Homebrew">
           <p>
-            There are no prebuilt downloads yet. The Mac app builds locally from source with
-            Homebrew. Use a dedicated test account while {name} is in pre-release.
+            Homebrew builds the app on your Mac. There is no prebuilt download yet. Use a dedicated
+            test mailbox until live provider testing is complete.
           </p>
         </Callout>
       )}
@@ -86,14 +86,21 @@ export function Download({ ctx }: { ctx: Ctx }) {
         </h2>
         <p className="section__lede">
           On Apple Silicon with macOS 14 or later, install the Xcode Command Line Tools and Homebrew
-          first. The build takes a few minutes. It includes the sync server.
+          first. The build takes a few minutes and includes the sync server. No paid Apple account
+          is required.
+        </p>
+        <p>
+          Review the <Out href={site.repo(`Formula/${identity.slug}.rb`)}>Homebrew formula</Out>{' '}
+          before running these commands. On Homebrew versions with tap trust, the second line trusts
+          only this formula.
         </p>
         <pre tabIndex={0} aria-label="Homebrew install commands">
-          <code>{`brew tap ${tap} ${identity.repositoryUrl}.git\nbrew install ${tap}/${identity.slug}\n${identity.slug} --link\n${identity.slug}`}</code>
+          <code>{`brew tap ${tap} ${identity.repositoryUrl}.git\nif brew help trust >/dev/null 2>&1; then brew trust --formula ${tap}/${identity.slug}; fi\nbrew install ${tap}/${identity.slug}\n${identity.slug} --link\n${identity.slug}`}</code>
         </pre>
         <p>
-          <code>{identity.slug} --link</code> adds the app to your personal Applications folder. See
-          the <Out href={site.repo('docs/getting-started/desktop-app.md')}>desktop guide</Out> for
+          <code>{identity.slug} --link</code> adds a shortcut in your Applications folder. Choose{' '}
+          <strong>This Mac</strong> at first launch to run the included server. See the{' '}
+          <Out href={site.repo('docs/getting-started/desktop-app.md')}>desktop guide</Out> for
           updates and removal.
         </p>
       </section>

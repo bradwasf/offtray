@@ -167,7 +167,7 @@ test.describe('navigation', () => {
   test('the download page says plainly whether a release exists', async ({ page }) => {
     await page.goto(`${BASE}download/`);
     const latest = page.locator(`a[href*="/releases/tag/v"]`);
-    const noRelease = page.getByText('There is no release yet');
+    const noRelease = page.getByText('There is no prebuilt download yet.', { exact: false });
     // Exactly one of the two is on the page.
     expect((await latest.count()) + (await noRelease.count())).toBe(1);
   });

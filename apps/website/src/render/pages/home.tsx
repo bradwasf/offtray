@@ -26,8 +26,7 @@ export function Home({ ctx }: { ctx: Ctx }) {
       <section className="hero">
         <div className="container hero__inner">
           <p className="eyebrow">
-            {release ? `Release ${release.version ?? ''}` : 'Pre-release'} · open source ·
-            self-hosted
+            {release ? `Release ${release.version ?? ''}` : 'Mac beta'} · open source · self-hosted
           </p>
           <h1 className="hero__title">
             Own the client.
@@ -44,7 +43,7 @@ export function Home({ ctx }: { ctx: Ctx }) {
           </p>
           <div className="actions">
             <a className="button button--primary" href={href('download/')}>
-              Get started
+              {release ? 'Get started' : 'Install on Mac'}
               <Icon icon={ArrowRight} size={16} />
             </a>
             <a className="button" href={href('security/')}>
@@ -55,14 +54,10 @@ export function Home({ ctx }: { ctx: Ctx }) {
             </Out>
           </div>
           {release ? null : (
-            <Callout
-              icon={TriangleAlert}
-              tone="warning"
-              title="Pre-release: not ready for daily use"
-            >
+            <Callout icon={TriangleAlert} tone="warning" title="Try the beta with a test mailbox">
               <p>
-                There are no downloads yet, and nothing has been tested against a live mail
-                provider. You can build it from source and try it on synthetic demo data today.{' '}
+                Homebrew builds the Mac app on Apple Silicon. Mail providers have only been tested
+                with simulated services. Keep using your usual mail app for everyday mail.{' '}
                 <Out href={site.repo('docs/implementation-status.md')}>What works today</Out>
               </p>
             </Callout>

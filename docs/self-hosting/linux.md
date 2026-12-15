@@ -7,14 +7,14 @@ the web interface from a browser.
 
 ## Status
 
-| What                                                                                        | Status                                                                                                                                                                                       |
-| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Build and test suite on Linux x86-64                                                        | Passed in CI on `ubuntu-latest` (lints, `cargo test --workspace`, both browser suites against a Linux build; see the [acceptance matrix](../acceptance-matrix.md)). CI is currently disabled |
-| Linux ARM64                                                                                 | Expected to work (no architecture-specific code); **not run**                                                                                                                                |
-| The systemd unit ([`deploy/systemd/offtray.service`](../../deploy/systemd/offtray.service)) | Implemented and checked statically (`cargo test -p offtray-server --test deploy_hardening`); **not yet run on a host** by anyone                                                             |
-| Footprint on Linux                                                                          | Not measured (macOS: about 12 MB footprint, 0 % CPU when idle)                                                                                                                               |
+| What                                                                                        | Status                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Build and test suite on Linux x86-64                                                        | Passed in CI on `ubuntu-latest` (lints, `cargo test --workspace`, both browser suites against a Linux build; see the [acceptance matrix](../acceptance-matrix.md)). The service check also passed on Ubuntu 24.04 |
+| Linux ARM64                                                                                 | The Compose smoke test passed on an ARM64 runner. The native systemd job runs on x86-64.                                                                                                                          |
+| The systemd unit ([`deploy/systemd/offtray.service`](../../deploy/systemd/offtray.service)) | Passed two start and stop cycles, credential delivery, healthcheck and doctor on Ubuntu 24.04 in [PR #34](https://github.com/bradwasf/offtray/pull/34)                                                            |
+| Footprint on Linux                                                                          | Not measured (macOS: about 12 MB footprint, 0 % CPU when idle)                                                                                                                                                    |
 
-The first person to follow this page: please report what you find (without
+If you run the service long term, please report what you find (without
 real addresses, hostnames or logs with content), including the output of
 `systemd-analyze security offtray`.
 
