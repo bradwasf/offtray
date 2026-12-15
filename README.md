@@ -68,7 +68,7 @@ runs is your choice:
 In every case your devices reach **your** server at an address you choose, for
 example `http://127.0.0.1:8484` on the same machine or
 `https://offtray.<your-tailnet>.ts.net` over Tailscale.
-The [project website](https://bradwasf.github.io/offtray/)
+The [project website](https://offtray.com/)
 provides installation instructions and links to the documentation. It never
 hosts, proxies or sees your server, your mail or your credentials.
 

@@ -17,13 +17,11 @@ export function Security({ ctx }: { ctx: Ctx }) {
   const name = site.identity.displayName;
   return (
     <div className="container">
-      <PageHeader eyebrow="Privacy and security" title="What is protected, and what is not">
+      <PageHeader eyebrow="Privacy and security" title="How your mail is protected">
         <p>
-          {name} is built so that the people and machines between you and your mail learn as little
-          as possible, and so that its limits are stated as plainly as its strengths. This page
-          summarizes the{' '}
-          <Out href={site.repo('docs/architecture/ARCHITECTURE.md')}>binding architecture</Out> and
-          the <Out href={site.repo('docs/security/threat-model.md')}>threat model</Out>.
+          {name} encrypts mail on disk and uses TLS to connect to providers. Read the{' '}
+          <Out href={site.repo('docs/architecture/ARCHITECTURE.md')}>architecture</Out> and the{' '}
+          <Out href={site.repo('docs/security/threat-model.md')}>threat model</Out> for the details.
         </p>
       </PageHeader>
 

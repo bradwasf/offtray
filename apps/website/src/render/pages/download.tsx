@@ -5,11 +5,12 @@ import {
   Network,
   Server,
   Smartphone,
-  TriangleAlert,
+  Copy,
+  Terminal,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Ctx } from '../layout';
-import { Callout, Card, Icon, Out, PageHeader } from '../ui';
+import { Card, Icon, Out, PageHeader } from '../ui';
 
 /** Make targets the page tells people to run; a test checks each exists in the Makefile. */
 export const MAKE_TARGETS = ['setup', 'demo', 'server', 'desktop'] as const;
@@ -42,14 +43,8 @@ export function Download({ ctx }: { ctx: Ctx }) {
   const dir = identity.repositoryUrl.split('/').at(-1) ?? identity.slug;
   return (
     <div className="container">
-      <PageHeader
-        eyebrow="Download"
-        title={release ? `Get ${name}` : `Install the ${name} Mac beta`}
-      >
-        <p>
-          {name} runs on hardware you control. This website only points you to the source and the
-          releases on GitHub; it never hosts or sees your server.
-        </p>
+      <PageHeader eyebrow={release ? 'Download' : 'Mac beta'} title={`Install ${name}`}>
+        <p>Apple Silicon · macOS 14 or later · Homebrew</p>
       </PageHeader>
 
       {release ? (
@@ -71,32 +66,50 @@ export function Download({ ctx }: { ctx: Ctx }) {
             </a>
           </div>
         </section>
-      ) : (
-        <Callout icon={TriangleAlert} tone="warning" title="Available through Homebrew">
+      ) : null}
+      <section className="section install" aria-labelledby="mac-install">
+        <div>
+          <h2 id="mac-install" className="section__title">
+            Install with Homebrew
+          </h2>
           <p>
-            Homebrew builds the app on your Mac. There is no prebuilt download yet. Use a dedicated
-            test mailbox until live provider testing is complete.
+            Install the Xcode Command Line Tools and Homebrew, then run these commands in Terminal.
+            Homebrew builds the app and sync server on your Mac.
           </p>
-        </Callout>
-      )}
-
-      <section className="section" aria-labelledby="mac-install">
-        <h2 id="mac-install" className="section__title">
-          Install the Mac app with Homebrew
+          {!release && (
+            <p className="beta-note">
+              <strong>Use a test mailbox.</strong> Provider testing is still in progress. There is
+              no prebuilt download yet.
+            </p>
+          )}
+        </div>
+        <div className="install__panel">
+          <div className="terminal">
+            <div className="terminal__bar">
+              <span className="technical">
+                <Icon icon={Terminal} size={16} />
+                Terminal
+              </span>
+              <button type="button" id="copy-install" hidden>
+                <Icon icon={Copy} size={14} />
+                <span aria-live="polite">Copy commands</span>
+              </button>
+            </div>
+            <pre id="install-commands" tabIndex={0} aria-label="Homebrew install commands">
+              <code>{`brew tap ${tap} ${identity.repositoryUrl}.git\nif brew help trust >/dev/null 2>&1; then brew trust --formula ${tap}/${identity.slug}; fi\nbrew install ${tap}/${identity.slug}\n${identity.slug} --link\n${identity.slug}`}</code>
+            </pre>
+          </div>
+          <p>
+            Review the <Out href={site.repo(`Formula/${identity.slug}.rb`)}>Homebrew formula</Out>{' '}
+            before running it. The second line limits trust to that formula on versions of Homebrew
+            that support it.
+          </p>
+        </div>
+      </section>
+      <section aria-labelledby="launch" className="launch">
+        <h2 id="launch" className="section__title">
+          First launch
         </h2>
-        <p className="section__lede">
-          On Apple Silicon with macOS 14 or later, install the Xcode Command Line Tools and Homebrew
-          first. The build takes a few minutes and includes the sync server. No paid Apple account
-          is required.
-        </p>
-        <p>
-          Review the <Out href={site.repo(`Formula/${identity.slug}.rb`)}>Homebrew formula</Out>{' '}
-          before running these commands. On Homebrew versions with tap trust, the second line trusts
-          only this formula.
-        </p>
-        <pre tabIndex={0} aria-label="Homebrew install commands">
-          <code>{`brew tap ${tap} ${identity.repositoryUrl}.git\nif brew help trust >/dev/null 2>&1; then brew trust --formula ${tap}/${identity.slug}; fi\nbrew install ${tap}/${identity.slug}\n${identity.slug} --link\n${identity.slug}`}</code>
-        </pre>
         <p>
           <code>{identity.slug} --link</code> adds a shortcut in your Applications folder. Choose{' '}
           <strong>This Mac</strong> at first launch to run the included server. See the{' '}
@@ -116,7 +129,7 @@ export function Download({ ctx }: { ctx: Ctx }) {
         </p>
         <div className="steps">
           <div className="step">
-            <h3>1. Try the demo, no secrets</h3>
+            <h3>Try the demo</h3>
             <p>
               Builds the interface and the server and runs them on synthetic demo data in a
               throwaway directory, on <code>127.0.0.1:8484</code>. The one-time setup code is
@@ -130,7 +143,7 @@ export function Download({ ctx }: { ctx: Ctx }) {
             </p>
           </div>
           <div className="step">
-            <h3>2. Run your own server</h3>
+            <h3>Run your own server</h3>
             <p>
               A release build of the single <code>{identity.slug}-server</code> executable with the
               web interface embedded. It listens on loopback only until you choose otherwise.

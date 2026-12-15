@@ -1,7 +1,7 @@
 # @offtray/website
 
 The public product website: plain prerendered HTML and one stylesheet,
-deployable to GitHub Pages or any static host. It is completely separate from
+served by Cloudflare Workers Static Assets. It is completely separate from
 anyone's mail server: no mailbox functionality, no sign-in, no API, no
 analytics, no cookies, no forms, no remote fonts and no requests to other
 origins. Content reads the same with JavaScript off.
@@ -49,12 +49,12 @@ How to build, test and deploy it: [`docs/development/website.md`](../../docs/dev
 4. **Bundle** with Vite (multi-page, `base` set to the serving path):
    fingerprinted CSS and images under `assets/`, the shared design tokens
    from `@offtray/ui/tokens.css` inlined, no JavaScript files, no `data:`
-   URIs. `public/` (the favicon and touch icons under `public/icons/`) is
+   URIs. `public/` (the envelope illustration, link preview and site icons) is
    copied as is.
 
 5. **Check the output** (`src/check/output.ts`): every page has exactly one
    CSP meta element with `default-src 'self'`, `script-src` allowing only
-   the hash of the theme script, `object-src`, `base-uri` and `form-action`
+   the hash of the site script, `object-src`, `base-uri` and `form-action`
    `'none'`, and no host sources; no inline script without its hash, no
    event-handler or `style` attributes, no `<style>`, forms, frames or
    objects; nothing loaded from another origin (HTML or CSS); every internal
@@ -70,6 +70,8 @@ theme applies before first paint, allowed by its SHA-256 hash. Without it the
 page follows `prefers-color-scheme` and the theme switch stays hidden. The
 switch stores `dark` or `light` in this browser's `localStorage` (never a
 cookie) and forgets it when you pick the theme the system already uses.
+The install page also offers a copy button when the clipboard API is available.
+The product tour, mobile menu and FAQ use native controls and work without JavaScript.
 
 ## Design
 

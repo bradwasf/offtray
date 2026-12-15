@@ -1,21 +1,109 @@
 import {
   ArrowRight,
   Command,
-  Database,
-  HardDrive,
-  ImageOff,
-  KeyRound,
-  Laptop,
-  Mail,
-  MonitorSmartphone,
-  Network,
+  Inbox,
+  PenLine,
+  ArrowUpRight,
+  ArrowDownToLine,
   Server,
-  ShieldCheck,
-  TriangleAlert,
-  Undo2,
+  Mail,
+  Laptop,
 } from 'lucide-react';
 import type { Ctx } from '../layout';
-import { Callout, Card, Icon, Out, Screenshot } from '../ui';
+import { Icon, Screenshot } from '../ui';
+
+const views = [
+  {
+    shot: 'inbox',
+    label: 'Inbox',
+    icon: Inbox,
+    description: 'Read across accounts and archive conversations with a single keystroke.',
+  },
+  {
+    shot: 'palette',
+    label: 'Commands',
+    icon: Command,
+    description:
+      'Find an action in the command palette. Reply, snooze or archive a conversation without leaving the keyboard.',
+  },
+  {
+    shot: 'composer',
+    label: 'Compose',
+    icon: PenLine,
+    description:
+      'Choose a sending account, schedule delivery or undo a send before the message leaves your machine.',
+  },
+] as const;
+
+function Tour() {
+  return (
+    <section className="tour" aria-label="Product tour">
+      <div className="container">
+        <fieldset>
+          <legend className="visually-hidden">Select a product view</legend>
+          <div className="tour__bar">
+            <span className="technical">Product tour</span>
+            <div className="tour__switch">
+              {views.map(({ shot, icon, label }, i) => (
+                <label key={shot}>
+                  <input
+                    className="visually-hidden"
+                    type="radio"
+                    name="view"
+                    value={shot}
+                    defaultChecked={i === 0}
+                  />
+                  <Icon icon={icon} size={16} />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <span className="technical tour__demo">Demo data</span>
+          </div>
+          {views.map(({ shot, description }) => (
+            <div className={`tour__panel tour__panel--${shot}`} key={shot}>
+              <Screenshot
+                shot={shot}
+                className={shot === 'inbox' ? 'shot--hero' : undefined}
+                sizes="(min-width: 1280px) 1160px, 92vw"
+                caption={description}
+              />
+            </div>
+          ))}
+        </fieldset>
+      </div>
+    </section>
+  );
+}
+
+function Envelope() {
+  return (
+    <div className="envelope" aria-hidden="true">
+      <img
+        src="/envelope.webp"
+        width="1360"
+        height="1100"
+        alt=""
+        loading="lazy"
+        fetchPriority="high"
+      />
+      <svg viewBox="0 0 680 550" fill="none" stroke="currentColor" strokeWidth=".8">
+        <g strokeDasharray="3 5">
+          <path d="M53 134V414 M627 122V396 M281 331V529 M399 6V40" />
+          <path d="M8 209L53 190 M399 40L465 11 M627 175L679 206 M281 505L210 536" />
+        </g>
+        <path d="M46 134h14m-7-7v14 M620 396h14m-7-7v14 M46 414h14m-7-7v14 M620 122h14m-7-7v14" />
+        <path d="M114 110h64l58 47 M453 355l72 76h62" />
+        <g className="envelope__nodes" stroke="none">
+          <rect x="233" y="154" width="6" height="6" />
+          <rect x="450" y="352" width="6" height="6" />
+        </g>
+      </svg>
+      <span className="technical envelope__mail">01 / Mail</span>
+      <span className="technical envelope__store">02 / Storage</span>
+    </div>
+  );
+}
 
 export function Home({ ctx }: { ctx: Ctx }) {
   const { site, href } = ctx;
@@ -25,210 +113,97 @@ export function Home({ ctx }: { ctx: Ctx }) {
     <>
       <section className="hero">
         <div className="container hero__inner">
-          <p className="eyebrow">
-            {release ? `Release ${release.version ?? ''}` : 'Mac beta'} · open source · self-hosted
+          <div className="hero__copy">
+            <a className="eyebrow" href={href('releases/')}>
+              {release ? `Release ${release.version ?? ''}` : 'macOS beta'} <span>/</span> Open
+              source
+            </a>
+            <h1>
+              Your inbox.
+              <br />
+              Your machine.
+            </h1>
+            <p className="hero__lede">
+              {name} is a private email client for Mac. Search across accounts and keep an encrypted
+              copy of your mail on your own hardware.
+            </p>
+            <div className="actions">
+              <a className="button button--primary" href={href('download/')}>
+                <Icon icon={ArrowDownToLine} size={17} />
+                Install on Mac
+              </a>
+              <a className="button" href={site.identity.repositoryUrl}>
+                View on GitHub <Icon icon={ArrowUpRight} size={16} />
+              </a>
+            </div>
+          </div>
+          <Envelope />
+        </div>
+      </section>
+      <Tour />
+      <section className="container architecture" aria-labelledby="privacy">
+        <div className="architecture__intro">
+          <p className="eyebrow">Architecture</p>
+          <h2 id="privacy">Where your mail lives.</h2>
+          <p>
+            Your provider delivers the mail. {name} syncs an encrypted copy directly to hardware you
+            own. There’s no {name} account or relay in between.
           </p>
-          <h1 className="hero__title">
-            Own the client.
-            <br />
-            Own the data.
-            <br />
-            <span className="hero__accent">Keep your providers.</span>
-          </h1>
-          <p className="hero__lede">
-            {name} is a private email client and sync engine that you host yourself. One small
-            server syncs the mail accounts you already have into an encrypted store on a machine you
-            control, and serves a fast, keyboard-first interface to your own devices. No {name}{' '}
-            account, no relay, no telemetry.
-          </p>
+          <a className="text-link" href={href('security/')}>
+            Explore security <Icon icon={ArrowRight} size={16} />
+          </a>
+        </div>
+        <ol>
+          <li>
+            <Icon icon={Mail} />
+            <div>
+              <h3>Your provider</h3>
+              <p>
+                Keep your address. Connect through the Gmail API, Microsoft Graph or IMAP and SMTP.
+              </p>
+              <a href={href('providers/')}>Check provider support</a>
+            </div>
+          </li>
+          <li>
+            <Icon icon={Server} />
+            <div>
+              <h3>Your sync engine</h3>
+              <p>
+                Run it inside the Mac app or on your own server. Search runs against an encrypted
+                local index.
+              </p>
+            </div>
+          </li>
+          <li>
+            <Icon icon={Laptop} />
+            <div>
+              <h3>Your devices</h3>
+              <p>
+                Work on your Mac, or connect other devices over your private network. Remote access
+                is off by default.
+              </p>
+            </div>
+          </li>
+        </ol>
+      </section>
+      <section className="cta">
+        <div className="container">
+          <div>
+            <p className="eyebrow">Apple Silicon / macOS 14+</p>
+            <h2>Try {name} on your Mac.</h2>
+            {!release && (
+              <p>
+                Use a test mailbox during the beta. We’ve tested syncing with simulated providers so
+                far.
+              </p>
+            )}
+          </div>
           <div className="actions">
             <a className="button button--primary" href={href('download/')}>
-              {release ? 'Get started' : 'Install on Mac'}
-              <Icon icon={ArrowRight} size={16} />
+              Install with Homebrew <Icon icon={ArrowRight} size={16} />
             </a>
-            <a className="button" href={href('security/')}>
-              How it protects your mail
-            </a>
-            <Out className="button button--quiet" href={site.identity.repositoryUrl}>
-              Source on GitHub
-            </Out>
-          </div>
-          {release ? null : (
-            <Callout icon={TriangleAlert} tone="warning" title="Try the beta with a test mailbox">
-              <p>
-                Homebrew builds the Mac app on Apple Silicon. Mail providers have only been tested
-                with simulated services. Keep using your usual mail app for everyday mail.{' '}
-                <Out href={site.repo('docs/implementation-status.md')}>What works today</Out>
-              </p>
-            </Callout>
-          )}
-        </div>
-        <div className="container container--wide">
-          <Screenshot
-            shot="inbox"
-            className="shot--hero"
-            caption="The inbox with a conversation open. All screenshots use built-in synthetic demo data."
-          />
-        </div>
-      </section>
-
-      <section className="section" aria-labelledby="pillars">
-        <div className="container">
-          <h2 id="pillars" className="section__title">
-            Three things you keep
-          </h2>
-          <div className="grid grid--3">
-            <Card icon={Laptop} title="Own the client">
-              <p>
-                Open source under {ctx.license}, built and run by you. One standalone server
-                executable with the interface embedded, and an optional macOS app around it. No
-                vendor account and no OAuth broker in the middle.
-              </p>
-            </Card>
-            <Card icon={HardDrive} title="Own the data">
-              <p>
-                Mail is synced into an encrypted SQLCipher database and an AES-256-GCM attachment
-                store on your machine. The keys live in the macOS Keychain or in key files kept
-                apart from the data.
-              </p>
-            </Card>
-            <Card icon={Mail} title="Keep your providers">
-              <p>
-                Your mail stays with Gmail, iCloud, Fastmail or any IMAP and SMTP host. {name} is a
-                client: it never receives mail for a domain, and it never deletes to stand in for a
-                feature a provider lacks.
-              </p>
-            </Card>
-          </div>
-        </div>
-      </section>
-
-      <section className="section section--alt" aria-labelledby="hosting">
-        <div className="container">
-          <h2 id="hosting" className="section__title">
-            Bring your own hosting
-          </h2>
-          <p className="section__lede">
-            The project never runs a server for you. The software is one binary; where it runs is
-            your choice, and your devices reach it at an address you choose.
-          </p>
-          <div
-            className="flow"
-            role="img"
-            aria-label={`Mail providers connect over outbound TLS to your ${name} server, which your own devices reach over loopback or a private network.`}
-          >
-            <div className="flow__node">
-              <Icon icon={Mail} size={20} />
-              <span className="flow__label">Your mail providers</span>
-              <span className="flow__meta">IMAP + SMTP, Gmail API</span>
-            </div>
-            <div className="flow__edge">
-              <span>outbound TLS, hybrid post-quantum where offered</span>
-            </div>
-            <div className="flow__node flow__node--core">
-              <Icon icon={Server} size={20} />
-              <span className="flow__label">Your {name} server</span>
-              <span className="flow__meta">sync engine, encrypted store, web UI</span>
-            </div>
-            <div className="flow__edge">
-              <span>loopback or your private network</span>
-            </div>
-            <div className="flow__node">
-              <Icon icon={MonitorSmartphone} size={20} />
-              <span className="flow__label">Your devices</span>
-              <span className="flow__meta">desktop app, browsers</span>
-            </div>
-          </div>
-          <div className="grid grid--3">
-            <Card icon={Laptop} title="On your Mac">
-              <p>
-                The desktop app starts the server in the background and shows its interface. Mail
-                syncs while the Mac is on and you are logged in.
-              </p>
-            </Card>
-            <Card icon={Server} title="On a machine you control">
-              <p>
-                Run the server headless on a Mac mini, a home server or a NAS so mail syncs around
-                the clock; use it from a browser or from the desktop app.
-              </p>
-            </Card>
-            <Card icon={Network} title="Reached privately">
-              <p>
-                Remote access is opt-in and private-network only: Tailscale Serve, your own HTTPS
-                reverse proxy, or the built-in HTTPS listener. Never an open port on the internet.
-              </p>
-            </Card>
-          </div>
-        </div>
-      </section>
-
-      <section className="section" aria-labelledby="highlights">
-        <div className="container">
-          <h2 id="highlights" className="section__title">
-            Built to be calm, fast and careful
-          </h2>
-          <div className="grid grid--2">
-            <Card icon={Command} title="Keyboard first">
-              <p>
-                A command palette and single-key shortcuts for every action. Done archives at the
-                provider; nothing is deleted.
-              </p>
-            </Card>
-            <Card icon={ImageOff} title="Hostile mail stays harmless">
-              <p>
-                HTML is sanitized on the server and shown in a sandboxed frame with no scripts.
-                Remote images load only when you ask, per message.
-              </p>
-            </Card>
-            <Card icon={Undo2} title="Mistakes you can take back">
-              <p>
-                A durable outbox with Undo for actions and Undo Send. A send whose outcome is
-                uncertain is never retried automatically.
-              </p>
-            </Card>
-            <Card icon={KeyRound} title="No default password">
-              <p>
-                A new server is claimed with a one-time code shown only on its own console. Devices
-                sign in with passkeys, pairing codes or recovery codes.
-              </p>
-            </Card>
-            <Card icon={Database} title="Local search">
-              <p>
-                Search runs over an encrypted full-text index on your server, and says how much of
-                your mail it covers so far.
-              </p>
-            </Card>
-            <Card icon={ShieldCheck} title="Nothing phones home">
-              <p>
-                No analytics, no crash upload, no update checks. Every network destination the
-                server uses is documented.
-              </p>
-            </Card>
-          </div>
-          <p className="more">
-            <a href={href('features/')}>
-              All features
-              <Icon icon={ArrowRight} size={16} />
-            </a>
-          </p>
-        </div>
-      </section>
-
-      <section className="section section--alt" aria-labelledby="next">
-        <div className="container cta">
-          <h2 id="next" className="section__title">
-            Try it on synthetic mail first
-          </h2>
-          <p className="section__lede">
-            The demo runs the real server, schema, sync engine and interface against a built-in mock
-            provider with invented mail. No account, no secrets, nothing real touched.
-          </p>
-          <div className="actions actions--center">
-            <a className="button button--primary" href={href('download/#build')}>
-              Build and run the demo
-            </a>
-            <a className="button" href={href('providers/')}>
-              Check your provider
+            <a className="text-link" href={href('download/#build')}>
+              Run the demo <Icon icon={ArrowRight} size={16} />
             </a>
           </div>
         </div>

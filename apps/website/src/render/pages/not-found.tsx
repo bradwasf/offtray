@@ -5,10 +5,9 @@ import { PageHeader } from '../ui';
 export function NotFound({ ctx }: { ctx: Ctx }) {
   return (
     <div className="container container--narrow">
-      <PageHeader eyebrow="404" title="This page does not exist">
+      <PageHeader eyebrow="404" title="Page not found">
         <p>
-          The address may be mistyped, or the page may have moved. Try the{' '}
-          <a href={ctx.href('')}>home page</a> or one of these:
+          Return to the <a href={ctx.href('')}>home page</a> or choose a section below.
         </p>
       </PageHeader>
       <ul className="link-list">

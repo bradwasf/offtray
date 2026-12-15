@@ -90,7 +90,7 @@ you intend to use, and once with the desktop app's bundled server:
 
 These change what the public sees; do them when you decide to.
 
-- [Publish the website](development/website.md#deploying-to-github-pages)
+- [Publish the website](development/website.md#deploying-to-cloudflare)
   from `main` after updates to the site or its source documents.
 - The Homebrew formula is on the default branch. Repeat the
   [formula checks](development/README.md#homebrew-packaging) for each update.

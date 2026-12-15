@@ -172,3 +172,53 @@ test.describe('navigation', () => {
     expect((await latest.count()) + (await noRelease.count())).toBe(1);
   });
 });
+
+test.describe('product tour and mobile navigation', () => {
+  test.use({ javaScriptEnabled: false, viewport: { width: 375, height: 812 } });
+
+  test('all views, navigation and FAQ work without scripting', async ({ page }) => {
+    await page.goto(BASE);
+    const tour = page.getByRole('region', { name: 'Product tour' });
+    for (const [label, alt] of [
+      ['Commands', 'command palette open'],
+      ['Compose', 'composer open'],
+      ['Inbox', 'inbox with a conversation'],
+    ] as const) {
+      await tour.getByText(label, { exact: true }).click();
+      await expect(tour.getByRole('radio', { name: label, exact: true })).toBeChecked();
+      await expect(tour.getByRole('img')).toHaveCount(1);
+      await expect(tour.getByRole('img')).toHaveAttribute('alt', new RegExp(alt));
+    }
+    await page.locator('.mobile-menu summary').click();
+    await page.getByRole('link', { name: 'FAQ' }).click();
+    const question = page.locator('#download');
+    await question.locator('summary').click();
+    await expect(question.getByRole('link')).toBeVisible();
+    await question.getByRole('link').click();
+    await expect(page.locator('#copy-install')).toBeHidden();
+    await expect(page.locator('#install-commands')).toBeVisible();
+  });
+});
+
+test('copy uses the displayed commands and reports a denied clipboard', async ({ page }) => {
+  // Keep the test independent of the system clipboard and browser permissions.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText(text: string) {
+          if (document.body.dataset.copied) return Promise.reject(new Error('denied'));
+          document.body.dataset.copied = text;
+          return Promise.resolve();
+        },
+      },
+    });
+  });
+  await page.goto(BASE + 'download/');
+  const button = page.locator('#copy-install');
+  const commands = await page.locator('#install-commands code').innerText();
+  await button.click();
+  await expect(button).toHaveText('Copied');
+  await expect(page.locator('body')).toHaveAttribute('data-copied', commands);
+  await button.click();
+  await expect(button).toHaveText('Select and copy manually');
+});

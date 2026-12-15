@@ -37,8 +37,7 @@ $(PNPM_SHIM)/pnpm:
 DEMO_DIR = $(TARGET_DIR)/demo
 DEMO_PORT ?= 8484
 
-# Path prefix for `make website`: `/` for a domain root, `/<repo>/` for a
-# GitHub Pages project site.
+# Path prefix for `make website`. Production serves from the domain root.
 WEBSITE_BASE ?= /
 
 .PHONY: help setup check check-rust check-ts check-desktop test test-rust test-ts \

@@ -1,0 +1,8 @@
+{
+  "name": "offtray-site-https",
+  "compatibility_date": "2026-09-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "main": "./src/redirect.ts",
+  "routes": [{ "pattern": "http://offtray.com/*", "zone_name": "offtray.com" }]
+}

@@ -36,10 +36,10 @@ export function Releases({ ctx }: { ctx: Ctx }) {
   const { entries, latestRelease } = site.changelog;
   return (
     <div className="container container--narrow">
-      <PageHeader eyebrow="Release history" title="Releases">
+      <PageHeader eyebrow="Releases" title="Release history">
         <p>
-          Every notable change, from the project’s{' '}
-          <Out href={site.repo('CHANGELOG.md')}>changelog</Out>, rendered when the site is built.
+          Follow changes to {site.identity.displayName} in the project{' '}
+          <Out href={site.repo('CHANGELOG.md')}>changelog</Out>.
         </p>
       </PageHeader>
       {latestRelease ? null : (
