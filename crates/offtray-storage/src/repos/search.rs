@@ -111,21 +111,41 @@ const MESSAGE_FILTERS: &str = "
   AND (:after IS NULL OR m.received_at >= :after)
   AND (:before IS NULL OR m.received_at < :before)";
 
-const OUTER: &str = "AND c.message_count > 0 AND (:acct IS NULL OR c.account_id = :acct)
-  AND (c.last_message_at, c.id) < (:cur_t, :cur_id)
-  ORDER BY c.last_message_at DESC, c.id DESC LIMIT :limit";
+const PAGE_RANGE: &str = "c.message_count > 0 AND (:acct IS NULL OR c.account_id = :acct)
+  AND (c.last_message_at, c.id) < (:cur_t, :cur_id)";
+const ORDER: &str = "ORDER BY c.last_message_at DESC, c.id DESC";
 
 const FTS_ROWIDS: &str = "SELECT rowid FROM messages_fts WHERE messages_fts MATCH :match";
+
+/// Search all messages of the next two pages of conversations. The rowid
+/// range is derived from their actual messages, never from arrival order.
+/// Skip the shortcut for huge threads or widely scattered message ids.
+fn recent_search_sql() -> String {
+    format!(
+        "WITH recent AS MATERIALIZED (
+           SELECT c.id FROM conversations c WHERE {PAGE_RANGE} {ORDER} LIMIT :limit * 2
+         ), bounds AS MATERIALIZED (
+           SELECT min(pk) AS lo, max(pk) AS hi FROM (
+             SELECT m.pk FROM recent r CROSS JOIN messages m ON m.conversation_id = r.id LIMIT 1025
+           ) HAVING count(*) <= 1024 AND max(pk) - min(pk) < 8192
+         )
+         {SUMMARY_SELECT}
+         WHERE c.id IN (SELECT recent.id FROM bounds CROSS JOIN recent) AND EXISTS (
+           SELECT 1 FROM messages m WHERE m.conversation_id = c.id
+           AND m.pk IN ({FTS_ROWIDS} AND rowid BETWEEN (SELECT lo FROM bounds) AND (SELECT hi FROM bounds))
+           {MESSAGE_FILTERS})
+         {ORDER} LIMIT :limit"
+    )
+}
 
 impl Search<'_> {
     /// Conversations with at least one message matching every part of the
     /// filter, keyset-paginated like the lists (limit 1..=100).
     ///
-    /// Two plans with identical results, picked by a capped count of FTS
-    /// matches: few matches collect the matching conversations first (cost
-    /// grows with matches); many matches, or no text at all, walk
-    /// conversations newest first with an `EXISTS` probe that stops after
-    /// one page (cost grows with how far the walk goes).
+    /// A capped FTS count selects the plan. Collect rare matches directly.
+    /// For common terms, try a bounded range of the newest conversations
+    /// first. Fall back to the full ordered walk if the page is incomplete.
+    /// Filter-only searches use that walk without FTS.
     pub fn search(
         &self,
         filter: &SearchFilter,
@@ -144,11 +164,29 @@ impl Search<'_> {
             MatchExpression::Match(m) => Some(m),
         };
         let cur = Keyset::decode(cursor)?;
+        let acct = account.map(AccountId::as_str);
+        let placement = filter.placement.map(|p| enum_str(&p));
+        let after = filter.after.map(Instant::as_millis);
+        let before = filter.before.map(Instant::as_millis);
+        let fetch = limit + 1;
+        let params: &super::Named<'_> = &[
+            (":match", &matched),
+            (":acct", &acct),
+            (":has_att", &opt_bool(filter.has_attachment)),
+            (":unread", &opt_bool(filter.unread)),
+            (":starred", &opt_bool(filter.starred)),
+            (":placement", &placement),
+            (":after", &after),
+            (":before", &before),
+            (":cur_t", &cur.t),
+            (":cur_id", &cur.id),
+            (":limit", &fetch),
+        ];
         let sql = match &matched {
             None => format!(
                 "{SUMMARY_SELECT} WHERE EXISTS (
                    SELECT 1 FROM messages m WHERE m.conversation_id = c.id {MESSAGE_FILTERS})
-                 {OUTER}"
+                 AND {PAGE_RANGE} {ORDER} LIMIT :limit"
             ),
             Some(m) => {
                 let n = query_named(
@@ -168,64 +206,55 @@ impl Search<'_> {
                         "{SUMMARY_SELECT} WHERE c.id IN (
                            SELECT m.conversation_id FROM messages m
                            WHERE m.pk IN ({FTS_ROWIDS}) {MESSAGE_FILTERS})
-                         {OUTER}"
+                         AND {PAGE_RANGE} {ORDER} LIMIT :limit"
                     )
                 } else {
+                    // A broad MATCH otherwise materializes every matching rowid.
+                    // Try a complete prefix of the ordered conversation list.
+                    // Only a full page plus the lookahead proves we can stop.
+                    let rows =
+                        query_named(self.rx.conn, &recent_search_sql(), params, summary_row)?;
+                    if i64::try_from(rows.len()) == Ok(fetch) {
+                        return page_from_rows(self.rx, rows, limit);
+                    }
                     format!(
                         "{SUMMARY_SELECT} WHERE EXISTS (
                            SELECT 1 FROM messages m WHERE m.conversation_id = c.id
                            AND m.pk IN ({FTS_ROWIDS}) {MESSAGE_FILTERS})
-                         {OUTER}"
+                         AND {PAGE_RANGE} {ORDER} LIMIT :limit"
                     )
                 }
             }
         };
-        let acct = account.map(AccountId::as_str);
-        let placement = filter.placement.map(|p| enum_str(&p));
-        let after = filter.after.map(Instant::as_millis);
-        let before = filter.before.map(Instant::as_millis);
-        let fetch = limit + 1;
-        let rows = query_named(
-            self.rx.conn,
-            &sql,
-            &[
-                (":match", &matched),
-                (":acct", &acct),
-                (":has_att", &opt_bool(filter.has_attachment)),
-                (":unread", &opt_bool(filter.unread)),
-                (":starred", &opt_bool(filter.starred)),
-                (":placement", &placement),
-                (":after", &after),
-                (":before", &before),
-                (":cur_t", &cur.t),
-                (":cur_id", &cur.id),
-                (":limit", &fetch),
-            ],
-            summary_row,
-        )?;
+        let rows = query_named(self.rx.conn, &sql, params, summary_row)?;
         page_from_rows(self.rx, rows, limit)
     }
 
     /// How much mail the index covers.
     pub fn coverage(&self, account: Option<&AccountId>) -> Result<CoverageInfo> {
-        let acct = account.map(AccountId::as_str);
-        let (n, b, oldest): (i64, Option<i64>, Option<i64>) = self.rx.conn.query_row(
-            "SELECT count(*), sum(body_indexed), min(received_at) FROM messages
-             WHERE (?1 IS NULL OR account_id = ?1)",
-            [acct],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )?;
-        let incomplete: i64 = self.rx.conn.query_row(
-            "SELECT count(*) FROM sync_cursors WHERE coverage_complete = 0
-             AND (?1 IS NULL OR account_id = ?1)",
-            [acct],
-            |r| r.get(0),
+        // Keep MIN separate so SQLite can seek to the first timestamp in
+        // messages_received or messages_account_received, even after deletes.
+        let sql = if account.is_some() {
+            "SELECT coalesce(sum(messages), 0), coalesce(sum(indexed_bodies), 0),
+                    (SELECT min(received_at) FROM messages WHERE account_id = ?1),
+                    NOT EXISTS (SELECT 1 FROM sync_cursors WHERE account_id = ?1 AND coverage_complete = 0)
+             FROM account_stats WHERE account_id = ?1"
+        } else {
+            "SELECT coalesce(sum(messages), 0), coalesce(sum(indexed_bodies), 0),
+                    (SELECT min(received_at) FROM messages),
+                    NOT EXISTS (SELECT 1 FROM sync_cursors WHERE coverage_complete = 0)
+             FROM account_stats"
+        };
+        let mut stmt = self.rx.conn.prepare_cached(sql)?;
+        let (n, b, oldest, complete): (i64, i64, Option<i64>, bool) = stmt.query_row(
+            rusqlite::params_from_iter(account.map(AccountId::as_str)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;
         Ok(CoverageInfo {
             message_count: util::count(n),
-            bodies_indexed: util::count(b.unwrap_or(0)),
+            bodies_indexed: util::count(b),
             oldest_indexed_at: util::opt_instant(oldest),
-            complete: incomplete == 0,
+            complete,
         })
     }
 }

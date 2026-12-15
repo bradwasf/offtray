@@ -210,6 +210,12 @@ const NOT_SNOOZED: &str = "(s.wake_at IS NULL OR s.wake_at <= :now)";
 /// Not in an app-only folder that keeps its conversations out of the
 /// Inbox, Unread and Priority views (ADR 0025).
 const NOT_SKIPPED: &str = "coalesce(f.skip_inbox, 0) = 0";
+const PINNED: &str = "cm.pinned = 1 AND c.message_count > c.n_trash + c.n_junk";
+const SNOOZED: &str = "s.wake_at > :now";
+
+fn priority_sql() -> String {
+    format!("c.n_inbox > 0 AND {NOT_SNOOZED} AND {NOT_SKIPPED} AND cm.priority = 'high'")
+}
 
 /// View predicate. Constant SQL selected by the `ViewId` enum, never built
 /// from input. `c.n_inbox > 0` appears literally so the partial inbox
@@ -220,11 +226,9 @@ fn view_sql(view: ViewId) -> Option<String> {
         ViewId::Unread => {
             format!("c.n_inbox > 0 AND {NOT_SNOOZED} AND {NOT_SKIPPED} AND c.unread_count > 0")
         }
-        ViewId::Priority => {
-            format!("c.n_inbox > 0 AND {NOT_SNOOZED} AND {NOT_SKIPPED} AND cm.priority = 'high'")
-        }
-        ViewId::Pinned => "cm.pinned = 1 AND c.message_count > c.n_trash + c.n_junk".to_owned(),
-        ViewId::Snoozed => "s.wake_at > :now".to_owned(),
+        ViewId::Priority => priority_sql(),
+        ViewId::Pinned => PINNED.to_owned(),
+        ViewId::Snoozed => SNOOZED.to_owned(),
         ViewId::Done => format!("c.n_archive > 0 AND c.n_inbox = 0 AND {NOT_SNOOZED}"),
         ViewId::Drafts => "c.n_drafts > 0".to_owned(),
         ViewId::Sent => "c.n_sent > 0".to_owned(),
@@ -377,15 +381,31 @@ impl Conversations<'_> {
     /// does not hold, plus every local draft not queued for sending),
     /// `snoozed`, `pinned` and `scheduled`.
     pub fn counts(&self) -> Result<ViewCounts> {
-        let sums: Vec<String> = COUNTED
-            .iter()
-            .filter_map(|v| view_sql(*v).map(|p| format!("coalesce(sum({p}), 0)")))
-            .collect();
+        // Only app metadata can change a conversation's contribution to
+        // the placement counters. UNION handles overlapping reasons once.
+        // Drive the joins from these ids, even when the unread index is large.
         let sql = format!(
-            "SELECT c.account_id, {} FROM conversations c {META_JOINS}
-             WHERE c.unread_count > 0 AND c.message_count > 0
-             GROUP BY c.account_id",
-            sums.join(", ")
+            "WITH affected(id) AS (
+                SELECT conversation_id FROM conversation_meta WHERE pinned = 1
+                UNION SELECT conversation_id FROM conversation_meta WHERE priority = 'high'
+                UNION SELECT conversation_id FROM snoozes WHERE state = 'active' AND wake_at > :now
+                UNION SELECT cf.conversation_id FROM folders f
+                      CROSS JOIN conversation_folders cf ON cf.folder_id = f.id WHERE f.skip_inbox = 1
+             ), adjustments AS (
+                SELECT c.account_id,
+                       sum(c.n_inbox > 0 AND NOT ({NOT_SNOOZED} AND {NOT_SKIPPED})) AS hidden_inbox,
+                       sum({priority}) AS priority, sum({PINNED}) AS pinned,
+                       sum({SNOOZED}) AS snoozed,
+                       sum(c.n_archive > 0 AND c.n_inbox = 0 AND NOT {NOT_SNOOZED}) AS hidden_done
+                FROM affected a CROSS JOIN conversations c ON c.id = a.id {META_JOINS}
+                WHERE c.unread_count > 0 AND c.message_count > 0
+                GROUP BY c.account_id
+             )
+             SELECT b.account_id, b.inbox - coalesce(x.hidden_inbox, 0),
+                    coalesce(x.priority, 0), coalesce(x.pinned, 0), coalesce(x.snoozed, 0),
+                    b.done - coalesce(x.hidden_done, 0), b.drafts, b.sent, b.junk, b.trash, b.all_mail
+             FROM account_stats b LEFT JOIN adjustments x ON x.account_id = b.account_id",
+            priority = priority_sql(),
         );
         let rows = query_named(self.rx.conn, &sql, &[(":now", &self.rx.now)], |r| {
             let acct: String = r.get(0)?;
@@ -397,15 +417,6 @@ impl Conversations<'_> {
         })?;
         let mut unified: BTreeMap<ViewId, u64> = COUNTED.iter().map(|v| (*v, 0)).collect();
         let mut accounts: BTreeMap<String, u64> = BTreeMap::new();
-        {
-            let mut stmt = self
-                .rx
-                .conn
-                .prepare_cached("SELECT id FROM accounts ORDER BY created_at, id")?;
-            for a in stmt.query_map([], |r| r.get::<_, String>(0))? {
-                accounts.insert(a?, 0);
-            }
-        }
         for (acct, vals) in rows {
             for (v, n) in COUNTED.iter().zip(&vals) {
                 *unified.entry(*v).or_default() += util::count(*n);

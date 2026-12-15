@@ -61,13 +61,16 @@ impl Sync<'_> {
             Option<i64>,
             i64,
             Option<String>,
+            i64,
+            Option<i64>,
         );
         let c = self.rx.conn;
         let row: Option<Row> = c
             .prepare_cached(
                 "SELECT phase, last_success_at, last_attempt_at, next_retry_at, error_category,
-                   error_message, progress_done, progress_total, coverage_complete, tls_json
-                 FROM sync_cursors WHERE account_id = ?1",
+                   error_message, progress_done, progress_total, coverage_complete, tls_json,
+                   stats.messages, (SELECT min(received_at) FROM messages WHERE account_id = ?1)
+                 FROM sync_cursors JOIN account_stats stats USING (account_id) WHERE account_id = ?1",
             )?
             .query_row([account.as_str()], |r| {
                 Ok((
@@ -81,6 +84,8 @@ impl Sync<'_> {
                     r.get(7)?,
                     r.get(8)?,
                     r.get(9)?,
+                    r.get(10)?,
+                    r.get(11)?,
                 ))
             })
             .optional()?;
@@ -89,11 +94,6 @@ impl Sync<'_> {
                 "SELECT coalesce(sum(status IN ('queued','in_flight')), 0),
                         coalesce(sum(status = 'failed'), 0)
                  FROM pending_mutations WHERE account_id = ?1",
-            )?
-            .query_row([account.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        let (n, oldest): (i64, Option<i64>) = c
-            .prepare_cached(
-                "SELECT count(*), min(received_at) FROM messages WHERE account_id = ?1",
             )?
             .query_row([account.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))?;
         let Some(r) = row else {
@@ -113,9 +113,9 @@ impl Sync<'_> {
                 total: r.7.map(util::count),
             }),
             coverage: SyncCoverage {
-                oldest_synced_at: util::opt_instant(oldest),
+                oldest_synced_at: util::opt_instant(r.11),
                 complete: r.8 == 1,
-                message_count: util::count(n),
+                message_count: util::count(r.10),
             },
             tls: util::from_json_or(r.9.as_deref(), None),
         })

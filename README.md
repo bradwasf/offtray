@@ -195,15 +195,15 @@ Report vulnerabilities privately: [`SECURITY.md`](SECURITY.md).
 ## Footprint
 
 Measured on an Apple M5 Pro, macOS 27, release builds, synthetic demo data
-(2026-11-30 and 2026-12-01). These are measurements on that machine, not
-guarantees.
+(2026-11-30 and 2026-12-01, storage updated 2026-12-14). Timings vary by
+machine and mailbox.
 
 | What                                                          | Measured                                                                                |
 | ------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `offtray-server` binary, stripped, web UI embedded            | about 20 MB (19.8 MB measured earlier; 20,859,216 bytes for the build of 2026-11-30)    |
 | Idle server, two demo accounts, one open event stream         | 0.0 % CPU, 0 idle wakeups, about 12 MB memory footprint (about 26-29 MB RSS), 2 threads |
-| Storage benchmark, 100 000 messages: inbox page               | about 0.15 ms p95                                                                       |
-| Storage benchmark, 100 000 messages: search                   | 0.07 to 6.7 ms depending on the query                                                   |
+| Storage benchmark, 100 000 messages: inbox page               | 0.18 ms p95 for 50 conversations                                                        |
+| Storage benchmark, 100 000 messages: search                   | Median with coverage of 0.42 ms for a common word and 0.10 ms for a unique token        |
 | Desktop app with the real server bundled: `Offtray.app` / DMG | 31 MB / 15 MB                                                                           |
 
 The desktop app's idle footprint per process is in

@@ -244,3 +244,105 @@ async fn a_failing_migration_rolls_back_completely() {
         (2..=SCHEMA_VERSION).collect::<Vec<_>>()
     );
 }
+
+#[tokio::test]
+async fn version_9_counts_survive_upgrade_rollback_deletion_and_reopen() {
+    use common::{at, labels_account};
+    use offtray_contracts::api::ViewId;
+    use offtray_storage::repos::messages::BodyInput;
+
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let (k, bk) = (random_key(), random_key());
+    let clock = TestClock::new(T0);
+    let opts = || options(&data, &k, &bk, &clock);
+    let old = Store::open(opts().migrate_to_for_tests(9)).await.unwrap();
+    let (a, b) = old
+        .transaction(|tx| {
+            let a = labels_account(tx, "alpha");
+            let b = labels_account(tx, "empty");
+            for (key, placement, time) in [("first", "INBOX", T0 - 5000), ("second", "SENT", T0)] {
+                let m = msg(key)
+                    .received(time)
+                    .mailboxes(&[placement])
+                    .thread("shared")
+                    .seen(false)
+                    .build();
+                let r = tx.messages().upsert(&a, &m, &UpsertOptions::default())?;
+                if key == "first" {
+                    tx.messages().put_body(
+                        &r.message_id,
+                        &BodyInput {
+                            text: Some("Synthetic message".into()),
+                            ..BodyInput::default()
+                        },
+                        None,
+                    )?;
+                }
+            }
+            Ok::<_, StorageError>((a, b))
+        })
+        .await
+        .unwrap();
+    old.close().await.unwrap();
+    let store = Store::open(opts()).await.unwrap();
+    assert_eq!(store.migration().from, 9);
+    let counts = store.view_counts().await.unwrap();
+    assert_eq!(counts.accounts[a.as_str()], 1);
+    assert_eq!(counts.accounts[b.as_str()], 0);
+    assert_eq!(counts.unified[&ViewId::Sent], 1);
+    assert_eq!(counts.unified[&ViewId::All], 1);
+    let account = a.clone();
+    let aborted = store
+        .transaction(move |tx| {
+            tx.messages().remove(&account, "first")?;
+            Err::<(), _>(StorageError::Validation("rollback"))
+        })
+        .await;
+    assert!(matches!(aborted, Err(StorageError::Validation("rollback"))));
+    let account = a.clone();
+    let before = store
+        .read(move |rx| rx.search().coverage(Some(&account)))
+        .await
+        .unwrap();
+    assert_eq!((before.message_count, before.bodies_indexed), (2, 1));
+    assert_eq!(before.oldest_indexed_at, Some(at(T0 - 5000)));
+    let account = a.clone();
+    store
+        .transaction(move |tx| tx.messages().remove(&account, "first"))
+        .await
+        .unwrap();
+    store.close().await.unwrap();
+
+    let store = Store::open(opts()).await.unwrap();
+    let after = store.read(|rx| rx.search().coverage(None)).await.unwrap();
+    assert_eq!((after.message_count, after.bodies_indexed), (1, 0));
+    assert_eq!(after.oldest_indexed_at, Some(at(T0)));
+    let account = a.clone();
+    let state = store
+        .read(move |rx| rx.sync().state(&account))
+        .await
+        .unwrap();
+    assert_eq!(state.coverage.message_count, 1);
+    assert_eq!(state.coverage.oldest_synced_at, Some(at(T0)));
+    let counts = store.view_counts().await.unwrap();
+    assert_eq!(counts.accounts[a.as_str()], 0);
+    assert_eq!(counts.unified[&ViewId::Sent], 1);
+    store
+        .transaction(move |tx| tx.accounts().delete(&a))
+        .await
+        .unwrap();
+    let counts = store.view_counts().await.unwrap();
+    assert_eq!(counts.accounts.len(), 1);
+    assert_eq!(counts.accounts[b.as_str()], 0);
+    assert!(counts.unified.values().all(|&n| n == 0));
+    let empty = store.read(|rx| rx.search().coverage(None)).await.unwrap();
+    assert_eq!(
+        (
+            empty.message_count,
+            empty.bodies_indexed,
+            empty.oldest_indexed_at
+        ),
+        (0, 0, None)
+    );
+}

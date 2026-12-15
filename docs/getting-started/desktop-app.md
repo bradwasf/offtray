@@ -35,7 +35,10 @@ server automatically. No browser, separate service or `brew services`
 command is required.
 
 **Updates.** Back up first and quit Offtray from the menu bar. Closing
-the window can leave it running. Then run
+the window can leave it running. In **This Mac** mode, the first launch of
+this version upgrades the local database to schema 10. Earlier versions
+cannot reopen it. Keep the pre-upgrade backup if you need to go back.
+Then run
 
 ```sh
 brew update
