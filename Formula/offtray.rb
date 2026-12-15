@@ -1,9 +1,9 @@
 class Offtray < Formula
   desc "Sandboxed macOS email client with a bundled private sync server"
   homepage "https://github.com/bradwasf/offtray"
-  url "https://github.com/bradwasf/offtray/archive/be3267d50a3c8553a53729e59a10344afe231795.tar.gz"
-  version "0.1.0-pre.8"
-  sha256 "9179c56606ad502df7c87b49e029d1be1e617e8692b7fee2f6e14fb75a3394e8"
+  url "https://github.com/bradwasf/offtray/archive/23dc57013286d99a4745566f2899631d9ec813ce.tar.gz"
+  version "1.0.0"
+  sha256 "8f40e0ec6a37e9518eaf0346ac8a5a82dc07bdff27467d5a88492f3e57ebb1bf"
   license "Apache-2.0"
 
   depends_on "cmake" => :build
@@ -28,9 +28,11 @@ class Offtray < Formula
     system "apps/desktop/scripts/build.sh", "--app-only", "--no-smoke", "--out", buildpath/"stage"
 
     name = identity.fetch("displayName")
-    app = buildpath/"stage"/"#{name}-#{identity.fetch("version")}-arm64-dev"/"#{name}.app"
+    app = buildpath/"stage"/"#{name}-#{identity.fetch("version")}-arm64-source"/"#{name}.app"
     kind = Utils.safe_popen_read("/usr/bin/plutil", "-extract", "OfftrayBuildKind", "raw", app/"Contents/Info.plist")
-    odie "Expected a locally signed build" if kind.strip != "local-development"
+    odie "Expected a local source release" if kind.strip != "source-release"
+
+    odie "App version differs from formula" if identity.fetch("version") != version.to_s
 
     prefix.install app
     # The opt symlink follows upgrades. Only the user-facing command can
@@ -69,7 +71,9 @@ class Offtray < Formula
     assert_predicate app/"Contents/MacOS/Offtray", :executable?
     assert_predicate server, :executable?
     kind = shell_output("plutil -extract OfftrayBuildKind raw #{app}/Contents/Info.plist").strip
-    assert_equal "local-development", kind
+    assert_equal "source-release", kind
+    app_version = shell_output("plutil -extract CFBundleShortVersionString raw #{app}/Contents/Info.plist").strip
+    assert_equal version.to_s, app_version
     [app, server].each do |path|
       xml = shell_output("codesign -d --entitlements - --xml #{path} 2>/dev/null")
       assert_includes xml, "<key>com.apple.security.app-sandbox</key><true/>"
