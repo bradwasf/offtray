@@ -258,13 +258,9 @@ jobs:
           brew audit offtray/local/offtray
           brew test offtray/local/offtray
           brew linkage --test offtray/local/offtray
-      - name: Launch the installed app with temporary data and its real bundled server
-        run: |
-          set -euo pipefail
-          app="$(brew --prefix offtray)/Offtray.app"
-          report="$RUNNER_TEMP/desktop-smoke.json"
-          "$app/Contents/MacOS/Offtray" --smoke-test --smoke-profile real >"$report"
-          jq -e '.result == "pass" and .sandboxed and .profile == "real" and .passed > 0 and .failed == 0' "$report"
+      - name: Test the installed app through Launch Services and the executable
+        timeout-minutes: 7
+        run: apps/desktop/scripts/test-homebrew.sh
 
   # Run deployment checks on same-repository PRs and manual dispatches.
   # Use disposable hosted runners, synthetic data and no registry writes.
