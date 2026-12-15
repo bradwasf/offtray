@@ -31,9 +31,17 @@ use tauri::RunEvent;
 
 use crate::state::{App, RunMode, Shared, SmokeProfile, lock};
 
-/// `local-development` unless the build script stamped a signed release.
+/// A stable local source build is distinct from a Developer ID distribution.
+pub fn build_kind() -> &'static str {
+    match option_env!("OFFTRAY_BUILD_KIND") {
+        Some("source-release") => "source-release",
+        Some("release") => "release",
+        _ => "local-development",
+    }
+}
+
 pub fn is_development_build() -> bool {
-    option_env!("OFFTRAY_BUILD_KIND") != Some("release")
+    build_kind() == "local-development"
 }
 
 fn arg_value(args: &[String], name: &str) -> Option<String> {

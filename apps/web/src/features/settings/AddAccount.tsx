@@ -32,14 +32,6 @@ import { OAuthReauthLead, OAuthReauthResult, reauthorize } from './reauthorizeSh
 import { MicrosoftOAuth } from './MicrosoftOAuth';
 import { STEP_FAILURE, buildAuth, deriveUsernames, firstFailure, guidanceFor } from './usernames';
 
-const STATUS_TEXT: Record<ProviderPreset['status'], string> = {
-  'live-tested': 'Tested with the live service',
-  'fixture-tested': 'Tested against simulated servers, not yet against the real provider',
-  implemented: 'Implemented, not yet tested with this service',
-  planned: 'Planned, not available yet',
-  unsupported: 'Not supported',
-};
-
 const STEP_TEXT: Record<AccountTestResult['steps'][number]['name'], string> = {
   resolve: 'Find the server',
   imap_connect: 'Connect to incoming mail (IMAP)',
@@ -152,9 +144,7 @@ export function AddAccount({
                     {p.provider === 'gmail' ? 'Your own OAuth client' : 'Your own app registration'}
                   </span>
                 ) : null}
-                <span className={cx('status-pill', `status-pill--${p.status}`)}>
-                  {STATUS_TEXT[p.status]}
-                </span>
+                {!usable && <span className="provider__hint">Unavailable</span>}
               </button>
             </li>
           );
@@ -291,7 +281,7 @@ function AccountForm({
         <ArrowLeft aria-hidden="true" /> All providers
       </button>
       <h3 className="settings__h3">{preset ? preset.name : 'Other IMAP / SMTP server'}</h3>
-      {preset ? (
+      {preset && (preset.notes.length > 0 || help) ? (
         <Banner tone="info">
           <ul className="notes">
             {preset.notes.map((n) => (

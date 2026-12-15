@@ -122,8 +122,17 @@ describe('built site', () => {
     );
   });
 
-  it('shows the source tap and Finder launcher before a binary release', () => {
+  it('shows supported providers without internal statuses or unavailable services', () => {
+    const html = readFileSync(join(result.outDir, 'providers/index.html'), 'utf8');
+    for (const name of ['Gmail', 'iCloud Mail', 'Microsoft 365', 'IMAP', 'Fastmail']) {
+      expect(html).toContain(name);
+    }
+    expect(html).not.toMatch(/fixture-tested|live-tested|implemented|POP3|Demo mailbox|planned/i);
+  });
+
+  it('shows only the Mac source distribution and Finder launcher', () => {
     const html = readFileSync(join(result.outDir, 'download/index.html'), 'utf8');
+    expect(html).not.toMatch(/\bbeta\b|Docker|Linux|smartphone|\.(?:dmg|pkg)"/i);
     const { repositoryUrl, slug } = result.site.identity;
     const tap = new URL(repositoryUrl).pathname.slice(1);
     expect(html).toContain(`brew tap ${tap} ${repositoryUrl}.git`);

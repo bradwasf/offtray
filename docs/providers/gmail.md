@@ -1,23 +1,6 @@
 # Gmail and Google Workspace
 
-**Status:** the Gmail API adapter (`crates/offtray-provider-gmail`) is
-`fixture-tested`: every code path runs against an in-process fake of the Gmail
-API and Google's OAuth endpoints, and it passes the shared conformance suite.
-**It has never been tested against Google.**
-
-The adapter is part of `offtray-server` (the default-on `gmail` feature):
-the server offers the OAuth start, the redirect URI and the callback, creates
-the account, and revokes the token at Google (best effort) when you remove
-the account. That path is tested end to end at the Rust level, with the real
-engine against the fake Gmail API (`crates/offtray-server/tests/gmail.rs`). It
-is **not** covered by the browser test suites. In the desktop app, the smoke
-test covers the flow up to Google: the real UI's add-account form, the
-consent link handed to the app through the bridge, and Google's redirect
-(a declined consent) from outside the app to the sandboxed server's loopback
-callback. A real consent and the token exchange have not been tested.
-
-The authoritative reference, with sources, is
-[`crates/offtray-provider-gmail/README.md`](../../crates/offtray-provider-gmail/README.md).
+Connect Gmail or Google Workspace with your own Google OAuth client.
 
 ## Bring your own Google OAuth client
 
@@ -110,6 +93,5 @@ Google account is refused and changes nothing.
 
 ## Known limits
 
-Not live-tested; some fake behaviour is assumed from documentation (listed in
-the crate README). Messages over 25 MiB cannot be sent (the media upload
+Messages over 25 MiB cannot be sent (the media upload
 endpoint is not used). No server-side search, label creation or push.

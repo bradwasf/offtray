@@ -128,9 +128,7 @@ test.describe('without JavaScript', () => {
       await expect(page.locator('#theme-toggle')).toBeHidden();
     }
     await page.goto(`${BASE}providers/`);
-    await expect(page.getByRole('region', { name: 'Providers and their status' })).toContainText(
-      'IMAP',
-    );
+    await expect(page.getByRole('region', { name: 'Supported providers' })).toContainText('IMAP');
   });
 });
 

@@ -44,6 +44,7 @@ export interface SetupState {
     version: string;
     apiVersion: string;
     developmentBuild: boolean;
+    locallySigned: boolean;
     repositoryUrl: string;
   };
   connections: ConnectionView[];
@@ -82,5 +83,4 @@ export type HostAction = 'start' | 'stop' | 'restart';
 
 export type Route = 'welcome' | 'local' | 'remote' | 'guide' | 'servers' | 'settings' | 'status';
 
-export type DocsTopic =
-  'architecture' | 'server' | 'container' | 'remote-access' | 'owner-setup' | 'desktop';
+export type DocsTopic = 'architecture' | 'server' | 'remote-access' | 'owner-setup' | 'desktop';

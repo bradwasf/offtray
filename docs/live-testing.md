@@ -41,7 +41,7 @@ attachment.
 | Provider                   | What you need first                                        | Guide                                                                                            |
 | -------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | Gmail / Google Workspace   | Your own Google OAuth client (Desktop or Web)              | [`providers/gmail.md`](providers/gmail.md#bring-your-own-google-oauth-client)                    |
-| Outlook.com, Microsoft 365 | Your own Entra app registration (public client, no secret) | [`providers/microsoft.md`](providers/microsoft.md#live-verification-not-run)                     |
+| Outlook.com, Microsoft 365 | Your own Entra app registration (public client, no secret) | [`providers/microsoft.md`](providers/microsoft.md)                                               |
 | iCloud Mail                | An app-specific password                                   | [`providers/icloud.md`](providers/icloud.md)                                                     |
 | Fastmail                   | An app password                                            | [`providers/fastmail.md`](providers/fastmail.md)                                                 |
 | Yahoo Mail                 | An app password                                            | [`providers/yahoo.md`](providers/yahoo.md)                                                       |
@@ -52,6 +52,34 @@ Microsoft-specific points to watch (not verifiable against the fake): a draft
 deleted after it was sent elsewhere is kept (Graph honours `If-Match`), a
 `Bcc` recipient is not visible to the To and Cc recipients, and a deleted
 draft lands in Recoverable Items on an Outlook.com account.
+
+### Microsoft checks
+
+1. Register an app using the [Microsoft guide](providers/microsoft.md) (personal account: "Personal Microsoft
+   accounts only"; redirect `http://127.0.0.1/api/v1/oauth/callback` added
+   through the manifest).
+2. Start the server (or the desktop app) and open **Settings > Accounts >
+   Add account > Outlook.com / Microsoft 365**. Check the redirect URI shown
+   matches what you registered, paste the client ID, choose the account
+   types, **Continue**, then **Open Microsoft sign-in**.
+3. Sign in and accept. Confirm the address shown, add the account.
+4. Within a few minutes the Inbox, Sent Items, Drafts and Archive appear and
+   recent mail is listed. Open a message (body and attachments render).
+5. From another client (Outlook on the web), move a message, flag one and
+   create a folder; confirm Offtray follows on the next sync.
+6. In Offtray: mark read/unread, star, Done (moves to Archive), trash (check
+   Outlook on the web: it is in **Deleted Items**, not gone), spam, restore.
+7. Send a message to another mailbox you control; confirm it arrives once and
+   appears in Sent Items.
+8. Remove the account in Offtray; then remove the app at
+   <https://account.live.com/consent/Manage> and confirm a re-added account
+   asks for consent again.
+9. Repeat 1 to 7 with a work or school (Microsoft 365) test tenant, including
+   a tenant that requires admin consent.
+
+Record the date, account type, and anything that differed in
+`docs/acceptance-matrix.md`, and change the preset status in
+`crates/offtray-provider-graph/src/factory.rs` only after that.
 
 ## 3. Phone and tablet
 

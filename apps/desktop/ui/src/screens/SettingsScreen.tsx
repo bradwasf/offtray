@@ -211,7 +211,7 @@ export function SettingsScreen({ state }: { state: SetupState }) {
 
       <p className="footnote">
         {name} {state.identity.version} · API {state.identity.apiVersion}
-        {state.identity.developmentBuild
+        {state.identity.locallySigned
           ? ' · Built from source · Signed locally without Apple notarization'
           : ''}
       </p>

@@ -78,7 +78,7 @@ RUN install -d -m 0755 /out/mounts/run \
 
 # ---------------------------------------------------------------- runtime
 FROM ${RUNTIME_IMAGE} AS runtime
-ARG VERSION=0.1.0
+ARG VERSION=1.0.0
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Offtray server" \
       org.opencontainers.image.description="Offtray: a private, self-hosted email client and sync server (headless offtray-server with the web UI built in)." \

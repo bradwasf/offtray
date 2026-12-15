@@ -18,7 +18,10 @@ export function Docs({ ctx }: { ctx: Ctx }) {
   return (
     <div className="container">
       <PageHeader eyebrow="Documentation" title="Guides and reference">
-        <p>Set up {name}, connect your first mailbox or run a server on your own hardware.</p>
+        <p>
+          Install {name} on your Mac, connect your first mailbox and learn how your mail is
+          protected.
+        </p>
       </PageHeader>
 
       <section className="section" aria-labelledby="sections">
@@ -26,21 +29,23 @@ export function Docs({ ctx }: { ctx: Ctx }) {
           Guides by topic
         </h2>
         <ul className="doc-list">
-          {site.docs.map((d) => (
-            <li key={plainText(d.title)} className="doc-list__item">
-              <span className="doc-list__icon">
-                <BookOpen aria-hidden="true" focusable="false" size={18} strokeWidth={1.75} />
-              </span>
-              <div>
-                <h3 className="doc-list__title">
-                  <Md nodes={d.title} />
-                </h3>
-                <p className="doc-list__text">
-                  <Md nodes={d.description} />
-                </p>
-              </div>
-            </li>
-          ))}
+          {site.docs
+            .filter((d) => !['Self-hosting', 'Notifications'].includes(plainText(d.title)))
+            .map((d) => (
+              <li key={plainText(d.title)} className="doc-list__item">
+                <span className="doc-list__icon">
+                  <BookOpen aria-hidden="true" focusable="false" size={18} strokeWidth={1.75} />
+                </span>
+                <div>
+                  <h3 className="doc-list__title">
+                    <Md nodes={d.title} />
+                  </h3>
+                  <p className="doc-list__text">
+                    <Md nodes={d.description} />
+                  </p>
+                </div>
+              </li>
+            ))}
         </ul>
         <p className="more">
           <Out href={site.repo('docs/README.md')}>Documentation index on GitHub</Out>

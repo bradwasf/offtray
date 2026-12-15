@@ -1,27 +1,6 @@
 # Outlook.com, Hotmail, Live and Microsoft 365
 
-**Status:** the Microsoft Graph adapter (`crates/offtray-provider-graph`) is
-`fixture-tested`: every code path runs against an in-process fake of
-Microsoft Graph and the Microsoft identity platform's token endpoint
-(`crates/offtray-testkit-graph`), and it passes the shared conformance suite.
-**It has never been tested against Microsoft.** The live check below is
-**NOT RUN**.
-
-The adapter is part of `offtray-server` (the default-on `graph` feature): the
-server offers the OAuth start (with a tenant), the redirect URI and the
-callback, and creates the account. That path is tested end to end at the
-Rust level, with the real engine against the fake (sign-in, consent denied,
-sync, opening a message, trash, sending, removal:
-`crates/offtray-server/tests/graph.rs`). The add-account form is covered by
-the browser suites against the UI's fake API (`apps/web/e2e/microsoft.spec.ts`),
-including the sign-in link handed to the desktop bridge (`open_external`) on
-an explicit click. The desktop app's own smoke test covers that bridge for
-Gmail only; Microsoft uses the same code path but is not part of it.
-
-The authoritative reference, with sources, is
-[`crates/offtray-provider-graph/README.md`](../../crates/offtray-provider-graph/README.md).
-The design is recorded in
-[ADR 0024](../architecture/adr/0024-microsoft-graph-adapter.md).
+Connect Outlook.com or Microsoft 365 with your own Microsoft Entra app registration.
 
 ## Bring your own Microsoft Entra app
 
@@ -141,42 +120,8 @@ sign-in again (with the same or a new app registration) and keeps the
 account's local data. Microsoft must authorise the same mailbox; a sign-in to
 another Microsoft account is refused and changes nothing.
 
-## Live verification: NOT RUN
-
-Nothing above has been observed against Microsoft. These are the owner's
-steps to run it; until someone records the result, the status stays
-`fixture-tested` and the acceptance matrix says **NOT RUN**. Use a test
-mailbox you control, with only synthetic mail.
-
-1. Register an app as in steps 1 to 6 (personal account: "Personal Microsoft
-   accounts only"; redirect `http://127.0.0.1/api/v1/oauth/callback` added
-   through the manifest).
-2. Start the server (or the desktop app) and open **Settings > Accounts >
-   Add account > Outlook.com / Microsoft 365**. Check the redirect URI shown
-   matches what you registered, paste the client ID, choose the account
-   types, **Continue**, then **Open Microsoft sign-in**.
-3. Sign in and accept. Confirm the address shown, add the account.
-4. Within a few minutes the Inbox, Sent Items, Drafts and Archive appear and
-   recent mail is listed. Open a message (body and attachments render).
-5. From another client (Outlook on the web), move a message, flag one and
-   create a folder; confirm Offtray follows on the next sync.
-6. In Offtray: mark read/unread, star, Done (moves to Archive), trash (check
-   Outlook on the web: it is in **Deleted Items**, not gone), spam, restore.
-7. Send a message to another mailbox you control; confirm it arrives once and
-   appears in Sent Items.
-8. Remove the account in Offtray; then remove the app at
-   <https://account.live.com/consent/Manage> and confirm a re-added account
-   asks for consent again.
-9. Repeat 1 to 7 with a work or school (Microsoft 365) test tenant, including
-   a tenant that requires admin consent.
-
-Record the date, account type, and anything that differed in
-`docs/acceptance-matrix.md`, and change the preset status in
-`crates/offtray-provider-graph/src/factory.rs` only after that.
-
 ## Known limits
 
-Not live-tested; behaviour assumed from documentation is listed in the crate
-README. Messages above about 3 MB cannot be sent or saved as drafts. No
+Messages above about 3 MB cannot be sent or saved as drafts. No
 server-side search, folder creation, send-as, shared mailboxes or push.
 National clouds are not supported.

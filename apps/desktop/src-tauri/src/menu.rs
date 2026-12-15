@@ -62,11 +62,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             "© {}. Apache License 2.0.",
             identity::COPYRIGHT_HOLDER
         )))
-        .credits(Some(if dev {
+        .credits(Some(if crate::build_kind() == "release" {
+            "A private email client for Mac.".to_owned()
+        } else {
             "This copy was signed locally without Apple notarization. Keep it on this Mac."
                 .to_owned()
-        } else {
-            "A private email client that runs on hardware you control.".to_owned()
         }))
         .build();
 

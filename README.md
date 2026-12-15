@@ -1,15 +1,8 @@
 # Offtray
 
-Offtray is a private email client and sync engine that you host yourself. One
-standalone executable, `offtray-server`, syncs your mail accounts into an
-encrypted store on a machine you control and serves the web interface to your
-own devices. A macOS desktop app can run that server on the same Mac or
-connect to one you host elsewhere.
+Offtray is a private email client for Mac. It brings your accounts together in one inbox and keeps an encrypted copy of your mail on your Mac. The app syncs directly with your providers without a hosted relay or telemetry.
 
-Your mail stays with your providers. There is no Offtray account, no relay,
-no OAuth broker and no telemetry. You bring your own hosting.
-
-## Install the Mac beta
+## Install Offtray for Mac
 
 On Apple Silicon with macOS 14 or later, install Homebrew and the Xcode
 Command Line Tools first. Review the [formula](Formula/offtray.rb) before
@@ -28,12 +21,7 @@ Choose **This Mac** to run the included server. The optional `offtray --link`
 command adds a Finder shortcut in your Applications folder. See the
 [desktop guide](docs/getting-started/desktop-app.md) for upgrades and removal.
 
-> [!IMPORTANT]
-> **Use a dedicated test mailbox.** IMAP/SMTP, Gmail and Microsoft Graph
-> have passed simulated provider tests. Live mail tests are still pending.
-> Keep using your usual mail app for everyday mail. You can also
-> [try the demo](docs/getting-started/demo-mode.md) without an account.
-> Back up before upgrading an existing mailbox to database schema 10.
+Back up and quit Offtray before upgrading. The local store uses database schema 10. You can [try the demo](docs/getting-started/demo-mode.md) without an account.
 
 ![The Offtray inbox with a conversation open, synthetic demo data, dark theme](docs/assets/screenshots/inbox-dark.png)
 
@@ -51,31 +39,11 @@ is invented and uses reserved domains. More in the
 | Hardened against hostile mail, malicious web pages and network attackers | Protection against malware or other code running as your user on the server machine (see [Security](#security-and-privacy)) |
 | Open source under Apache-2.0, with every network destination documented  | A product with a company, support contract or uptime promise                                                                |
 
-## Bring your own hosting
+## How to run Offtray on your Mac
 
-Offtray never runs your server for you. The software is one binary; where it
-runs is your choice:
+Choose **On this Mac** to run the bundled sync engine. It syncs while your Mac is awake and the app is running. You can also connect to another Mac that you own over a [private network](docs/self-hosting/remote-access.md). Never expose the server to the public internet.
 
-1. **On your Mac, with the desktop app (host mode).** The app starts
-   `offtray-server` in the background and shows its interface. Mail syncs
-   while that Mac is on and you are logged in.
-2. **On any machine you control, headless.** `offtray-server run` on a Mac
-   mini, a home server or a NAS keeps mail syncing around the clock. You use
-   it from a browser or from the desktop app in client mode.
-3. **Desktop app as a client only (client mode).** The app connects to a
-   server you host elsewhere and runs no mail engine itself.
-
-In every case your devices reach **your** server at an address you choose, for
-example `http://127.0.0.1:8484` on the same machine or
-`https://offtray.<your-tailnet>.ts.net` over Tailscale.
-The [project website](https://offtray.com/)
-provides installation instructions and links to the documentation. It never
-hosts, proxies or sees your server, your mail or your credentials.
-
-Remote access is opt-in and private-network only: Tailscale Serve
-(recommended), your own HTTPS reverse proxy, or the built-in HTTPS listener
-with your certificate. Never expose the server to the public internet. See
-[`docs/self-hosting/remote-access.md`](docs/self-hosting/remote-access.md).
+The [project website](https://offtray.com/) hosts the install guide and documentation. It never handles your accounts, mail or credentials.
 
 ## How it fits together
 
@@ -105,23 +73,11 @@ the [decision records](docs/architecture/adr/README.md).
 
 ## Providers
 
-Statuses mean exactly this: `implemented` (code exists, never exercised
-against the real service), `fixture-tested` (passes the conformance suite
-against in-process fakes), `live-tested` (verified against the real service;
-nothing is, yet). Details: [`docs/providers/`](docs/providers/README.md).
-
-| Provider                               | How                                                  | Sign-in                                                                                 | Status                                    |
-| -------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------- |
-| iCloud Mail                            | IMAP/SMTP preset `icloud`                            | app-specific password; user names derived from the address (IMAP tries two forms, once) | `implemented`                             |
-| Fastmail                               | IMAP/SMTP preset `fastmail`                          | app password                                                                            | `implemented`                             |
-| Yahoo Mail                             | IMAP/SMTP preset `yahoo`                             | app password                                                                            | `implemented`                             |
-| Zoho Mail (two presets)                | IMAP/SMTP presets `zoho`, `zoho-pro`                 | app password or password                                                                | `implemented` (zoho.com data center only) |
-| GMX (gmx.com), mail.com                | IMAP/SMTP presets `gmx`, `mail-com`                  | password                                                                                | `implemented`                             |
-| Any other IMAP + SMTP server           | Custom (optional separate SMTP user name)            | password or app password                                                                | `fixture-tested`                          |
-| Gmail / Google Workspace               | Gmail API, bring your own OAuth client               | OAuth (`gmail.modify` only)                                                             | `fixture-tested`                          |
-| Demo mailbox                           | built-in mock provider                               | none                                                                                    | `fixture-tested`                          |
-| Microsoft (Outlook.com, Microsoft 365) | Microsoft Graph, bring your own app registration     | OAuth with PKCE (`Mail.ReadWrite`, `Mail.Send`)                                         | `fixture-tested`                          |
-| POP3-only accounts, AOL preset, Proton | see [not supported](docs/providers/not-supported.md) |                                                                                         |                                           |
+Offtray supports [Gmail and Google Workspace](docs/providers/gmail.md),
+[iCloud Mail](docs/providers/icloud.md), [Outlook.com and Microsoft 365](docs/providers/microsoft.md),
+[Fastmail](docs/providers/fastmail.md), [Yahoo Mail](docs/providers/yahoo.md),
+[Zoho Mail](docs/providers/zoho.md), [GMX and mail.com](docs/providers/gmx-mailcom.md)
+and [other IMAP and SMTP accounts](docs/providers/custom-imap-smtp.md).
 
 ## Security and privacy
 
@@ -200,25 +156,14 @@ The desktop app's idle footprint per process is in
 
 ## Verification and release status
 
-All 18 checks passed on [PR #34](https://github.com/bradwasf/offtray/pull/34),
-including the Apple Silicon Homebrew build, CodeQL, Linux service startup and
-Compose on both x86-64 and ARM64. The Mac beta builds from a pinned source
-snapshot. There are no prebuilt downloads. Independent reviewers verified
-the latest security fixes on 2026-12-14. See the
-[security review](docs/security/review-2026-12.md) for its scope and limits.
+Offtray 1.0 is a Mac-only source release. Homebrew verifies the source archive and signs the app locally. Apple has not notarized it. Keep the built app on the Mac that compiled it.
 
-The [acceptance matrix](docs/acceptance-matrix.md) records test results.
-Remaining checks include installation on another Mac, live providers,
-real-device notifications and recovery on a second machine. The
-[owner checklist](docs/live-testing.md) covers each one.
+The [acceptance matrix](docs/acceptance-matrix.md) records verification and outstanding checks. See the [security review](docs/security/review-2026-12.md) for its scope and limits.
 
 ## Quickstart
 
 For a manual build on Apple Silicon, install the Rust toolchain from [rustup](https://rustup.rs) (the version is pinned in
-`rust-toolchain.toml`), Node.js 24 with Corepack, and Git. For Linux (native
-with systemd, or in a container) see
-[`docs/self-hosting/linux.md`](docs/self-hosting/linux.md) and
-[`docs/self-hosting/container.md`](docs/self-hosting/container.md).
+`rust-toolchain.toml`), Node.js 24 with Corepack, and Git.
 
 The `Makefile` is the front door (`make help` lists every target):
 

@@ -2121,7 +2121,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-ai"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -2141,7 +2141,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-contracts"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -2156,7 +2156,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-engine"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -2177,7 +2177,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-ipc"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2188,7 +2188,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-mail"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ammonia",
  "base64 0.23.1",
@@ -2212,7 +2212,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-provider-gmail"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -2241,7 +2241,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-provider-graph"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -2270,7 +2270,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-provider-imap"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-channel 2.5.0",
  "async-imap",
@@ -2295,7 +2295,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-provider-mock"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2312,7 +2312,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-push"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -2335,7 +2335,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-release-sign"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aws-lc-rs",
  "lexopt",
@@ -2346,7 +2346,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-security"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "argon2",
  "async-trait",
@@ -2370,7 +2370,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-server"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -2417,7 +2417,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-storage"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -2434,7 +2434,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-testkit"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2447,7 +2447,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-testkit-gmail"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -2466,7 +2466,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-testkit-graph"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -2485,7 +2485,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-testkit-protocols"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.23.1",
  "serde",
@@ -2496,7 +2496,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-tls"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "offtray-contracts",
  "rcgen",

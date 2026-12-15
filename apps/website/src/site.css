@@ -516,7 +516,8 @@ main:focus {
   margin-bottom: 28px;
 }
 .hero h1 {
-  font-size: clamp(58px, 6.65vw, 89px);
+  font-size: clamp(52px, 6.05vw, 82px);
+  max-width: 13ch;
   line-height: 1.01;
   letter-spacing: -0.055em;
 }
@@ -615,7 +616,7 @@ main:focus {
     grid-template-columns: 52% 48%;
   }
   .hero h1 {
-    font-size: 6.9vw;
+    font-size: 6.3vw;
   }
   .hero__lede {
     font-size: 16px;
@@ -639,7 +640,7 @@ main:focus {
     max-width: 470px;
   }
   .hero h1 {
-    font-size: clamp(44px, 12.6vw, 76px);
+    font-size: clamp(39px, 11.8vw, 72px);
   }
   .hero__lede {
     margin-top: 20px;
@@ -1184,72 +1185,43 @@ td {
   font-size: 14px;
 }
 
-.cell-stack {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
+/* Account setup directory */
+.provider-directory {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 6%;
 }
-
-.cell-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  color: var(--text-muted);
-  font-size: 13px;
+.provider-directory li {
+  border-bottom: 1px solid var(--line);
 }
-
-.badge {
-  display: inline-flex;
+.provider-directory a {
+  display: flex;
+  min-height: 88px;
   align-items: center;
-  padding: 1px var(--space-2);
-  border-radius: 3px;
-  font-size: 13px;
-  font-weight: var(--weight-semibold);
-  white-space: nowrap;
+  justify-content: space-between;
+  gap: 16px;
+  text-decoration: none;
+  letter-spacing: -0.025em;
+  font-size: clamp(18px, 1.6vw, 23px);
 }
-
-.badge--success {
-  background: var(--success-subtle);
-  color: var(--success);
+.provider-directory svg {
+  color: var(--text-muted);
+  transition: transform 160ms;
 }
-
-.badge--accent {
-  background: var(--bg-hover);
-  color: var(--text);
+.provider-directory a:hover svg {
+  color: var(--signal);
+  transform: translate(2px, -2px);
 }
-
-.badge--warning {
-  background: var(--warning-subtle);
-  color: var(--warning);
-}
-
-.badge--neutral {
-  background: var(--bg-active);
-  color: var(--text-secondary);
-}
-
-.definitions {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.definitions__row {
-  display: grid;
-  gap: var(--space-1) var(--space-4);
-}
-
-@media (min-width: 720px) {
-  .definitions__row {
-    grid-template-columns: 160px 1fr;
+@media (max-width: 760px) {
+  .provider-directory {
+    grid-template-columns: 1fr;
+  }
+  .provider-directory a {
+    min-height: 72px;
   }
 }
-
-.definitions dd {
-  margin: 0;
-  color: var(--text-secondary);
-}
-
 /* Download */
 .install {
   display: grid;
@@ -1263,7 +1235,7 @@ td {
 .install strong {
   color: var(--text);
 }
-.beta-note {
+.install-note {
   border-left: 2px solid var(--signal);
   padding-left: 16px;
   margin-top: 24px;

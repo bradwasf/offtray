@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { providerName } from '../../data/providers';
 import type { Ctx } from '../layout';
 import { Out, PageHeader } from '../ui';
 
@@ -15,13 +14,6 @@ function Q({ id, q, children }: { id: string; q: string; children: ReactNode }) 
 export function Faq({ ctx }: { ctx: Ctx }) {
   const { site, href } = ctx;
   const name = site.identity.displayName;
-  const release = site.changelog.latestRelease;
-  const all = site.providers.providers;
-  const planned = all.filter((p) => p.status === 'planned').length;
-  const liveTested = all.filter((p) => p.status === 'live-tested').length;
-  const usable = all
-    .filter((p) => !['planned', 'not-supported'].includes(p.status) && p.adapter !== 'mock')
-    .map((p) => `${providerName(p)} (${p.adapter})`);
   return (
     <div className="container container--narrow">
       <PageHeader eyebrow="FAQ" title="Common questions" />
@@ -50,35 +42,26 @@ export function Faq({ ctx }: { ctx: Ctx }) {
         </Q>
         <Q id="download" q="Can I download it?">
           <p>
-            {release
-              ? `Yes: version ${release.version ?? ''} is on GitHub Releases. `
-              : 'Install the Mac beta with Homebrew on Apple Silicon. It builds locally and includes the mail server. There is no prebuilt download yet. '}
+            Install {name} through Homebrew. It builds and signs the app locally on your Mac.{' '}
             <a href={href('download/')}>Download and build instructions</a>.
           </p>
         </Q>
         <Q id="providers" q="Which mail providers work?">
           <p>
-            {usable.join('; ')}
-            {planned ? '; more are planned' : ''}. Each has an honest status
-            {liveTested === 0 ? ', and none has been verified against the live service yet' : ''}.
-            See <a href={href('providers/')}>Providers</a>.
+            Connect Gmail, iCloud Mail, Outlook, Fastmail or another IMAP and SMTP account. See the{' '}
+            <a href={href('providers/')}>full list of supported providers</a>.
           </p>
         </Q>
         <Q id="platforms" q="What do I need to run it?">
           <p>
-            A machine you control that stays on while you want mail to sync. The desktop app is for
-            macOS on Apple Silicon. The server is one executable; the{' '}
-            <Out href={site.repo('docs/self-hosting/README.md')}>self-hosting guide</Out> says which
-            platforms have been tested and how.
+            You need a Mac with Apple Silicon running macOS 14 or later, Homebrew and the Xcode
+            Command Line Tools. The app includes the sync engine.
           </p>
         </Q>
-        <Q id="phone" q="How do I use it from my phone or another computer?">
+        <Q id="phone" q="Which platforms do you support?">
           <p>
-            Over a private network you control. Tailscale Serve is the recommended path; your own
-            HTTPS reverse proxy or the built-in HTTPS listener also work. You register the exact
-            HTTPS address in the server, then sign the new device in with a pairing code. Never
-            expose the server to the public internet.{' '}
-            <Out href={site.repo('docs/self-hosting/remote-access.md')}>Remote access guide</Out>.
+            We support the Mac app only. To use another Mac, you can connect it to the first one
+            over a private network.
           </p>
         </Q>
         <Q id="telemetry" q="Does it phone home?">
@@ -96,8 +79,8 @@ export function Faq({ ctx }: { ctx: Ctx }) {
           <p>
             It is designed not to. Done means the provider’s archive, never deletion; a missing
             provider capability makes an action unavailable instead of falling back to something
-            destructive; and a send whose outcome is uncertain is never retried automatically. It is
-            in beta. Keep your provider’s copy and use a dedicated test account.
+            destructive; and a send whose outcome is uncertain is never retried automatically. Keep
+            a backup of important mail.
           </p>
         </Q>
         <Q id="who" q="Who is behind it, and what does it cost?">

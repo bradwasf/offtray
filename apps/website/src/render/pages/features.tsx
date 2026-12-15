@@ -82,7 +82,7 @@ export function Features({ ctx }: { ctx: Ctx }) {
         </p>
       </Feature>
 
-      <Feature id="devices" title="Your devices, and only yours" shot="devices">
+      <Feature id="devices" title="Manage access to your Mac" shot="devices">
         <p>
           A new server belongs to nobody until someone enters the one-time setup code from its own
           console. Further devices sign in with a passkey on an HTTPS address, a short-lived pairing
@@ -99,12 +99,11 @@ export function Features({ ctx }: { ctx: Ctx }) {
         </p>
       </Feature>
 
-      <Feature id="desktop" title="A small macOS app" shot="desktopWelcome">
+      <Feature id="desktop" title="The Mac app" shot="desktopWelcome">
         <p>
           The desktop app either runs the server on your Mac, with its keys in your login Keychain,
-          or connects to a server you host elsewhere and runs no mail engine itself. The app runs in
-          the macOS App Sandbox. On Apple Silicon,{' '}
-          <a href={ctx.href('download/')}>install it with Homebrew</a>.
+          or connects to another Mac and runs no mail engine itself. The app runs in the macOS App
+          Sandbox. On Apple Silicon, <a href={ctx.href('download/')}>install it with Homebrew</a>.
         </p>
       </Feature>
 

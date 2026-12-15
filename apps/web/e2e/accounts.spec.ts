@@ -10,6 +10,13 @@ async function openAddAccount(page: Page): Promise<Locator> {
   return settings;
 }
 
+test('account setup lists available services without engineering labels', async ({ page }) => {
+  const settings = await openAddAccount(page);
+  await expect(settings.getByRole('button', { name: 'iCloud Mail', exact: true })).toBeEnabled();
+  await expect(settings.getByRole('button', { name: /Sample OAuth provider/ })).toBeDisabled();
+  await expect(settings.locator('.provider-list')).not.toContainText(/tested|implemented|planned/i);
+});
+
 /** The auth object of the last connection test the fake received. */
 async function lastTestAuth(page: Page): Promise<Record<string, unknown>> {
   return page.evaluate(() => {

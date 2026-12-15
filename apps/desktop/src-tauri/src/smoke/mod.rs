@@ -137,6 +137,7 @@ pub async fn run(app: AppHandle, shared: Shared) {
             "profile": profile.as_str(),
             "durationMs": u64::try_from(started.elapsed().as_millis()).unwrap_or(0),
             "sandboxed": std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some(),
+            "buildKind": crate::build_kind(),
             "developmentBuild": crate::is_development_build(),
             "passed": c.0.iter().filter(|x| x.ok).count(),
             "failed": c.0.iter().filter(|x| !x.ok).count(),

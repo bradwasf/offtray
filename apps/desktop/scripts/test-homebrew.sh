@@ -3,7 +3,7 @@
 # directly to check the process exit code too. Both runs use disposable data.
 set -euo pipefail
 
-app="$(brew --prefix offtray)/Offtray.app"
+app="${1:-$(brew --prefix offtray)/Offtray.app}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 args=(--smoke-test --smoke-profile real)
@@ -42,7 +42,7 @@ for launch in open direct; do
           then . else "unknown" end]
       },
       (.result == "pass" and .sandboxed == true and .profile == "real"
-        and .developmentBuild == true and .failed == 0
+        and .developmentBuild == false and .buildKind == "source-release" and .failed == 0
         and (.checks | type == "array" and length >= 53 and all(.ok == true))
         and .passed == (.checks | length))
   ' "$report" 2>/dev/null; then

@@ -1,8 +1,5 @@
 # GMX (gmx.com) and mail.com
 
-**Status:** `implemented` (IMAP/SMTP presets `gmx` and `mail-com`). Not
-tested against either service.
-
 | Preset                  | IMAP                      | SMTP                      | Sign-in  | Source (consulted 2026-11-30)                                               |
 | ----------------------- | ------------------------- | ------------------------- | -------- | --------------------------------------------------------------------------- |
 | `gmx` (`gmx.com`)       | `imap.gmx.com`, 993, TLS  | `mail.gmx.com`, 465, TLS  | password | [GMX: IMAP server](https://support.gmx.com/pop-imap/imap/server.html)       |

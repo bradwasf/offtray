@@ -65,10 +65,7 @@ This builds for the host's own architecture. To build both architectures
 docker buildx build --platform linux/amd64,linux/arm64 -t offtray-server:local .
 ```
 
-Once releases publish images, use
-`ghcr.io/bradwasf/offtray-server:<version>`, pinned by its digest (the release
-summary prints it), in `compose.yaml` instead, and delete the
-`pull_policy: never` lines there.
+The Mac release does not publish container images.
 
 ## 2. Prepare a directory
 
@@ -262,8 +259,6 @@ container stopped (`sudo docker compose stop`) and the files copied into the
    cd /path/to/offtray && git pull && docker build -t offtray-server:local .
    ```
 
-   (with published images: change the version and digest in `compose.yaml`).
-
 3. Recreate the container:
 
    ```sh
@@ -303,8 +298,7 @@ docker build -t offtray-server:local .
 deploy/container/smoke-test.sh offtray-server:local
 ```
 
-The release workflow runs the same script on both architectures before it
-pushes an image.
+CI checks both architectures without publishing an image.
 
 ## Other runtimes
 
@@ -340,4 +334,4 @@ Not tested; what is expected to differ:
 | Static hardening checks of the Compose file, Dockerfile, `.dockerignore`, release jobs    | PASS (`cargo test -p offtray-server --test deploy_hardening`), each check shown to fail when its setting is removed                                                                                                                                                                                                                         |
 | Base image digests and contents                                                           | Digests read from the registries on 2026-12-02; the distroless image was confirmed to contain `libcrypto.so.3` and the CA bundle                                                                                                                                                                                                            |
 | Building the image, running the Compose example, the smoke test                           | PASS in Docker Desktop 29.10.1 on macOS (arm64 Linux VM; amd64 under emulation), 2026-12-14: image 23 MB compressed, every smoke-test check passed on both architectures, Compose steps 3–5 healthy on `127.0.0.1:8484` and refused on the LAN address, about 7 MiB idle. Also passed on Ubuntu 24.04 x86-64 and ARM64 runners at `db7480c` |
-| Release workflow container jobs                                                           | **NOT RUN**: the release workflow has never run; `actionlint` passes. Only a run with kind `release` publishes the image                                                                                                                                                                                                                    |
+| Container distribution                                                                    | Outside the Mac release. The release workflow has no registry publication jobs.                                                                                                                                                                                                                                                             |

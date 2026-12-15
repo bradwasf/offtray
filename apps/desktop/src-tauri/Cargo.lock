@@ -2496,7 +2496,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-desktop"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "offtray-desktop-core",
  "offtray-desktop-macos",
@@ -2513,7 +2513,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-desktop-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.23.1",
  "cookie",
@@ -2541,7 +2541,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-desktop-macos"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "block2",
  "objc2",
@@ -2556,7 +2556,7 @@ dependencies = [
 
 [[package]]
 name = "offtray-ipc"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",

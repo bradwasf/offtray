@@ -144,7 +144,7 @@ pub fn presets() -> Vec<ProviderPreset> {
             "https://support.apple.com/en-us/102525",
             &[
                 "Requires an app-specific password created in your Apple Account settings; your Apple Account password will not work.",
-                "Apple documents the IMAP user name as the part of your iCloud Mail address before the @, or the full address if that does not work, and the SMTP user name as the full address. Offtray tries the name part first and the full address once if the name part is rejected, and uses the full address for sending. Not yet tested against a live iCloud account.",
+                "Apple documents the IMAP user name as the part of your iCloud Mail address before the @, or the full address if that does not work, and the SMTP user name as the full address. Offtray tries the name part first and the full address once if the name part is rejected, and uses the full address for sending.",
             ],
         ),
         public(

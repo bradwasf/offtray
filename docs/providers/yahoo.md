@@ -1,8 +1,5 @@
 # Yahoo Mail
 
-**Status:** `implemented` (IMAP/SMTP preset `yahoo`). Not tested against
-Yahoo.
-
 | Setting            | Value (from the preset)                                                                          |
 | ------------------ | ------------------------------------------------------------------------------------------------ |
 | IMAP               | `imap.mail.yahoo.com`, port 993, TLS                                                             |

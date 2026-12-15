@@ -19,59 +19,20 @@ three independent security reviews with every Medium and Low finding
 fixed. Details in
 [`docs/implementation-status.md`](docs/implementation-status.md).
 
-## Now: the first release (v0.1.0 beta)
+## Offtray 1.0 for Mac
 
-Every review finding is fixed or recorded as accepted, and the fixes were
-re-verified independently on 2026-12-14
-([report](docs/security/review-2026-12.md#second-re-verification-and-remaining-findings-2026-12-14)).
-What stands between the code and a first public release:
+The supported release is the Apple Silicon Mac app, built locally by
+[Homebrew](Formula/offtray.rb). The sync engine ships inside the app.
+Standalone servers, container deployments and mobile clients remain developer
+resources outside the Mac release.
 
-- **Mac distribution** through the [Homebrew source formula](Formula/offtray.rb).
-  Verify installation, launch, upgrade, Keychain access and removal on a
-  clean Apple Silicon Mac. This path requires no Apple Developer membership.
-- **Owner prerequisites** include dedicated test accounts.
-- **Live checks** of at least Gmail, iCloud and Microsoft, passkeys with a
-  real authenticator, and the web app on a real iPhone and iPad
-  ([`docs/live-testing.md`](docs/live-testing.md)).
-- **Verify the restored CI and Security workflows** on GitHub and require
-  the passing checks on main. Include the Compose and systemd jobs.
-  Publish the reviewed formula with the source. The binary release workflow
-  is optional for this path.
-- **Website** published on Cloudflare with [Mac install instructions](https://offtray.com/download/).
+## Next
 
-## Next: earn the statuses
-
-- **Live provider verification** with dedicated test accounts (owner
-  prerequisite): move presets from `implemented` and adapters from
-  `fixture-tested` to `live-tested` one by one, recording results without
-  content. For Gmail this includes a real consent and token exchange from
-  the sandboxed desktop app; its side up to Google is covered by the smoke
-  test. For Microsoft, the owner steps are in
-  [`docs/providers/microsoft.md`](docs/providers/microsoft.md).
-- **Local AI with the desktop app**: checked against a real Ollama with the
-  standalone server (2026-12-14); repeat the owner steps in
-  [`docs/features/local-ai.md`](docs/features/local-ai.md#verifying-with-a-real-model)
-  with the desktop app's bundled server and a 3–8 B model.
-- **Linux**: measure the server on Linux and run the systemd unit on a
-  real host, following
-  [`docs/self-hosting/linux.md`](docs/self-hosting/linux.md).
-- **Container image**: built and smoke-tested in Docker Desktop on a Mac
-  (2026-12-14). Run `deploy/container/smoke-test.sh` on a native Linux host
-  ([`docs/self-hosting/container.md`](docs/self-hosting/container.md)), then
-  publish the first image from a release run.
-- **Optional prebuilt downloads** would need Apple signing and notarization
-  plus a project signing key. The Homebrew beta builds locally.
-- **Desktop checks that need a person**: client mode over HTTPS in the
-  webview, real window drags, native menus, notifications, launch at login.
-- **Provider drafts, live**: drafts sync with the provider (ADR 0023) and are
-  fixture-tested; the owner steps in ADR 0023 against real Gmail and IMAP
-  accounts have not been run.
-- **The installable web app on real devices**: built and browser-tested;
-  the iPhone and iPad checks in `docs/getting-started/pwa.md` need a person.
-- **Push notifications on real devices**: built and tested against a fake
-  push service; run the device checklist in
-  [`docs/features/notifications.md`](docs/features/notifications.md).
-- **Website updates** follow the [Cloudflare deployment guide](docs/development/website.md#deploying-to-cloudflare).
+- Check upgrades and Keychain continuity on a second Mac.
+- Follow the [owner checklist](docs/live-testing.md) for account setup,
+  draft synchronization, native notifications, login items and recovery.
+- Publish Mac updates through the [Homebrew packaging process](docs/development/README.md#homebrew-packaging)
+  and [Cloudflare deployment guide](docs/development/website.md#deploying-to-cloudflare).
 
 ## Not planned
 

@@ -310,6 +310,7 @@ pub async fn run(app: AppHandle, shared: Shared) {
         &json!({
             "result": if code == 0 { "pass" } else { "fail" },
             "mode": "self-check",
+            "buildKind": crate::build_kind(),
             "developmentBuild": crate::is_development_build(),
             "firstLaunch": { "windows": first_windows, "setupScreen": welcome, "screenshot": welcome_shot },
             "menuBar": app_menu,

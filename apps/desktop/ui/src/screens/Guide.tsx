@@ -1,5 +1,5 @@
 import { Button } from '@offtray/ui';
-import { BookOpen, Container, Laptop, Server, Shield } from 'lucide-react';
+import { BookOpen, Laptop, Server, Shield } from 'lucide-react';
 import { useState } from 'react';
 import { CopyCommand, Page, useBackend } from '../components';
 import type { DocsTopic, Route, SetupState } from '../types';
@@ -29,7 +29,7 @@ export function Guide({ state, go }: { state: SetupState; go: (r: Route) => void
   return (
     <Page
       title="Where to run your server"
-      lead={`${name} uses one server on a machine you control. You can start on this Mac or connect to another computer.`}
+      lead={`${name} uses one server on your Mac. You can also connect to another Mac you own.`}
       wide
     >
       <ol className="guide">
@@ -55,10 +55,10 @@ export function Guide({ state, go }: { state: SetupState; go: (r: Route) => void
             <Server size={18} />
           </span>
           <div className="guide__body">
-            <h2>An always-on computer</h2>
+            <h2>An always-on Mac</h2>
             <p>
-              For round-the-clock sync, install the standalone server from source on a Mac or Linux
-              host. After installation, create the encrypted store once and start the server.
+              For round-the-clock sync, install the standalone server from source on another Mac.
+              After installation, create the encrypted store once and start the server.
             </p>
             <GuideLink topic="server" label="Server installation guide" />
             <CopyCommand command="offtray-server init" label="create the data folder and keys" />
@@ -67,20 +67,6 @@ export function Guide({ state, go }: { state: SetupState; go: (r: Route) => void
               Look for the one-time setup code in the terminal or, when running as a service, in{' '}
               <code>setup-code.txt</code> in the data folder.
             </p>
-          </div>
-        </li>
-
-        <li className="guide__item">
-          <span className="guide__icon" aria-hidden="true">
-            <Container size={18} />
-          </span>
-          <div className="guide__body">
-            <h2>Docker Compose</h2>
-            <p>
-              On Linux, build the image from the project source. The Compose guide covers key
-              storage, startup and testing on your host.
-            </p>
-            <GuideLink topic="container" label="Container setup guide" />
           </div>
         </li>
 

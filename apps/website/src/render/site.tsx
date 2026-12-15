@@ -27,7 +27,7 @@ export function pages(site: SiteData): PageDef[] {
     {
       path: '',
       title: 'Private email for Mac',
-      description: `${name} is an open-source, self-hosted email client and sync engine: your mail stays with your providers, an encrypted copy stays on a machine you control.`,
+      description: `${name} is an open-source email client for Mac that syncs directly with your providers and encrypts your local mail.`,
       render: (ctx) => <Home ctx={ctx} />,
     },
     {
@@ -45,13 +45,13 @@ export function pages(site: SiteData): PageDef[] {
     {
       path: 'providers/',
       title: 'Supported providers',
-      description: `Mail providers ${name} supports, with honest statuses and the capabilities of each adapter.`,
+      description: `Find your email provider and connect your account to ${name} for Mac.`,
       render: (ctx) => <Providers ctx={ctx} />,
     },
     {
       path: 'download/',
       title: 'Download',
-      description: `How to get ${name}: release status, building from source, and install guides for the Mac app, the server and phones.`,
+      description: `Install ${name} with Homebrew on an Apple Silicon Mac running macOS 14 or later.`,
       render: (ctx) => <Download ctx={ctx} />,
     },
     {
