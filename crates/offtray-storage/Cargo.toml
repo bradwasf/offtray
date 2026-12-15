@@ -21,7 +21,7 @@ vendored-openssl = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
 async-trait = "0.1.92"
 offtray-contracts = { path = "../offtray-contracts" }
 # SQLCipher 4.20 (SQLite 3.54.1) compiled in; the bundled build enables FTS5.
-rusqlite = { version = "0.43.0", default-features = false, features = ["bundled-sqlcipher", "cache"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled-sqlcipher", "cache"] }
 # AES-256-GCM, HKDF-SHA-512 and the system CSPRNG for the blob store. The
 # same AWS-LC build the server uses for Rustls.
 aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "alloc"] }
@@ -37,7 +37,7 @@ zeroize = "1.8.2"
 [dev-dependencies]
 # `backup`: tests prove the online backup API also works with SQLCipher
 # (the store itself snapshots with VACUUM INTO; see README).
-rusqlite = { version = "0.43.0", default-features = false, features = ["bundled-sqlcipher", "cache", "backup"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled-sqlcipher", "cache", "backup"] }
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", default-features = false, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
 
