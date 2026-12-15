@@ -54,6 +54,41 @@ fn fsync_dir(dir: &Path) {
     }
 }
 
+/// Publish scheduled directories only after the snapshot and both manifest
+/// files are durable. A crash leaves a hidden sibling that the scheduler
+/// ignores. Recipient archives already use a temporary file and hard link.
+pub(super) async fn write_scheduled_backup(
+    store: &Store,
+    out: &Path,
+    recipient: Option<Vec<u8>>,
+) -> Result<Written, Failure> {
+    if recipient.is_some() {
+        return write_backup(store, out, recipient).await;
+    }
+    let staging = sibling(out, "staging")?;
+    let result = write_backup(store, &staging, None).await;
+    let destination = out.to_owned();
+    blocking(move || {
+        let published = result.and_then(|mut written| {
+            if destination.try_exists().unwrap_or(true) {
+                return Err(Failure::new("Scheduled backup destination already exists."));
+            }
+            fs::rename(&staging, &destination)
+                .map_err(|_| Failure::new("Could not publish the scheduled backup."))?;
+            if let Some(parent) = destination.parent() {
+                fsync_dir(parent);
+            }
+            written.path = destination;
+            Ok(written)
+        });
+        if published.is_err() {
+            let _ = fs::remove_dir_all(&staging);
+        }
+        published
+    })
+    .await?
+}
+
 /// Writes a backup of `store` to `out` (see the module documentation).
 /// Used by the `backup` command and by scheduled backups.
 pub async fn write_backup(
