@@ -37,6 +37,7 @@ export function Download({ ctx }: { ctx: Ctx }) {
   const release = site.changelog.latestRelease;
   const containerGuide = site.repoIfPresent(OPTIONAL_GUIDES.container);
   const pwaGuide = site.repoIfPresent(OPTIONAL_GUIDES.pwa);
+  const tap = new URL(identity.repositoryUrl).pathname.slice(1);
   const clone = `git clone ${identity.repositoryUrl}.git`;
   const dir = identity.repositoryUrl.split('/').at(-1) ?? identity.slug;
   return (
@@ -57,13 +58,13 @@ export function Download({ ctx }: { ctx: Ctx }) {
             Latest release
           </h2>
           <p className="section__lede">
-            Version {release.version}, released {release.date}. Binaries, checksums and signatures
-            are attached to the release on GitHub. <a href={ctx.href('releases/')}>What changed</a>.
+            Version {release.version}, released {release.date}. See the release on GitHub for the
+            available files. <a href={ctx.href('releases/')}>What changed</a>.
           </p>
           <div className="actions">
             <a
               className="button button--primary out"
-              href={`${identity.repositoryUrl}/releases/latest`}
+              href={`${identity.repositoryUrl}/releases/tag/v${release.version}`}
             >
               <Icon icon={DownloadIcon} size={16} />
               Latest release on GitHub
@@ -78,6 +79,24 @@ export function Download({ ctx }: { ctx: Ctx }) {
           </p>
         </Callout>
       )}
+
+      <section className="section" aria-labelledby="mac-install">
+        <h2 id="mac-install" className="section__title">
+          Install the Mac app with Homebrew
+        </h2>
+        <p className="section__lede">
+          On Apple Silicon with macOS 14 or later, install the Xcode Command Line Tools and Homebrew
+          first. The build takes a few minutes. It includes the sync server.
+        </p>
+        <pre tabIndex={0} aria-label="Homebrew install commands">
+          <code>{`brew tap ${tap} ${identity.repositoryUrl}.git\nbrew install ${tap}/${identity.slug}\n${identity.slug} --link\n${identity.slug}`}</code>
+        </pre>
+        <p>
+          <code>{identity.slug} --link</code> adds the app to your personal Applications folder. See
+          the <Out href={site.repo('docs/getting-started/desktop-app.md')}>desktop guide</Out> for
+          updates and removal.
+        </p>
+      </section>
 
       <section className="section" aria-labelledby="build">
         <h2 id="build" className="section__title">

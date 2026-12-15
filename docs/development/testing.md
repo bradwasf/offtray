@@ -26,15 +26,13 @@ measurements such as the idle-footprint tests; the full breakdown was not
 recorded. The Linux count is one lower because the Keychain test only exists
 on macOS.
 
-**Continuous integration:** `.github/workflows/ci.yml` and `security.yml` ran
-on every push to `main` and every pull request from 2026-12-01; they were
-removed on 2026-12-12 until the first release (restore from commit
-`6c19321`), and the checks run locally instead. The first runs found two
-real bugs (a "Mark unread" that did not stick, a gap in IMAP push), several
-tests that depended on the speed or platform of the development Mac, and one
-Linux-only lint; all are fixed. `release.yml` has never run. See the
-[acceptance matrix](../acceptance-matrix.md) for what has and has not been
-run.
+**Continuous integration.** CI and Security are defined for pull requests and
+pushes to main. The first runs in December found issues in Mark unread and
+IMAP push, tests sensitive to host speed, and a Linux-only lint. After a pause
+the workflows have been restored, with a Homebrew install and smoke test and
+website browser tests. Run CI manually to also test Compose on Linux arm64
+and amd64 and the systemd unit on Ubuntu. The [acceptance matrix](../acceptance-matrix.md)
+tracks observed results separately from workflow definitions.
 
 ## Layers
 

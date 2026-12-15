@@ -69,7 +69,7 @@ and its SHA-256. The tap and source share this repository. To update the
 formula, first publish the reviewed **source** commit. Then update the
 archive URL and digest and increase the formula version (or `revision` for
 a packaging-only change). Hash the downloaded GitHub archive itself.
-Check that the build script still stops before DMG creation under Homebrew.
+The formula uses `--app-only` to skip DMG creation and runs its tests after installation.
 Never attach or bottle a locally signed app for redistribution.
 
 Before publication, test from the checkout using a fresh local tap. This

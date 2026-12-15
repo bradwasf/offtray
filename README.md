@@ -33,10 +33,9 @@ no OAuth broker and no telemetry. You bring your own hosting.
 >   new fixes, and nothing at Medium or above is open
 >   ([report](docs/security/review-2026-12.md)). This is a review, not a
 >   formal audit.
-> - No continuous integration until the first release: the CI, Security and
->   Pages workflows were removed during development, and the same checks run
->   locally (`make check`) before each merge. The release workflow has never
->   run.
+> - CI and Security workflows are back in the repository. Their first
+>   runs after restoration still need verification. The separate binary
+>   release workflow has never run.
 >   What has and has not been tested is in the
 >   [acceptance matrix](docs/acceptance-matrix.md).
 > - Built and tested, not yet checked for real: the installable web app
@@ -92,7 +91,7 @@ with your certificate. Never expose the server to the public internet. See
 ## How it fits together
 
 ```text
- Mail providers (IMAP + SMTP, Gmail API)
+ Mail providers (IMAP + SMTP, Gmail API, Microsoft Graph)
             ^  outbound TLS only; hybrid post-quantum key exchange when the provider offers it
             |
  +----------+--------------------------------------------------+
@@ -274,7 +273,7 @@ covers installation, Finder, upgrades and removal. Homebrew builds
 `Offtray.app` with the server inside it. Launch it with `offtray` or from
 Finder. No Apple Developer membership is required.
 
-### d) Build the desktop app manually (local development build)
+### d) Build the desktop app manually
 
 ```sh
 make desktop
@@ -282,7 +281,7 @@ make desktop
 
 This builds the server, bundles it into an ad hoc signed `Offtray.app`, runs
 the app's smoke test and writes the app and a DMG under
-`apps/desktop/artifacts/`, labelled **local development build**. It runs only
+`apps/desktop/artifacts/`, labelled **Built from source**. It runs only
 on the Mac that built it; do not distribute it and do not work around
 Gatekeeper to run it elsewhere. Details:
 [`docs/getting-started/desktop-app.md`](docs/getting-started/desktop-app.md).
@@ -297,7 +296,7 @@ Gatekeeper to run it elsewhere. Details:
 | `crates/offtray-security`                        | Sessions, guards, passkeys, codes, secret stores, cryptographic helpers             |
 | `crates/offtray-mail`                            | MIME parsing, HTML sanitizer, threading, search parsing, MIME construction          |
 | `crates/offtray-tls`                             | TLS policy (Rustls + AWS-LC)                                                        |
-| `crates/offtray-provider-*`                      | Provider adapters: IMAP/SMTP, Gmail, mock (demo)                                    |
+| `crates/offtray-provider-*`                      | Provider adapters: IMAP/SMTP, Gmail, Microsoft Graph, mock (demo)                   |
 | `crates/offtray-contracts`, `crates/offtray-ipc` | Rust mirror of the HTTP contract and adapter traits; desktop stdio protocol         |
 | `crates/offtray-testkit*`                        | Conformance suite, fixture loaders, Gmail fake, IMAP/SMTP fake client (tests only)  |
 | `apps/web`                                       | React web UI served by the server                                                   |

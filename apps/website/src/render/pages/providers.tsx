@@ -11,11 +11,10 @@ export function Providers({ ctx }: { ctx: Ctx }) {
     <div className="container">
       <PageHeader eyebrow="Providers" title="Supported providers, with honest statuses">
         <p>
-          {site.identity.displayName} keeps your mail where it is and syncs it through an adapter: a
-          generic IMAP + SMTP adapter with presets, a Gmail API adapter, and a mock adapter for demo
-          mode. Each provider is listed at the status it has actually reached. This page is
-          generated from <Out href={site.repo(PROVIDERS_DOC)}>the provider documentation</Out> when
-          the site is built.
+          {site.identity.displayName} syncs your mail over IMAP and SMTP, the Gmail API or Microsoft
+          Graph. Demo mode uses a mock provider. This page is generated from{' '}
+          <Out href={site.repo(PROVIDERS_DOC)}>the provider documentation</Out> when the site is
+          built.
         </p>
       </PageHeader>
 

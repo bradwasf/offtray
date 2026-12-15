@@ -45,8 +45,8 @@ export function Releases({ ctx }: { ctx: Ctx }) {
       {latestRelease ? null : (
         <Callout icon={Info} title="No release yet">
           <p>
-            Everything below is in development and unreleased. There are no binaries to download;
-            see <a href={ctx.href('download/')}>Download</a> to build from source.
+            These changes are available in the source tree. See the{' '}
+            <a href={ctx.href('download/')}>install guide</a> for Homebrew and manual builds.
           </p>
         </Callout>
       )}
@@ -56,7 +56,7 @@ export function Releases({ ctx }: { ctx: Ctx }) {
           <section key={id} className="release" aria-labelledby={id}>
             <h2 id={id} className="release__title">
               {entry.version ? `Version ${entry.version}` : 'Unreleased'}
-              <span className="release__date">{entry.date ?? 'in development'}</span>
+              {entry.date ? <span className="release__date">{entry.date}</span> : null}
             </h2>
             {entry.groups.map((g) => (
               <div key={g.heading} className="release__group">

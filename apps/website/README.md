@@ -60,7 +60,7 @@ How to build, test and deploy it: [`docs/development/website.md`](../../docs/dev
    objects; nothing loaded from another origin (HTML or CSS); every internal
    link, asset and fragment resolves; every link into the GitHub repository
    names a file or directory (and Markdown heading) that exists, or
-   `releases/latest`; outbound links are `https:`. Any problem fails the
+   versioned release tags; outbound links are `https:`. Any problem fails the
    build.
 
 ## The one script

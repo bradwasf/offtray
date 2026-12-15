@@ -7,11 +7,8 @@ the mail client and never talks to anyone's server. How it is built and what
 it checks: [`apps/website/README.md`](../../apps/website/README.md).
 
 > [!NOTE]
-> Built and tested locally. **Not deployed:** the Pages workflow never
-> deployed (GitHub Pages is not enabled) and was removed on 2026-12-12 until
-> the first release. Restore it with
-> `git checkout 6c19321 -- .github/workflows/pages.yml`, then do the one-time
-> owner step below.
+> The site builds and passes its tests locally. Public deployment has not
+> been verified. The Pages workflow is manual and defaults to build only.
 
 ## Build and preview locally
 
@@ -71,13 +68,13 @@ Edit these, not the website, to change what it says:
 The download page never shows a version or a download link the repository
 does not support: while `CHANGELOG.md` has no dated release it says there is
 no release and points to building from source; once one exists it links to
-`<repository>/releases/latest`.
+the versioned GitHub release tag, including for prereleases.
 
 ## Deploying to GitHub Pages
 
-Once restored (see the note at the top), `.github/workflows/pages.yml`
-builds, tests and deploys the site on a push to
-`main` that touches the website or its sources, and on manual dispatch. It
+Run the Pages workflow on `main`. A run with **publish** unchecked
+builds and tests the site without deploying. Only an explicit **publish**
+run configures Pages and uploads the site. It
 uses no secrets; the build job has `contents: read` and `pages: read`, the
 deploy job `pages: write` and `id-token: write`. The base path comes from
 `actions/configure-pages`: `/<repo>/` for `https://<owner>.github.io/<repo>/`,
@@ -87,12 +84,12 @@ deploy job `pages: write` and `id-token: write`. The base path comes from
 
 1. GitHub, the repository, **Settings → Pages → Build and deployment →
    Source: GitHub Actions**.
-2. Run the **Pages** workflow (Actions → Pages → Run workflow), or push a
-   change to the website.
+2. Go to **Actions → Pages → Run workflow**, select `main`, and check
+   **publish** when ready to deploy.
 3. Open the URL the deploy job prints and check the pages, both themes and
    a phone.
 
-Until step 1, the build job fails at "Configure Pages" and nothing is
+Until step 1, a publish run fails at "Configure Pages" and nothing is
 published.
 
 **Custom domain:** only by explicit owner configuration. The repository has

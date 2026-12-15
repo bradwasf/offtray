@@ -33,10 +33,10 @@ What stands between the code and a first public release:
 - **Live checks** of at least Gmail, iCloud and Microsoft, passkeys with a
   real authenticator, and the web app on a real iPhone and iPad
   ([`docs/live-testing.md`](docs/live-testing.md)).
-- **CI back on** (it is switched off on GitHub during development; `make
-check`, `make check-desktop` and the browser suites run locally before each
-  merge). Publish the reviewed formula with the source. The separate
-  binary release workflow is optional for this path.
+- **Verify the restored CI and Security workflows** on GitHub and require
+  the passing checks on main. Run manual CI to test Compose and systemd.
+  Publish the reviewed formula with the source. The binary release workflow
+  is optional for this path.
 - **Website** deployed from GitHub Pages with links to the release.
 
 ## Next: earn the statuses

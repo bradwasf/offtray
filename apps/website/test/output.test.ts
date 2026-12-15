@@ -91,16 +91,28 @@ describe('built site', () => {
     const html = readFileSync(join(result.outDir, 'download/index.html'), 'utf8');
     const { latestRelease } = result.site.changelog;
     if (latestRelease) {
-      expect(html).toContain(`${result.site.identity.repositoryUrl}/releases/latest`);
+      expect(html).toContain(
+        `${result.site.identity.repositoryUrl}/releases/tag/v${latestRelease.version}`,
+      );
       expect(html).toContain(`Version ${latestRelease.version ?? ''}`);
     } else {
       expect(html).toContain('There is no release yet');
-      expect(html).not.toContain('/releases/latest');
+      expect(html).not.toContain('/releases/tag/');
       expect(html).not.toMatch(/\.(dmg|zip|tar\.gz|pkg)"/);
     }
     expect(readFileSync(join(result.outDir, 'index.html'), 'utf8')).toContain(
       result.site.identity.version,
     );
+  });
+
+  it('shows the source tap and Finder launcher before a binary release', () => {
+    const html = readFileSync(join(result.outDir, 'download/index.html'), 'utf8');
+    const { repositoryUrl, slug } = result.site.identity;
+    const tap = new URL(repositoryUrl).pathname.slice(1);
+    expect(html).toContain(`brew tap ${tap} ${repositoryUrl}.git`);
+    expect(html).toContain(`brew install ${tap}/${slug}`);
+    expect(html).toContain(`${slug} --link`);
+    expect(readRepoFile(`Formula/${slug}.rb`)).toContain(`homepage "${repositoryUrl}"`);
   });
 
   it('only tells people to run make targets that exist', () => {

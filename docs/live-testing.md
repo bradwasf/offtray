@@ -99,7 +99,5 @@ These change what the public sees; do them when you decide to.
 - Signed, notarized macOS builds need an Apple Developer ID and an App Store
   Connect API key in the `release` environment
   ([`apps/desktop/README.md`](../apps/desktop/README.md#packaging-and-signing)).
-- CI: the CI, Security and Pages workflows were removed from the repository
-  on 2026-12-12 until the first release. Restore them before it
-  (`git checkout 6c19321 -- .github/workflows/ci.yml .github/workflows/security.yml .github/workflows/pages.yml .github/codeql`),
-  then restore the required checks on `main`.
+- Confirm GitHub Actions is enabled and CI and Security pass. Run CI
+  manually for the additional Linux host checks, then restore the required checks on `main`.
