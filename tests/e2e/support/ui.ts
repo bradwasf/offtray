@@ -105,14 +105,23 @@ export const rowById = (page: Page, id: string): Locator =>
 /** Opens a conversation by id: scrolls the list to it and clicks it. */
 export async function openConversation(page: Page, id: string): Promise<void> {
   const row = rowById(page, id);
-  for (let i = 0; i < 200 && (await row.count()) === 0; i++) {
-    await conversationList(page).evaluate((el) => {
-      let s: Element | null = el;
-      while (s && s.scrollHeight <= s.clientHeight + 1) s = s.parentElement;
-      if (s) s.scrollTop += s.clientHeight * 0.8;
-    });
-    await page.waitForTimeout(40);
-  }
+  // A restored row can reappear above us when the cached inbox refreshes.
+  // Wait for each page and wrap to the top instead of staying at the bottom.
+  const list = conversationList(page);
+  await expect
+    .poll(
+      async () => {
+        if (await row.count()) return true;
+        await list.evaluate((el) => {
+          if (el.getAttribute('aria-busy') === 'true') return;
+          const bottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+          el.scrollTop = bottom ? 0 : el.scrollTop + el.clientHeight * 0.8;
+        });
+        return false;
+      },
+      { timeout: 15_000, intervals: [50, 100, 150] },
+    )
+    .toBe(true);
   await row.scrollIntoViewIfNeeded();
   await row.click();
   await expect(page.locator('article.reader h2#reader-subject')).toBeVisible();

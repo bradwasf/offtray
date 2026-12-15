@@ -178,6 +178,8 @@ test.describe('app-only folders through the real engine', () => {
     await app.keyboard.press('Shift+V');
     await picker.getByRole('option', { name: /Clients/ }).click();
     await expect(rowById(app, first.id)).toHaveCount(0);
+    // The row disappears optimistically. Reload only after the write reaches the server.
+    await expect.poll(() => inList(api, { folderId: folder.id }, first.id)).toBe(true);
     await app.reload();
     await expect(conversationList(app)).toBeVisible();
     await expect(rowById(app, first.id)).toHaveCount(0);
