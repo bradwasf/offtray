@@ -27,7 +27,7 @@ use offtray_contracts::domain::{DraftKind, MailboxRole, SyncPhase};
 use offtray_contracts::errors::ErrorCategory;
 use offtray_contracts::events::ServerEvent;
 use offtray_contracts::ids::AccountId;
-use offtray_contracts::provider::{ProviderMessageFlags, ProviderMutation};
+use offtray_contracts::provider::{Clock, ProviderMessageFlags, ProviderMutation};
 use offtray_provider_mock::{
     Chaos, DatasetSpec, DeliverOptions, FailureRule, Flag, MockMailServer, Operation, Persona,
 };
@@ -573,7 +573,10 @@ async fn idle_is_idle_and_persistent_failure_is_no_hot_loop() {
     let (id, server) = h.labels().await;
     h.synced(&id, &server).await;
     h.bodies_prefetched(&id).await;
-    settle().await;
+    eventually("sync worker parked", || async {
+        server.failures().calls(Operation::WaitForChanges) > 0
+    })
+    .await;
     // Idle: a week of virtual time, no adapter call and no timer.
     let calls = Harness::calls(&server);
     let wakeups = h.clock.wakeups();
@@ -587,30 +590,39 @@ async fn idle_is_idle_and_persistent_failure_is_no_hot_loop() {
     server
         .failures()
         .inject(FailureRule::new(Operation::Sync, ErrorCategory::Transient).always());
+    let start = server.failures().calls(Operation::Sync);
+    let w0 = h.clock.wakeups();
+    let end = h.clock.now().checked_add(Duration::from_hours(24)).unwrap();
     server
         .deliver_text(&addr("x@example.org"), "Fail", "x")
         .unwrap();
-    let start = server.failures().calls(Operation::Sync);
-    let w0 = h.clock.wakeups();
-    h.advance(Duration::from_hours(24), Duration::from_mins(1))
+    // A fixed-rate clock can outrun the real store on a busy runner. Wait
+    // for each failure to commit and arm its retry before advancing time.
+    let attempts = loop {
+        eventually("sync retry armed at the reported deadline", || async {
+            let retry = h.account(&id).await.sync.next_retry_at;
+            retry.is_some_and(|at| at > h.clock.now() && h.clock.next_deadline() == Some(at))
+        })
         .await;
-    let attempts = server.failures().calls(Operation::Sync) - start;
+        let attempts = server.failures().calls(Operation::Sync) - start;
+        assert!(
+            attempts <= 12 + 24 * 4 + 2,
+            "hot loop: {attempts} attempts in a day"
+        );
+        let retry = h.clock.next_deadline().unwrap();
+        if retry > end {
+            h.clock.set(end);
+            break attempts;
+        }
+        assert_eq!(h.clock.set(retry), 1, "expected one retry timer");
+    };
     let fired = h.clock.wakeups() - w0;
     assert!(attempts >= 12, "gave up too early: {attempts}");
-    assert!(
-        attempts <= 12 + 24 * 4 + 2,
-        "hot loop: {attempts} attempts in a day"
-    );
     assert!(
         fired <= attempts + 2,
         "{fired} wakeups for {attempts} attempts"
     );
-    // The last retry may still be in flight (real time) when the virtual day
-    // ends; wait for it to land rather than racing it.
-    eventually("persistent failure settles in the error phase", || async {
-        h.phase(&id).await == SyncPhase::Error
-    })
-    .await;
+    assert_eq!(h.phase(&id).await, SyncPhase::Error);
     server.failures().clear();
     h.engine.request_sync(&id).await.unwrap();
     h.synced(&id, &server).await;
