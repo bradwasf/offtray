@@ -26,15 +26,17 @@ re-verified independently on 2026-12-14
 ([report](docs/security/review-2026-12.md#second-re-verification-and-remaining-findings-2026-12-14)).
 What stands between the code and a first public release:
 
-- **Owner prerequisites**: an Apple Developer ID (signed, notarized macOS
-  builds), the project release signing key, and dedicated test accounts.
+- **Mac distribution** through the [Homebrew source formula](Formula/offtray.rb).
+  Verify installation, launch, upgrade, Keychain access and removal on a
+  clean Apple Silicon Mac. This path requires no Apple Developer membership.
+- **Owner prerequisites** include dedicated test accounts.
 - **Live checks** of at least Gmail, iCloud and Microsoft, passkeys with a
   real authenticator, and the web app on a real iPhone and iPad
   ([`docs/live-testing.md`](docs/live-testing.md)).
-- **CI back on** (it is switched off on GitHub during development; `make
-check`, `make check-desktop` and the browser suites run locally before each
-  merge), then the **first run of the release workflow**, which has never
-  run, and a download, install, upgrade and uninstall test on a clean Mac.
+- **Verify the restored CI and Security workflows** on GitHub and require
+  the passing checks on main. Include the Compose and systemd jobs.
+  Publish the reviewed formula with the source. The binary release workflow
+  is optional for this path.
 - **Website** deployed from GitHub Pages with links to the release.
 
 ## Next: earn the statuses
@@ -57,8 +59,8 @@ check`, `make check-desktop` and the browser suites run locally before each
   (2026-12-14). Run `deploy/container/smoke-test.sh` on a native Linux host
   ([`docs/self-hosting/container.md`](docs/self-hosting/container.md)), then
   publish the first image from a release run.
-- **Signed, notarized macOS builds** once an Apple Developer ID exists (owner
-  prerequisite). Until then, local development builds only.
+- **Optional prebuilt downloads** would need Apple signing and notarization
+  plus a project signing key. The Homebrew beta builds locally.
 - **Desktop checks that need a person**: client mode over HTTPS in the
   webview, real window drags, native menus, notifications, launch at login.
 - **Provider drafts, live**: drafts sync with the provider (ADR 0023) and are

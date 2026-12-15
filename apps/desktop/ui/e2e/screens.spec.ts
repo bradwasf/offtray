@@ -58,9 +58,7 @@ for (const theme of themes) {
     test('guide', async ({ page }) => {
       await open(page, 'welcome', theme);
       await page.getByRole('button', { name: /don't have a server/ }).click();
-      await expect(
-        page.getByRole('heading', { name: "You don't need a server yet" }),
-      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Where to run your server' })).toBeVisible();
       await snap(page, out(`08-guide-${theme}`));
     });
 

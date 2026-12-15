@@ -131,7 +131,7 @@ test.describe('triage through the real engine', () => {
 
     await rowById(app, b.id).click({ button: 'right' });
     await app.getByRole('menuitem', { name: 'Snooze' }).hover();
-    await app.getByRole('menuitem', { name: 'Unsnooze' }).click();
+    await act(app, app.getByRole('menuitem', { name: 'Unsnooze' }));
     await expect(rowById(app, b.id)).toHaveCount(0);
     const unsnoozed = await reloadAndRead(app, owner.api, b.id);
     expect(unsnoozed.snoozedUntil).toBeNull();
@@ -230,12 +230,12 @@ test.describe('triage through the real engine', () => {
     for (const id of ids) await rowById(app, id).click({ modifiers: ['ControlOrMeta'] });
     const bar = app.getByRole('toolbar', { name: '3 selected' });
     await expect(bar).toBeVisible();
-    await bar.getByRole('button', { name: /Done/ }).click();
+    await act(app, bar.getByRole('button', { name: /Done/ }));
     for (const id of ids) await expect(rowById(app, id)).toHaveCount(0);
     for (const id of ids) await settled(owner.api, id);
     const inbox = await apiListIds(owner.api, { view: 'inbox' });
     for (const id of ids) expect(inbox).not.toContain(id);
-    await toasts(app).getByRole('button', { name: /Undo/ }).click();
+    await act(app, toasts(app).getByRole('button', { name: /Undo/ }));
     for (const id of ids) await expect(rowById(app, id)).toHaveCount(1);
     for (const id of ids) await settled(owner.api, id);
     await app.reload();

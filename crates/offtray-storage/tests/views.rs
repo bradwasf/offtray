@@ -134,6 +134,29 @@ impl World {
         self.names(page.items.into_iter().map(|i| i.id))
     }
 
+    async fn check_counts_against_lists(&self) {
+        let counts = self.t.store.view_counts().await.unwrap();
+        for (&view, &total) in &counts.unified {
+            let page = self
+                .t
+                .store
+                .list_conversations(ConversationListQuery {
+                    view: Some(view),
+                    unread: Some(true),
+                    limit: 200,
+                    ..ConversationListQuery::default()
+                })
+                .await
+                .unwrap();
+            assert!(page.next_cursor.is_none());
+            assert_eq!(page.items.len() as u64, total, "{view:?}");
+        }
+        for account in [&self.a, &self.b] {
+            let unread = self.view(ViewId::Unread, Some(account)).await;
+            assert_eq!(unread.len() as u64, counts.accounts[account.as_str()]);
+        }
+    }
+
     async fn view(&self, v: ViewId, account: Option<&AccountId>) -> Vec<String> {
         self.list(ConversationListQuery {
             view: Some(v),
@@ -218,7 +241,9 @@ async fn narrowing_by_account_never_leaks_the_other_account() {
 async fn a_snooze_hides_from_inbox_until_due_even_before_the_waker_runs() {
     let w = world().await;
     assert!(!w.view(ViewId::Inbox, None).await.contains(&"A8".to_owned()));
+    w.check_counts_against_lists().await;
     w.t.clock.advance(HOUR);
+    w.check_counts_against_lists().await;
     assert!(w.view(ViewId::Inbox, None).await.contains(&"A8".to_owned()));
     assert!(w.view(ViewId::Snoozed, None).await.is_empty());
 }
@@ -380,6 +405,15 @@ async fn recomputes_placement_and_aggregates_when_membership_and_flags_change() 
     .await;
     assert!(!w.view(ViewId::Inbox, None).await.contains(&"A1".to_owned()));
     assert!(w.view(ViewId::Done, None).await.contains(&"A1".to_owned()));
+    w.check_counts_against_lists().await;
+    let archived = w.c["A1"].clone();
+    let wake = at(w.t.clock.ms() + HOUR);
+    w.t.w(move |tx| {
+        tx.conversations().set_pinned(&archived, true, None)?;
+        tx.snoozes().snooze(&archived, wake, "UTC", None)
+    })
+    .await;
+    w.check_counts_against_lists().await;
     let a = w.a.clone();
     w.t.w(move |tx| {
         tx.messages()
@@ -388,6 +422,7 @@ async fn recomputes_placement_and_aggregates_when_membership_and_flags_change() 
     .await;
     assert!(w.view(ViewId::Trash, None).await.contains(&"A1".to_owned()));
     assert!(!w.view(ViewId::All, None).await.contains(&"A1".to_owned()));
+    w.check_counts_against_lists().await;
     let (a, a1) = (w.a.clone(), w.c["A1"].clone());
     let (s, inbox) =
         w.t.w(move |tx| {
@@ -417,6 +452,7 @@ async fn recomputes_placement_and_aggregates_when_membership_and_flags_change() 
             .unwrap();
     assert_eq!(s.unread_count, 0);
     assert!(s.starred);
+    w.check_counts_against_lists().await;
     // Mailbox counters follow membership and unread state (triggers).
     assert_eq!(inbox.total_count, 4); // A3, A7, A8, A11
     assert_eq!(inbox.unread_count, 3); // A3, A7, A8

@@ -123,6 +123,11 @@ once it makes releases. There are no releases yet.
 
 ### Changed
 
+- Large mailboxes get faster search, sidebar counts and sync status reads.
+  Schema 10 maintains counts per account and uses the existing time indexes
+  for coverage. Back up before upgrading. Older builds cannot open the
+  upgraded database.
+
 - The release workflow takes a `kind` input (`development` or `release`)
   instead of signing whenever the secrets happen to be set. A release run
   needs the Developer ID and an App Store Connect API key

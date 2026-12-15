@@ -401,7 +401,11 @@ keep = 7
 
 - Each backup is a new entry `offtray-backup-YYYYMMDDTHHMMSSZ` (a directory),
   or `offtray-backup-YYYYMMDDTHHMMSSZ.otbk` with a recipient.
-- The next one is due `interval_hours` after the newest entry, so restarts
+- Scheduled directory backups appear under their final name only after
+  the manifest and its authentication tag are written. After a crash, a hidden
+  staging directory may remain. It is ignored by scheduling and retention.
+  Older interrupted directories with missing or short tags are ignored too.
+- The next one is due `interval_hours` after the newest completed entry, so restarts
   neither skip nor repeat one. One timer is armed for that time; nothing
   polls. The work runs at low priority (the utility QoS class on macOS).
 - After a success, scheduled entries beyond the newest `keep` are removed.

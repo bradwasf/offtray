@@ -22,8 +22,9 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use offtray_desktop_core::handshake::{SESSION_COOKIE, SESSION_COOKIE_SECURE};
 use offtray_desktop_core::layout::DataLayout;
-use offtray_desktop_core::origin::Origin;
+use offtray_desktop_core::origin::{Origin, Scheme};
 use offtray_desktop_core::secrets::{
     BLOB_KEY_ACCOUNT, DATABASE_KEY_ACCOUNT, KeychainStore, NoInteractionGuard, SecretStore,
 };
@@ -31,6 +32,7 @@ use offtray_desktop_core::supervisor::lock::{
     PidRecord, ProcessInspector, SystemInspector, reap_stale_server,
 };
 use serde_json::{Value, json};
+use tauri::webview::cookie::{Cookie, SameSite};
 use tauri::{AppHandle, WebviewWindow};
 
 use crate::automation::{Checks, wait_for};
@@ -263,11 +265,13 @@ pub async fn main_page(
     c.add("page.loadedAtOrigin", loaded, "");
     let (window, _) = main_window::current(app, shared).ok_or("no main window")?;
     let cookies = session_cookies(&window, origin).await?;
+    let secure = cookies.first().and_then(Cookie::secure);
+    let strict = cookies.first().and_then(Cookie::same_site) == Some(SameSite::Strict);
     c.add(
         "cookie.installedInWebview",
-        cookies.len() == 1,
+        cookies.len() == 1 && strict && secure == Some(origin.scheme() == Scheme::Https),
         format!(
-            "{} offtray_session cookie(s) (HttpOnly) for the origin's host",
+            "{} HttpOnly session cookie(s) for the origin's host, Strict {strict}, Secure {secure:?}",
             cookies.len()
         ),
     );
@@ -279,28 +283,27 @@ pub async fn main_page(
     Ok(window)
 }
 
-/// `offtray_session` cookies (`HttpOnly`) for the origin's host in the
+/// Session cookies (`HttpOnly`) for the origin's host in the
 /// window's data store. All cookies are listed and filtered here:
 /// `cookies_for_url` matches on a domain name, which 127.0.0.1 is not.
 /// Values stay in memory; callers compare them, never print them.
 pub async fn session_cookies(
     window: &WebviewWindow,
     origin: &Origin,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<Cookie<'static>>, String> {
     let w = window.clone();
     let cookies = tokio::task::spawn_blocking(move || w.cookies())
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
     Ok(cookies
-        .iter()
+        .into_iter()
         .filter(|k| {
             k.domain()
                 .is_some_and(|d| d.trim_start_matches('.') == origin.host())
-                && k.name() == "offtray_session"
+                && matches!(k.name(), SESSION_COOKIE | SESSION_COOKIE_SECURE)
                 && k.http_only() == Some(true)
         })
-        .map(|k| k.value().to_owned())
         .collect())
 }
 
@@ -341,10 +344,13 @@ async fn stop_checks(shared: &Shared, c: &mut Checks) -> Result<(), String> {
     Ok(())
 }
 
-async fn cleanup(app: &AppHandle, shared: &Shared, c: &mut Checks) {
-    let _ = hostctl::shutdown(shared).await;
+async fn cleanup_webviews(app: &AppHandle, shared: &Shared, c: &mut Checks) {
+    // A failed host launch can leave a connection but no webview. Asking
+    // WebKit to remove a profile before its first view can crash the process.
+    if shared.counter("webview.created") == 0 {
+        return;
+    }
     main_window::close(app, shared);
-    tokio::time::sleep(Duration::from_millis(300)).await;
     // Every saved connection's webview data store (the client profile may
     // already have removed its remote one).
     let profiles: Vec<[u8; 16]> = lock(&shared.connections)
@@ -354,8 +360,14 @@ async fn cleanup(app: &AppHandle, shared: &Shared, c: &mut Checks) {
         .collect();
     let mut removed = 0;
     for p in &profiles {
-        if app.remove_profile(*p).await.is_ok() {
-            removed += 1;
+        // WebKit releases the closed window's store asynchronously. Retry
+        // only the affected test profile, then independently verify removal.
+        for delay_ms in [100, 200, 400, 800, 1600] {
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            if app.remove_profile(*p).await.is_ok() {
+                removed += 1;
+                break;
+            }
         }
     }
     let left = app
@@ -369,6 +381,11 @@ async fn cleanup(app: &AppHandle, shared: &Shared, c: &mut Checks) {
         removed == profiles.len() && left == 0,
         format!("{removed} data store(s) removed, {left} left"),
     );
+}
+
+async fn cleanup(app: &AppHandle, shared: &Shared, c: &mut Checks) {
+    let _ = hostctl::shutdown(shared).await;
+    cleanup_webviews(app, shared, c).await;
     let ns = shared.keychain.clone();
     let removed = tokio::task::spawn_blocking(move || {
         let a = KeychainStore::new(ns.database_service())

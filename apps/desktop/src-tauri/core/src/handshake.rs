@@ -36,25 +36,38 @@ pub enum HandshakeError {
     InvalidSessionInfo,
 }
 
-/// A session cookie ready to install in the webview. `Debug` hides the value.
+/// Retain the validated server header in zeroizing memory. The webview must
+/// receive the server's actual Secure attribute, including its absence on
+/// loopback HTTP. Wry serializes an explicit false as "FALSE", which
+/// Foundation interprets as Secure because the property is present.
 #[derive(Clone)]
 pub struct SessionCookie {
-    pub name: String,
-    pub value: Zeroizing<String>,
-    pub host: String,
-    pub path: String,
-    pub secure: bool,
-    pub http_only: bool,
+    origin: Origin,
+    header: Zeroizing<String>,
+}
+
+impl SessionCookie {
+    /// Only the window for the original exchange may receive this cookie.
+    /// Borrow the header rather than retaining a second copy of its value.
+    pub fn for_origin(&self, origin: &Origin) -> Option<cookie::Cookie<'_>> {
+        if origin != &self.origin {
+            return None;
+        }
+        let mut cookie = cookie::Cookie::parse(self.header.as_str()).ok()?;
+        // WebKit needs an explicit host. Keep the desktop grant session-only
+        // even when the server supplies a browser lifetime.
+        cookie.set_domain(self.origin.host());
+        cookie.set_path("/");
+        cookie.set_same_site(cookie::SameSite::Strict);
+        cookie.set_max_age(None);
+        cookie.unset_expires();
+        Some(cookie)
+    }
 }
 
 impl std::fmt::Debug for SessionCookie {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SessionCookie")
-            .field("name", &self.name)
-            .field("value", &"<redacted>")
-            .field("host", &self.host)
-            .field("path", &self.path)
-            .finish_non_exhaustive()
+        f.write_str("SessionCookie(<redacted>)")
     }
 }
 
@@ -120,36 +133,30 @@ pub fn parse_session_cookie<'a>(
     headers: impl IntoIterator<Item = &'a str>,
     origin: &Origin,
 ) -> Option<SessionCookie> {
-    let secure_origin = origin.scheme() == Scheme::Https;
-    let expected = if secure_origin {
-        SESSION_COOKIE_SECURE
-    } else {
-        SESSION_COOKIE
+    let (expected, secure) = match origin.scheme() {
+        Scheme::Https => (SESSION_COOKIE_SECURE, Some(true)),
+        // Host mode connects only to the IPv4 listener from ready.origin.
+        Scheme::Http if origin.host() == "127.0.0.1" && origin.port() != 0 => {
+            (SESSION_COOKIE, None)
+        }
+        Scheme::Http => return None,
     };
     for header in headers {
         let Ok(c) = cookie::Cookie::parse(header) else {
             continue;
         };
-        let domain_ok = c.domain().is_none_or(|d| {
-            d.trim_start_matches('.')
-                .eq_ignore_ascii_case(origin.host())
-        });
-        let path = c.path().unwrap_or("/");
         if c.name() == expected
             && !c.value().is_empty()
             && c.value().len() <= 4096
-            && domain_ok
-            && path.starts_with('/')
+            && c.domain().is_none()
+            && (c.path() == Some("/") || (secure.is_none() && c.path().is_none()))
+            && c.partitioned().is_none()
             && c.http_only() == Some(true)
-            && (!secure_origin || c.secure() == Some(true))
+            && c.secure() == secure
         {
             return Some(SessionCookie {
-                name: c.name().to_owned(),
-                value: Zeroizing::new(c.value().to_owned()),
-                host: origin.host().to_owned(),
-                path: path.to_owned(),
-                secure: c.secure() == Some(true),
-                http_only: true,
+                origin: origin.clone(),
+                header: Zeroizing::new(header.to_owned()),
             });
         }
     }
@@ -264,14 +271,13 @@ pub async fn exchange(
     if status != 200 {
         return Err(HandshakeError::Exchange(format!("HTTP {status}")));
     }
-    let set_cookies: Vec<String> = resp
+    let set_cookies = resp
         .headers()
         .get_all(SET_COOKIE)
         .iter()
-        .filter_map(|v| v.to_str().ok().map(str::to_owned))
-        .collect();
-    let cookie = parse_session_cookie(set_cookies.iter().map(String::as_str), origin)
-        .ok_or(HandshakeError::NoSessionCookie)?;
+        .filter_map(|v| v.to_str().ok());
+    let cookie =
+        parse_session_cookie(set_cookies, origin).ok_or(HandshakeError::NoSessionCookie)?;
     let body = Zeroizing::new(read_capped(resp).await.map_err(HandshakeError::Exchange)?);
     let (summary, token) = parse_session(&body).ok_or(HandshakeError::InvalidSessionInfo)?;
     Ok(SessionGrant {
@@ -307,21 +313,20 @@ mod tests {
             &o,
         )
         .unwrap();
-        assert_eq!(
-            (
-                ok.name.as_str(),
-                ok.value.as_str(),
-                ok.host.as_str(),
-                ok.path.as_str()
-            ),
-            ("offtray_session", "abc", "127.0.0.1", "/")
-        );
+        let cookie = ok.for_origin(&o).unwrap();
+        assert_eq!(cookie.name_value(), ("offtray_session", "abc"));
+        assert_eq!(cookie.domain(), Some("127.0.0.1"));
+        assert_eq!(cookie.path(), Some("/"));
         assert!(!format!("{ok:?}").contains("abc"));
         let rejected = [
             "other=abc; Path=/; HttpOnly",
             "offtray_session=; Path=/; HttpOnly",
             "offtray_session=abc; Path=/",
             "offtray_session=abc; Path=/; HttpOnly; Domain=evil.example",
+            "offtray_session=abc; Path=/; HttpOnly; Domain=127.0.0.1",
+            "offtray_session=abc; Path=/api; HttpOnly",
+            "offtray_session=abc; Path=/; HttpOnly; Secure",
+            "offtray_session=abc; Path=/; HttpOnly; Partitioned",
             "__Host-offtray_session=abc; Path=/; HttpOnly; Secure",
         ];
         for h in rejected {
@@ -341,10 +346,35 @@ mod tests {
             parse_session_cookie(["__Host-offtray_session=abc; Path=/; HttpOnly"], &https)
                 .is_none()
         );
+        for header in [
+            "__Host-offtray_session=abc; HttpOnly; Secure",
+            "__Host-offtray_session=abc; Path=/; HttpOnly; Secure; Domain=mail.example.com",
+        ] {
+            assert!(parse_session_cookie([header], &https).is_none());
+        }
         assert!(
             parse_session_cookie(["offtray_session=abc; Path=/; HttpOnly; Secure"], &https)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn desktop_cookie_is_bound_to_the_exchange_origin() {
+        let header = "offtray_session=abc; Path=/; HttpOnly; SameSite=Strict";
+        let session = parse_session_cookie([header], &loopback()).unwrap();
+        for url in [
+            "http://mail.example.test:4100",
+            "http://localhost:4100",
+            "http://127.0.0.2:4100",
+            "http://127.0.0.1:0",
+            "https://127.0.0.1:4100",
+        ] {
+            let origin = Origin::parse(url).unwrap();
+            assert!(parse_session_cookie([header], &origin).is_none());
+            assert!(session.for_origin(&origin).is_none());
+        }
+        let other_port = Origin::parse("http://127.0.0.1:4101").unwrap();
+        assert!(session.for_origin(&other_port).is_none());
     }
 
     #[test]

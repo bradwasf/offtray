@@ -140,14 +140,15 @@ test.describe('reader against the real server', () => {
     let target: {
       conv: string;
       message: string;
+      index: number;
       att: { id: string; filename: string; sizeBytes: number };
     } | null = null;
     for (const c of all) {
       const det = await detail(owner.api, c.id);
-      for (const m of det.messages) {
+      for (const [index, m] of det.messages.entries()) {
         const a = m.attachments.find((x) => !x.inline && x.sizeBytes < 2_000_000);
         if (a) {
-          target = { conv: c.id, message: m.id, att: a };
+          target = { conv: c.id, message: m.id, index, att: a };
           break;
         }
       }
@@ -157,12 +158,18 @@ test.describe('reader against the real server', () => {
 
     await openView(app, 'inbox');
     await openConversation(app, target.conv);
-    const download = app.waitForEvent('download');
-    await article(app)
-      .getByRole('button', { name: `Download ${target.att.filename}` })
-      .first()
-      .click();
-    const file = await download;
+    // The attachment may belong to an older, collapsed message in a thread.
+    const message = article(app)
+      .getByRole('list', { name: 'Messages' })
+      .locator(':scope > li')
+      .nth(target.index);
+    await expect(message).toBeVisible();
+    const collapsed = message.locator(':scope > button[aria-expanded="false"]');
+    if (await collapsed.count()) await collapsed.click();
+    const [file] = await Promise.all([
+      app.waitForEvent('download'),
+      message.getByRole('button', { name: `Download ${target.att.filename}`, exact: true }).click(),
+    ]);
     expect(file.suggestedFilename()).toBe(target.att.filename);
 
     const res = await owner.api.raw('getAttachment', {

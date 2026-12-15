@@ -327,7 +327,7 @@ Notes and findings:
 
 ## Migrations
 
-`MIGRATIONS` is a numbered, forward-only list; `SCHEMA_VERSION` = 9. Each
+`MIGRATIONS` is a numbered, forward-only list; `SCHEMA_VERSION` = 10. Each
 migration runs in one `BEGIN IMMEDIATE` transaction with its `schema_version`
 row (mirrored to `PRAGMA user_version`); a failure rolls back completely
 (`StorageError::Migration`, tested by sabotaging migration 2); preflight
@@ -378,6 +378,14 @@ migration: append one.
   detected `topic` plus the lowercased first From address and domain used
   for matching. The address columns are backfilled for stored messages;
   topics are not (older mail is never routed by a topic rule).
+
+- 10 adds one `account_stats` row per account. The migration fills it from
+  existing messages and conversations. SQLite triggers update message and
+  indexed-body counts and unread conversation counts in the same transaction
+  as each change. The read path adjusts only the affected conversations for
+  pins, high priority, future snoozes and folders that skip the inbox.
+  The oldest timestamp comes from the existing received-time indexes.
+  **Back up before upgrading.** Earlier builds cannot open a version 10 store.
 
 ## Model, placement, views
 
@@ -440,11 +448,17 @@ parameter. Control characters become spaces; terms are capped at 200
 characters and 32 per field. Punctuation-only free text is ignored; a
 punctuation-only from/to/subject term matches nothing. Filters apply to the
 matching message; `placement: None` excludes trash and junk; `after`
-inclusive, `before` exclusive. Two query plans with identical results
-(tested on both sides of the threshold): fewer than 2 000 FTS matches collect
-the matching conversations first; otherwise (and filter-only searches) walk
-conversations newest first with an `EXISTS` probe. Limit 1..=100. Search
-covers local mail only: report `coverage()` in `SearchPage`.
+inclusive, `before` exclusive. Limit 1..=100. Search covers local mail only.
+The engine returns `coverage()` with each page.
+
+Below 2 000 full-text matches, search collects matching conversations first.
+For common terms it tries the next two pages of conversations in cursor order,
+including the lookahead row. It bounds the FTS query using the actual message
+rowids in those conversations, even if arrivals were out of order. The
+shortcut requires a full page and one more match to prove there is another
+page. With too few hits, more than 1 024 messages in the window or a rowid
+difference of 8 192 or more, search falls back to the full ordered walk. Filter-only
+searches go straight to the ordered walk.
 
 ## Tests
 
@@ -492,42 +506,52 @@ cargo run --release -p offtray-storage --example bench            # 100 000 mess
 BENCH_MESSAGES=20000 cargo run --release -p offtray-storage --example bench
 ```
 
-Same workload as the legacy benchmark (mulberry32 seed 42, same vocabulary
-and distributions; two labels accounts; 33 387 conversations; bodies of
-60-200 words). Loaded through `commit_sync_batch` (one transaction per
-account per 2 000-message batch, fsynced). Latencies are measured through the
-async API, including the hop to the blocking pool. Measured 2026-11-30 on an
-Apple M5 Pro (18 cores, 48 GB), macOS 27.2, release build, default options
-(writer cache 4 MiB, 3 readers at 2 MiB):
+On 2026-12-14, two release builds ran the same benchmark on an Apple M5 Pro
+(macOS 27.2.1, default caches). The baseline used the storage code from
+`24f572d` with the updated benchmark harness. Both loaded 100 000 synthetic
+messages in 33 387 conversations across two accounts (seed 42, bodies of
+60–200 words). Both reported 4 365 unread inbox conversations. This sample
+has no pins, snoozes, high-priority overrides or app folders.
 
-| Operation                   | p50 ms | p95 ms |
-| --------------------------- | -----: | -----: |
-| inbox, first page (50)      |   0.14 |   0.15 |
-| inbox, page 11              |   0.15 |   0.15 |
-| inbox, one account          |   0.14 |   0.14 |
-| done, first page            |   0.11 |   0.11 |
-| view counts (incl. totals)  |   20.5 |   20.7 |
-| search common word (30)     |    5.5 |    5.6 |
-| search long-tail word       |    2.8 |    3.0 |
-| search unique old token     |   0.07 |   0.07 |
-| search two words            |    6.7 |    6.7 |
-| search `from:` filter       |    6.7 |    6.9 |
-| search unread only (filter) |   0.12 |   0.13 |
-| recipient suggestions (8)   |   0.43 |   0.43 |
+Times below include the async storage call and blocking pool hop. They
+exclude HTTP, rendering and provider latency. Each operation ran five times
+to warm the statement cache, then 50 times for counts, coverage, sync state,
+search with coverage and the unread filter, or 200 times otherwise. Search
+pages include the coverage check that the engine requests on every page.
+The individual search queries below them omit that check.
 
-- Load: 100 000 messages with bodies in 10.1 s (9 900 messages/s).
-- Sizes: database 287.7 MiB (WAL 1.9 MiB after the run).
-- Blobs: 2 000 raw messages of 4-64 KiB sealed and registered in 20
-  transactions: 8.3 ms per blob, almost all of it the two F_FULLFSYNCs (file
-  and directory) that make a blob durable before it can be referenced; 20
-  attachments of 2 MiB streamed at 185 MiB/s; reads at about 4 100 MiB/s;
-  106.8 MiB on disk for 106.7 MiB of plaintext.
-- Resident memory of the whole benchmark process: 6.4 MiB at start, 12 MiB
-  with the store open and idle, peak 31.3 MiB during load and queries
-  (`/usr/bin/time -l`: maximum RSS 32.8 MB, peak footprint 24.5 MB), 31.3 MiB
-  idle 12 s later; `release_memory()` did not lower RSS on macOS (the
-  allocator keeps freed pages). With larger caches (8 MiB writer, 4 MiB
-  readers) the peak was 41 MB and the long-tail search 0.39 ms.
+| Operation                                   | Before p50 ms | Before p95 ms | After p50 ms | After p95 ms |
+| ------------------------------------------- | ------------: | ------------: | -----------: | -----------: |
+| Inbox, first page (50)                      |          0.17 |          0.19 |         0.17 |         0.18 |
+| Inbox, page 11                              |          0.17 |          0.19 |         0.17 |         0.18 |
+| Inbox, one account                          |          0.17 |          0.18 |         0.16 |         0.18 |
+| Done, first page                            |          0.13 |          0.14 |         0.12 |         0.14 |
+| View counts including totals                |         21.05 |         21.26 |         0.02 |         0.03 |
+| Index coverage                              |         55.58 |         56.83 |         0.01 |         0.01 |
+| Sync state, one account                     |          3.71 |          3.78 |         0.03 |         0.03 |
+| Search page with coverage, common word (30) |         62.61 |         66.36 |         0.42 |         0.48 |
+| Search page with coverage, unique old token |         56.19 |         57.43 |         0.10 |         0.13 |
+| Common word alone                           |          5.47 |          5.68 |         0.41 |         0.44 |
+| Long-tail word alone                        |          2.72 |          2.85 |         2.70 |         2.76 |
+| Unique old token alone                      |          0.09 |          0.10 |         0.09 |         0.10 |
+| Two words alone                             |          6.50 |          7.65 |         0.51 |         0.54 |
+| `from:` filter alone                        |          6.48 |          6.57 |         6.46 |         6.53 |
+| Unread filter alone                         |          0.14 |          0.16 |         0.14 |         0.17 |
+| Recipient suggestions (8)                   |          0.45 |          0.47 |         0.45 |         0.47 |
+
+- The new build loaded 100 000 messages with bodies through
+  `commit_sync_batch` in 12.4 s (100 fsynced transactions). Other tests
+  overlapped part of the baseline load, so the load times are not comparable.
+- The new database occupied 293.1 MiB plus 1.9 MiB for the WAL. The process
+  used 12.3 MiB of resident memory with the store open and idle, peaking at
+  31.3 MiB during load and queries.
+- The new build sealed and registered 2 000 raw messages of 4–64 KiB in 20
+  transactions at 8.29 ms per blob, including durable file and directory
+  flushes. It streamed 20 attachments of 2 MiB at 169 MiB/s and read them
+  back at 2 362 MiB/s.
+
+Earlier concurrency measurement (2026-11-30)
+
 - During a 576 ms write transaction (debug build, `concurrency` test) 577
   read rounds (list + counts + search) completed with p50 0.77 ms and the
   worst lateness of a 5 ms Tokio timer was 4 ms.
@@ -571,7 +595,7 @@ quoting") and has since been removed, so no side-by-side run was made.
   messages with `seal_blob` and register them with the batch that references
   them; very high message rates should store raw sources lazily.
 - `release_memory` frees SQLite caches but macOS RSS may not drop.
-- `view_counts` scans unread conversations (about 20 ms at 100 000
-  messages); cache it per change notification rather than per request.
+- `view_counts` still visits pinned, high-priority, snoozed and folder
+  conversations. Counts cost more in mailboxes with many such entries.
 - No Linux build was run here; the Linux rows of the build matrix are from
   the libsqlite3-sys build script and the scratch-crate build described above.

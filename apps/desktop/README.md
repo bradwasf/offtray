@@ -39,7 +39,8 @@ corepack pnpm --filter @offtray/desktop test           # setup UI unit tests (Vi
 corepack pnpm --filter @offtray/desktop typecheck
 corepack pnpm --filter @offtray/desktop screenshots    # every screen, dark + light -> apps/desktop/screenshots/ (git-ignored)
 apps/desktop/scripts/test-rust.sh                      # the three desktop crates only: rustfmt --check, clippy --no-deps -D warnings, tests
-apps/desktop/scripts/build.sh                          # web UI + real server + .app + smoke test (real profile) + .dmg + .sha256
+apps/desktop/scripts/build.sh --app-only               # locally signed .app + bundled real server + smoke test
+apps/desktop/scripts/build.sh                          # also create a .dmg and .sha256
 
 # End-to-end, after build.sh (exact commands used for the results below):
 S=$PWD/target/release-dist/release/offtray-server         # built by build.sh via scripts/build-release.sh
@@ -99,8 +100,13 @@ release install.
    cookie jar, `Origin: http://127.0.0.1:<port>` set, device name "This
    Mac"). The `offtray_session` cookie (host-only, `HttpOnly`) and the
    session token from the response (`SessionInfo.csrfToken`) are kept in
-   memory only (never logged or written). The cookie is installed into the
-   webview's cookie store with `Webview::set_cookie`; the token is given to
+   memory only (never logged or written). Before installing the cookie,
+   the app checks that the window's scheme, host and port match the
+   exchange. It keeps the cookie session-only with `SameSite=Strict`.
+   Only the bundled server at `http://127.0.0.1:<port>` can omit `Secure`.
+   The app preserves that omission because macOS treats even a string value
+   of `"FALSE"` as present. HTTPS requires the `__Host-` prefix, `Secure`,
+   `Path=/` and no `Domain` attribute. The token is given to
    the page's main frame as `window.__OFFTRAY_SHELL__.sessionToken` (security
    review F-02: the server requires it as `x-csrf-token` on every session
    route). The window is created per session (a server restart means
@@ -176,7 +182,7 @@ It starts its own local server first (demo data, UI loaded), then:
 | `client.metaCheck`                | the setup UI's address parsing and `GET /api/v1/meta` check: `product` offtray, `apiVersion` v1, server version, `headless`, setup `ready`                                                                                                                                       |
 | `client.webviewAtRemoteOrigin`    | a new main window at exactly that origin, for that connection                                                                                                                                                                                                                    |
 | `client.isolatedDataStore`        | the local server's session cookie is **not** in the remote connection's store. Both servers are on `127.0.0.1`, where cookies ignore the port, so a shared store would send it                                                                                                   |
-| `client.signInScreen`             | the web UI shows its sign-in screen with the pairing-code method (failed until the web UI fix of `resolveBoot`, see "Known issues"; passes since)                                                                                                                                |
+| `client.signInScreen`             | a signed-out connection to a headless server shows the sign-in screen with the pairing-code method                                                                                                                                                                               |
 | `client.pairingCodeSignIn`        | pairing-code sign-in in that webview (through the form when the UI offers it; otherwise what the form does from the page: `POST /auth/enroll`, the session token kept where the UI keeps it (`localStorage` `offtray.session.v1`), a reload), then `ui_ready` from the remote UI |
 | `client.remoteInbox`              | the remote UI reaches its inbox (both demo accounts, conversation rows)                                                                                                                                                                                                          |
 | `client.bridgeAtRemoteOrigin`     | the bridge exists at the remote origin, without a `sessionToken`                                                                                                                                                                                                                 |
@@ -254,15 +260,11 @@ file, process, shell or network bridge.
 and marks its pane headers with `data-tauri-drag-region`; Tauri's own handler
 (the window plugin's init script) starts the drag on a press on such an
 element (not on a button, link, input or other interactive element inside
-it) and zooms on a double press. The earlier native 28 px strip emulation
-(`shell_window` and a mousedown handler in the bridge script) is removed. The
-smoke test presses the top 28 px of the real UI with synthetic events and
-observes Tauri's handler (it cancels and stops the press when it drags): the
-sidebar and list headers drag; header controls (4) and pane separators (2)
-are never taken; no control sits in the top 28 px; a double press zooms and
-a second one restores. The empty reader pane is **not** draggable (web UI
-bug, see "Known issues"). A real mouse drag cannot be automated without
-Accessibility permission and was not performed.
+it) and zooms on a double press. The empty reader
+pane also declares a drag region. The smoke test simulates presses in the
+top 28 px and checks that Tauri handles drags, leaves header controls and
+pane separators clickable, and toggles zoom on double presses. Testing a
+physical mouse drag still requires a person or Accessibility permission.
 
 **Navigation.** Tauri's navigation handler sees only a URL (not the frame,
 the navigation type or a user gesture), so the policy is URL-only: the
@@ -346,8 +348,15 @@ extra contract message is needed.
 
 ## Packaging and signing
 
-`scripts/build.sh [--server PATH | --stub] [--out DIR] [--no-smoke]` (what
-`make desktop` runs):
+For a local app bundle, run `apps/desktop/scripts/build.sh --app-only`.
+This keeps the sandbox, path checks, ad hoc signature, build label and
+smoke test. It skips DMG creation. It requires a real server and rejects
+release modes and signing credentials. In an environment without an
+interactive login, add `--no-smoke` and run the
+[smoke test](#smoke-test) in a logged-in session afterward.
+
+`scripts/build.sh [--server PATH | --stub] [--out DIR] [--no-smoke]` is
+the default packaging path used by `make desktop`.
 
 1. sidecar: by default the **real server**, built with the web UI embedded
    through the repository's `scripts/build-release.sh` (path-remapped,
@@ -373,9 +382,10 @@ extra contract message is needed.
    configured notarization that fails stops the build;
 6. runs the smoke test of the built app (`real` profile with the real
    server) and checks that the sandbox probe left nothing in `/private/var/tmp`;
-7. DMG (`hdiutil`, UDZO, with an Applications link) and a `.sha256`, checked;
-8. prints sizes and checks that a development build is labelled as such
-   (About panel string in the binary, `OfftrayBuildKind`, `-dev` name).
+7. verifies the local “built from source” label and `OfftrayBuildKind` before
+   returning the app bundle for `--app-only`;
+8. otherwise builds the DMG (`hdiutil`, UDZO, with an Applications link),
+   checks the `.sha256` and prints sizes.
 
 Artifacts: `artifacts/Offtray-<version>-arm64[-dev]/Offtray.app` (with the
 smoke test's `smoke-test.json` beside it), `artifacts/Offtray-<version>-arm64[-dev].dmg`
@@ -397,9 +407,10 @@ About panel "0.1.0 (local development build)". Sizes: `Offtray.app` 31 MB
 (32,296,960 bytes on disk; the bundled server 19,885,568 bytes), DMG 15 MB
 (15,371,174 bytes).
 
-Without `APPLE_SIGNING_IDENTITY` the build is ad hoc signed and stamped
-**local development build** (About panel, Settings, `-dev` names). It runs
-only on the Mac that built it. Do not distribute it, and do not work around
+Without `APPLE_SIGNING_IDENTITY`, the app signs locally and displays
+**Built from source**. About and Settings explain that Apple has not
+notarized this copy. The internal `local-development` stamp and `-dev`
+artifact suffix stay the same. Keep this copy on the Mac that built it. Do not distribute it, and do not work around
 Gatekeeper or quarantine to run it elsewhere.
 
 Signed, notarized builds (owner prerequisites): an Apple Developer Program
@@ -446,7 +457,7 @@ shares a machine with code from the build (security review N-2):
 - job `build` has no environment and no secrets. It installs the
   dependencies and runs every build, then
   `build.sh --unsigned-release --server PATH`: steps 1-4 and 6 above, with the
-  app stamped `release` (no "local development build" in the About panel)
+  app stamped `release` (no “built from source” label in the About panel)
   but signed ad hoc, no notarization and no DMG, written to
   `<out>/Offtray-<version>-arm64-unsigned/Offtray.app`. It refuses any
   signing or notarization setting. The job uploads the app and the unsigned
@@ -508,13 +519,17 @@ result JSON has `result`, `profile`, `passed`, `failed`, `sandboxed`,
 The checks drive the real UI through compiled-in page helpers
 (`src/smoke/page.js`, run in the main frame with `callAsyncJavaScript`):
 clicks, the native menu command, "Load images", an attachment download.
+Before selecting messages, the test waits up to 20 seconds for both demo
+accounts to sync. It requests pending bodies through the reader API so
+attachment checks can run even when background prefetch is still busy.
 
 **`real`** (default; what `build.sh` runs), 53 checks in a sandboxed build
 (51 unsandboxed, without the two sandbox checks): server ready, handshake
 (`/healthz`, exchange with `Origin`), both keys, data dir 0700, `/healthz`
 exact body, session routes with cookie + `x-csrf-token` (and whether the
 cookie alone is still accepted: records which side of the F-02 server change
-the run met), rule list, page at the origin, one `HttpOnly` session cookie,
+the run met), rule list, page at the origin, one `HttpOnly` session cookie
+with `SameSite=Strict` and the expected `Secure` flag in the webview,
 hidden window, `ui_ready`, the bridge global (keys `platform`, `post`,
 `sessionToken`, `version`; frozen, non-writable, non-configurable, tamper
 resistant; the token is the app's session token), the UI's Mac layout, the
@@ -604,7 +619,8 @@ in the same process as the first rather than as a fresh launch.
   (`SMAppService.mainApp`; only an explicit toggle changes it), demo data
   (next restart).
 - Uninstall: **Stop and unregister** stops the server and removes the login
-  item; then move the app to the Trash. **Delete local data…** (separate
+  item. Quit and uninstall through Homebrew or move a manually installed
+  app to the Trash. **Delete local data…** (separate
   explicit confirmation) stops the server and deletes `server/`, `logs/`, the
   two keys and the stored secrets. Mail at the providers is never touched.
   Removing the local server from Servers asks separately whether to delete
@@ -662,39 +678,12 @@ and `spindump` need root, and `sample`/`vmmap` cannot attach to a
 hardened-runtime process. With the stub's static page they were 1 per 30 s,
 so they follow WebKit's activity for the page, not a timer in the app.
 
-## Known issues found in other components
-
-1. **Web UI: no sign-in screen in client mode** (fixed by the web owner in
-   `boot.ts` the same day; `client.signInScreen` and the form sign-in pass
-   since; kept here for the record). `apps/web/src/app/boot.ts`
-   `resolveBoot`, `case 'none'`: inside the shell (`env.inShell`) it returns
-   `desktop-signed-out` for every server, so a window of the desktop app
-   connected to a **headless** server shows "This window isn't signed in …
-   Quit and reopen the app" instead of the sign-in screen, and the owner
-   cannot sign in from the app at all. Reproduction:
-   `scripts/test-client-mode.sh` (check `client.signInScreen`), or any page
-   with `window.__OFFTRAY_SHELL__` defined on a headless server with an owner
-   and no session. Expected: `sign-in` (or `setup` for `needs_owner`) when
-   `meta.mode === 'headless'`; `desktop-signed-out` only for `desktop-host`.
-   The test signs in through the page instead (the same `POST /auth/enroll`
-   the form makes, keeping the session token where the UI keeps it) so the
-   rest of client mode is covered; no workaround in the app. Since the
-   server requires the session token on every route (F-02), an owner has no
-   way to sign in to a headless server from the app until this is fixed.
-2. **Web UI: empty reader pane is not a drag region.**
-   `apps/web/src/features/reader/Reader.tsx` (the `.pane-header.reader-empty`
-   element) has the CSS drag class but no `data-tauri-drag-region`, so in the
-   app the title bar over the reader pane does not move the window while no
-   conversation is open (22 of 40 sampled presses in the top 28 px, all over
-   the separator or that pane). The sidebar and list headers, and the reader
-   toolbar when a conversation is open, work. No workaround in the app (it
-   would bring back the custom strip).
-
 ## What automation verifies, and what it does not
 
 Verified by automation (commands above): everything listed under "Smoke
 test" (built, sandboxed app with the real server and real UI), "Client mode
-end to end", "Normal-mode launch check", the build-path check of the bundle and the Rust and UI test suites.
+end to end", "Normal-mode launch check", the build-path check of the bundle
+and the Rust and UI test suites.
 
 Not verified without a person, or not at all:
 

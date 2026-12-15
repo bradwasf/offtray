@@ -176,8 +176,9 @@ export function RemoteAccessGuide({ port }: { port: number }) {
         network keeps strangers from even reaching the sign-in page.
       </Note>
       <p className="guide__fine">
-        <span className="planned">Planned</span> Installing {PRODUCT_NAME} on a phone’s home screen
-        as an app.
+        On iPhone or iPad, open the registered HTTPS address in Safari and choose Share → Add to
+        Home Screen. Open {PRODUCT_NAME} from the new icon and sign in with a passkey or a pairing
+        code.
       </p>
     </div>
   );

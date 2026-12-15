@@ -166,23 +166,31 @@ test('update available: a different server version offers a reload, never reload
 
 test('update available: a new worker waits until the owner reloads', async ({ page }) => {
   await withWorker(page);
+  const banner = page.getByRole('status').filter({ hasText: /new version of/ });
+  const originalWorker = await page.evaluateHandle(() => navigator.serviceWorker.controller);
+  await expect.poll(() => originalWorker.evaluate((w) => w?.state)).toBe('activated');
+  await expect(banner).toHaveCount(0);
   // The server now hands out a different worker, as after an update. (Request
   // routing doesn't see worker-script fetches, so the served file changes.)
   const original = readFileSync(SERVED_WORKER, 'utf8');
   try {
     writeFileSync(SERVED_WORKER, `${original}\n// next build\n`);
     await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
-    const banner = page.getByRole('status').filter({ hasText: /new version of/ });
     await expect(banner).toBeVisible({ timeout: 15_000 });
     // Nothing changed under the owner's feet: the old worker still controls the page.
     expect(
-      await page.evaluate(async () => {
+      await originalWorker.evaluate(async (previous) => {
         const r = await navigator.serviceWorker.ready;
-        return !!navigator.serviceWorker.controller && !!r.waiting;
+        return {
+          originalControlsPage: previous === navigator.serviceWorker.controller,
+          replacementWaiting: r.waiting?.state === 'installed' && r.waiting !== previous,
+        };
       }),
-    ).toBe(true);
-    await banner.getByRole('button', { name: 'Reload' }).click();
-    await page.waitForLoadState('load');
+    ).toEqual({ originalControlsPage: true, replacementWaiting: true });
+    await Promise.all([
+      page.waitForEvent('load'),
+      banner.getByRole('button', { name: 'Reload' }).click(),
+    ]);
     await expect(page.getByRole('listbox', { name: /conversations/i })).toBeVisible();
     await expect
       .poll(() =>
@@ -208,9 +216,8 @@ test('a session that ends leaves no cache but the shell', async ({ page }) => {
   });
   await page.evaluate(() => window.__FAKE_API__?.endSession());
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
-  await expect
-    .poll(async () => Object.keys(await cachedPaths(page)).includes('stray-cache'))
-    .toBe(false);
+  // Opening a cache while cleanup runs can recreate it just after deletion.
+  await expect.poll(() => page.evaluate(() => caches.keys())).not.toContain('stray-cache');
   const left = await cachedPaths(page);
   for (const [name, paths] of Object.entries(left)) {
     expect(name).toMatch(/^offtray-shell-/);

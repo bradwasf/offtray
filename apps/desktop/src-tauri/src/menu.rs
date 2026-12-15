@@ -54,7 +54,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let about = AboutMetadataBuilder::new()
         .name(Some(identity::DISPLAY_NAME))
         .version(Some(if dev {
-            format!("{} (local development build)", identity::VERSION)
+            format!("{} (built from source)", identity::VERSION)
         } else {
             identity::VERSION.to_owned()
         }))
@@ -63,7 +63,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             identity::COPYRIGHT_HOLDER
         )))
         .credits(Some(if dev {
-            "LOCAL DEVELOPMENT BUILD. Signed ad hoc on this Mac; not notarized. Do not distribute."
+            "This copy was signed locally without Apple notarization. Keep it on this Mac."
                 .to_owned()
         } else {
             "A private email client that runs on hardware you control.".to_owned()

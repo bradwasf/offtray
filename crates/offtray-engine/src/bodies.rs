@@ -19,7 +19,7 @@ use offtray_mail::mime::{
     parse_message, sanitize_filename,
 };
 use offtray_mail::sanitize::{InlineImages, SanitizeEmailOptions, sanitize_email_html};
-use offtray_storage::repos::messages::{AttachmentInput, BodyInput, DerivedPatch};
+use offtray_storage::repos::messages::{AttachmentInput, BodyInput, DerivedPatch, RenderBlock};
 use offtray_storage::{BlobKind, SealedBlob, StorageError};
 use tokio::task::JoinSet;
 
@@ -457,9 +457,9 @@ pub(crate) async fn message_body(
     remote_images: bool,
 ) -> Result<MessageBody> {
     let retry = match blocked(shared, id).await? {
-        Blocked::No => false,
+        Blocked::No => None,
         Blocked::Yes(fallback) => return Ok(fallback),
-        Blocked::Retry => true,
+        Blocked::Retry(expired) => Some(expired),
     };
     let s = Arc::clone(shared);
     let m = id.clone();
@@ -470,13 +470,22 @@ pub(crate) async fn message_body(
             (id.clone(), remote_images),
             move || async move {
                 let body = compute_body(&s, &m, remote_images).await?;
-                if retry && body.notice.is_none() {
-                    // Processed within the budget after all: no longer
-                    // recorded (quoting works again too).
+                if let Some(expired) = retry
+                    && body.notice.is_none()
+                {
+                    // The other remote-images mode can overrun during this
+                    // retry. Compare and clear in the same write transaction
+                    // so a success only removes the record it retried.
                     let c = m.clone();
                     if let Err(e) = s
                         .store
-                        .transaction(move |tx| tx.messages().clear_render_block(&c))
+                        .transaction(move |tx| {
+                            let messages = tx.messages();
+                            if messages.render_block(&c)? == Some(expired) {
+                                messages.clear_render_block(&c)?;
+                            }
+                            Ok::<_, StorageError>(())
+                        })
                         .await
                     {
                         tracing::warn!(event = "body_render_block_clear_failed", code = e.code());
@@ -500,7 +509,7 @@ enum Blocked {
     /// cool-down and mode: concurrent opens share one computation); a
     /// success removes it; a failure before any work (pool busy, provider
     /// error) leaves it expired, so the next open retries.
-    Retry,
+    Retry(RenderBlock),
 }
 
 /// Both times come from the store's (injected) clock.
@@ -508,7 +517,7 @@ async fn blocked(shared: &Shared, id: &MessageId) -> Result<Blocked> {
     let version = crate::html_cache::SANITIZER_VERSION;
     let cool_down = crate::body_work::OVERRUN_RETRY_AFTER;
     let m = id.clone();
-    let blocked = shared
+    Ok(shared
         .store
         .read(move |rx| {
             let Some(block) = rx
@@ -516,19 +525,15 @@ async fn blocked(shared: &Shared, id: &MessageId) -> Result<Blocked> {
                 .render_block(&m)?
                 .filter(|b| b.sanitizer_version == version)
             else {
-                return Ok::<_, StorageError>(None);
+                return Ok::<_, StorageError>(Blocked::No);
             };
             if rx.now() >= after(block.recorded_at, cool_down) {
-                return Ok(Some(None));
+                return Ok(Blocked::Retry(block));
             }
-            Ok(Some(Some(rx.messages().body(&m, None)?)))
+            let text = rx.messages().body(&m, None)?.and_then(|b| b.text);
+            Ok(Blocked::Yes(too_expensive(&m, text)))
         })
-        .await?;
-    Ok(match blocked {
-        None => Blocked::No,
-        Some(None) => Blocked::Retry,
-        Some(Some(stored)) => Blocked::Yes(too_expensive(id, stored.and_then(|b| b.text))),
-    })
+        .await?)
 }
 
 fn too_expensive(id: &MessageId, text: Option<String>) -> MessageBody {
@@ -668,8 +673,6 @@ pub(crate) async fn message_source(shared: &Shared, id: &MessageId) -> Result<By
 }
 
 pub(crate) async fn raw_headers(shared: &Arc<Shared>, id: &MessageId) -> Result<RawHeaders> {
-    let cancel = root(shared);
-    ensure_body(shared, id, &cancel).await?;
     let m = id.clone();
     let stored = shared
         .store
@@ -681,17 +684,24 @@ pub(crate) async fn raw_headers(shared: &Arc<Shared>, id: &MessageId) -> Result<
             headers: h,
         });
     }
-    // Too large or unreadable: the header block of the source, if stored.
+    // Reading headers must never retry a full body parse, in particular
+    // after a prefetch overrun. Scan only the bounded header prefix and
+    // stop at the first blank line, even if the body uses other line endings.
+    let cancel = root(shared);
     let raw = load_raw(shared, id, &cancel).await?;
     let lim = limits(shared);
     let headers = tokio::task::spawn_blocking(move || {
-        let end = raw
-            .windows(4)
-            .position(|w| w == b"\r\n\r\n")
-            .or_else(|| raw.windows(2).position(|w| w == b"\n\n"))
-            .unwrap_or(raw.len())
-            .min(lim.max_header_bytes);
-        String::from_utf8_lossy(&raw[..end]).replace('\0', "\u{fffd}")
+        let prefix = &raw[..raw.len().min(lim.max_header_bytes)];
+        let mut end = 0;
+        for line in prefix.split_inclusive(|&b| b == b'\n') {
+            if line == b"\r\n" || line == b"\n" {
+                break;
+            }
+            end += line.len();
+        }
+        String::from_utf8_lossy(&prefix[..end])
+            .trim_end_matches(['\r', '\n'])
+            .replace('\0', "\u{fffd}")
     })
     .await
     .map_err(|_| error::internal("Reading headers failed."))?;

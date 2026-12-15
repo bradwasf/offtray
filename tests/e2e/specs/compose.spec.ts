@@ -100,6 +100,9 @@ test.describe('compose and send through the real engine', () => {
       [reader.getByRole('button', { name: /^Reply to/ }), 'reply', 'Reply text'],
       [reader.getByRole('button', { name: 'Reply all' }), 'reply_all', 'Reply-all text'],
     ] as const) {
+      // The reply bar moves as expanded messages finish loading.
+      await expect(reader.locator('.message__body').last()).toBeVisible();
+      await expect(reader.locator('[aria-busy="true"]')).toHaveCount(0);
       await button.click();
       const c = composer(app);
       await expect(c.getByLabel('Subject')).toHaveValue(/^Re: /);

@@ -691,3 +691,62 @@ CREATE TABLE conversation_folders (
 CREATE INDEX conversation_folders_folder
   ON conversation_folders (folder_id, conversation_id) WHERE folder_id IS NOT NULL;
 ";
+
+/// One row per account. Only placement-based unread counts are stored.
+/// Snoozes, folder settings and pins are applied at read time.
+pub(crate) const MIGRATION_COUNTS: &str = "
+CREATE INDEX conversation_meta_high ON conversation_meta (conversation_id) WHERE priority = 'high';
+
+CREATE TABLE account_stats (
+  account_id TEXT PRIMARY KEY REFERENCES accounts (id) ON DELETE CASCADE,
+  messages INTEGER NOT NULL DEFAULT 0 CHECK (messages >= 0),
+  indexed_bodies INTEGER NOT NULL DEFAULT 0 CHECK (indexed_bodies BETWEEN 0 AND messages),
+  inbox INTEGER NOT NULL DEFAULT 0 CHECK (inbox >= 0),
+  done INTEGER NOT NULL DEFAULT 0 CHECK (done >= 0),
+  drafts INTEGER NOT NULL DEFAULT 0 CHECK (drafts >= 0),
+  sent INTEGER NOT NULL DEFAULT 0 CHECK (sent >= 0),
+  junk INTEGER NOT NULL DEFAULT 0 CHECK (junk >= 0),
+  trash INTEGER NOT NULL DEFAULT 0 CHECK (trash >= 0),
+  all_mail INTEGER NOT NULL DEFAULT 0 CHECK (all_mail >= 0)
+) STRICT, WITHOUT ROWID;
+
+INSERT INTO account_stats (account_id, messages, indexed_bodies, inbox, done, drafts, sent, junk, trash, all_mail)
+SELECT a.id, coalesce(m.total, 0), coalesce(m.bodies, 0),
+       coalesce(u.inbox, 0), coalesce(u.done, 0), coalesce(u.drafts, 0),
+       coalesce(u.sent, 0), coalesce(u.junk, 0), coalesce(u.trash, 0), coalesce(u.all_mail, 0)
+FROM accounts a
+LEFT JOIN (
+  SELECT account_id, count(*) AS total, sum(body_indexed) AS bodies
+  FROM messages GROUP BY account_id
+) m ON m.account_id = a.id
+LEFT JOIN (
+  SELECT account_id, sum(n_inbox > 0) AS inbox, sum(n_archive > 0 AND n_inbox = 0) AS done,
+         sum(n_drafts > 0) AS drafts, sum(n_sent > 0) AS sent, sum(n_junk > 0) AS junk,
+         sum(n_trash > 0) AS trash, sum(message_count > n_trash + n_junk) AS all_mail
+  FROM conversations WHERE unread_count > 0 AND message_count > 0 GROUP BY account_id
+) u ON u.account_id = a.id;
+
+CREATE TRIGGER stats_account_insert AFTER INSERT ON accounts BEGIN
+  INSERT INTO account_stats (account_id) VALUES (NEW.id);
+END;
+CREATE TRIGGER stats_message_insert AFTER INSERT ON messages BEGIN
+  UPDATE account_stats SET messages = messages + 1, indexed_bodies = indexed_bodies + NEW.body_indexed
+  WHERE account_id = NEW.account_id;
+END;
+CREATE TRIGGER stats_message_delete AFTER DELETE ON messages BEGIN
+  UPDATE account_stats SET messages = messages - 1, indexed_bodies = indexed_bodies - OLD.body_indexed
+  WHERE account_id = OLD.account_id;
+END;
+CREATE TRIGGER stats_message_body AFTER UPDATE OF body_indexed ON messages
+WHEN OLD.body_indexed <> NEW.body_indexed AND OLD.account_id = NEW.account_id BEGIN
+  UPDATE account_stats SET indexed_bodies = indexed_bodies + NEW.body_indexed - OLD.body_indexed
+  WHERE account_id = NEW.account_id;
+END;
+CREATE TRIGGER stats_message_move AFTER UPDATE OF account_id ON messages
+WHEN OLD.account_id <> NEW.account_id BEGIN
+  UPDATE account_stats SET messages = messages - 1, indexed_bodies = indexed_bodies - OLD.body_indexed
+  WHERE account_id = OLD.account_id;
+  UPDATE account_stats SET messages = messages + 1, indexed_bodies = indexed_bodies + NEW.body_indexed
+  WHERE account_id = NEW.account_id;
+END;
+";

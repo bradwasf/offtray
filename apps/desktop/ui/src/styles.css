@@ -224,12 +224,6 @@ code {
   background: var(--accent-subtle);
   color: var(--accent);
 }
-.tag--warn {
-  margin-left: 0;
-  border-color: transparent;
-  background: var(--warning-subtle);
-  color: var(--warning);
-}
 
 /* ------------------------------------------------------------- welcome */
 
@@ -545,10 +539,6 @@ code {
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
 }
-.guide__item--planned {
-  background: transparent;
-  border-style: dashed;
-}
 .guide__icon {
   flex: none;
   display: grid;
@@ -558,10 +548,6 @@ code {
   border-radius: var(--radius-md);
   background: var(--accent-subtle);
   color: var(--accent);
-}
-.guide__item--planned .guide__icon {
-  background: var(--bg-active);
-  color: var(--text-muted);
 }
 .guide__body {
   display: flex;

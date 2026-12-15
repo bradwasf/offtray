@@ -52,9 +52,9 @@ The end-to-end suite against the real server binary is
 (`cargo test -p offtray-<crate>`, `pnpm --filter @offtray/<pkg> test`); see
 [`docs/development/README.md`](docs/development/README.md).
 
-There is no continuous integration until the first release: run these
-checks locally before you open a pull request, and say in it which ones you
-ran.
+Run the checks locally and list the results in your pull request. The CI
+and Security workflows also cover pull requests when Actions is enabled.
+Same-repository pull requests and manual CI runs also exercise Linux containers and systemd.
 
 ## Conventions
 

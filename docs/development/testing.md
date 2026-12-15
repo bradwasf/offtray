@@ -5,7 +5,12 @@ randomness are injected. Code under test is exercised against real
 implementations (real encrypted storage, the mock provider, protocol fakes),
 not mocked away.
 
-## Latest recorded runs
+## Test results
+
+The [acceptance matrix](../acceptance-matrix.md) records the latest local
+results, including the Homebrew upgrade and cross-platform restore.
+
+### Historical baseline
 
 All on 2026-12-01. "Mac" is the development Mac, reported by the project
 lead; "CI" is GitHub Actions on the commit that introduced this table
@@ -26,15 +31,14 @@ measurements such as the idle-footprint tests; the full breakdown was not
 recorded. The Linux count is one lower because the Keychain test only exists
 on macOS.
 
-**Continuous integration:** `.github/workflows/ci.yml` and `security.yml` ran
-on every push to `main` and every pull request from 2026-12-01; they were
-removed on 2026-12-12 until the first release (restore from commit
-`6c19321`), and the checks run locally instead. The first runs found two
-real bugs (a "Mark unread" that did not stick, a gap in IMAP push), several
-tests that depended on the speed or platform of the development Mac, and one
-Linux-only lint; all are fixed. `release.yml` has never run. See the
-[acceptance matrix](../acceptance-matrix.md) for what has and has not been
-run.
+**Continuous integration.** CI and Security are defined for pull requests and
+pushes to main. The first runs in December found issues in Mark unread and
+IMAP push, tests sensitive to host speed, and a Linux-only lint. After a pause
+the workflows have been restored, with a Homebrew install and smoke test and
+website browser tests. Same-repository pull requests and manual runs also
+test Compose on Linux arm64 and amd64 and the systemd unit on Ubuntu.
+The Rust jobs check IMAP IDLE for 15 seconds. For the full three-minute
+measurement, run `cargo test -p offtray-provider-imap --test idle_footprint -- --ignored --nocapture`.
 
 ## Layers
 
@@ -48,7 +52,7 @@ run.
 | Server process tests             | Real binary: `desktop-host` protocol, headless `init` + `run`, `setup-code`, `doctor`, `backup`, SIGTERM, a demo-mode smoke with the real engine; Gmail end to end with the real engine against the fake Gmail API                                                                                                  | `crates/offtray-server/tests/process.rs`, `tests/gmail.rs`                                             |
 | Real-server end to end (browser) | The real `offtray-server` binary with its embedded UI in Chromium and WebKit: first run, inbox, reader, triage, compose (incl. "delivery uncertain"), settings and devices, live updates and search, hostile HTML and accessibility; every JSON response validated against the contract; nothing leaves the machine | `tests/e2e` ([README](../../tests/e2e/README.md))                                                      |
 | Web UI                           | Vitest unit tests; Playwright in Chromium and WebKit against the fake API, including accessibility and mail isolation                                                                                                                                                                                               | `apps/web/test`, `apps/web/e2e`                                                                        |
-| Desktop                          | Policy unit tests; the built, sandboxed app's `--smoke-test` with the real server and UI (46 checks), a stub profile for the policy matrix, client mode against a real headless server, a normal-mode launch check                                                                                                  | `apps/desktop/scripts/`, `apps/desktop/README.md` (smoke test)                                         |
+| Desktop                          | Policy unit tests; the sandboxed Homebrew app launched through macOS and directly with the real server and UI (53 checks each), a stub profile for the policy matrix, client mode against a real headless server, a normal-mode launch check                                                                        | `apps/desktop/scripts/`, `apps/desktop/README.md` (smoke test)                                         |
 | Fixtures                         | Determinism, staleness, reserved domains only                                                                                                                                                                                                                                                                       | `packages/testing/test`, `crates/offtray-testkit/tests/fixtures.rs`                                    |
 
 ## Security tests

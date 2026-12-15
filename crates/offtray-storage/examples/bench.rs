@@ -512,6 +512,41 @@ async fn main() -> Result<(), StorageError> {
         })
         .await,
     ));
+    ms.push((
+        "searchCoverage",
+        measure(50, || async {
+            s.read(|rx| rx.search().coverage(None)).await.unwrap();
+        })
+        .await,
+    ));
+    ms.push((
+        "syncStateOneAccount",
+        measure(50, || {
+            let a = a0.clone();
+            async move {
+                s.read(move |rx| rx.sync().state(&a)).await.unwrap();
+            }
+        })
+        .await,
+    ));
+    for (name, term) in [
+        ("searchPageUniqueWithCoverage", "ref500x"),
+        ("searchPageCommonWithCoverage", "invoice"),
+    ] {
+        ms.push((
+            name,
+            measure(50, || async move {
+                s.read(move |rx| {
+                    let page = rx.search().search(&filter(&[term]), None, None, 30)?;
+                    let coverage = rx.search().coverage(None)?;
+                    Ok::<_, StorageError>((page, coverage))
+                })
+                .await
+                .unwrap();
+            })
+            .await,
+        ));
+    }
     for (name, f) in [
         ("searchCommonWord30", filter(&["invoice"])),
         ("searchLongTailWord30", filter(&["term123x"])),

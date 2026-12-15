@@ -1,0 +1,343 @@
+# Continuous integration: Rust on macOS and Linux, TypeScript, the web UI in
+# Chromium and WebKit against the fake API and against the real server
+# binary, the desktop app and the API contract.
+#
+# Policy: read-only token, no secrets, `pull_request` only (never
+# `pull_request_target`), every third-party action pinned to a full commit SHA
+# with its version in a comment, caches keyed on lockfiles.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  RUST_BACKTRACE: '1'
+
+jobs:
+  rust:
+    name: rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Linux: the default SQLCipher build links the system libcrypto
+      # (crates/offtray-storage/README.md, "SQLCipher build matrix"), so it
+      # needs the OpenSSL development files. pkg-config, a C compiler and
+      # cmake come with the runner image.
+      - name: System packages (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev pkg-config
+
+      # The toolchain (channel, rustfmt, clippy) comes from rust-toolchain.toml.
+      - name: Rust toolchain
+        run: rustup toolchain install && rustc --version && cargo --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: rust-${{ matrix.os }}
+
+      # Some Rust tests spawn the Node protocol fakes (packages/testing-protocols).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Enable the pinned pnpm with Node 24's Corepack
+        run: corepack enable pnpm
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: cargo fmt
+        run: cargo fmt --all --check
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # --no-fail-fast: one run reports every failing test binary.
+      - name: cargo test
+        run: cargo test --workspace --locked --no-fail-fast
+      # The full three-minute idle measurement is opt-in locally. Exercise
+      # the listener and check for unexpected commands in a shorter window.
+      - name: Verify that IMAP IDLE stays parked
+        env:
+          OFFTRAY_IDLE_SECS: '15'
+        run: cargo test --workspace --locked --test idle_footprint -- --ignored --nocapture
+
+  typescript:
+    name: typescript
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Enable the pinned pnpm with Node 24's Corepack
+        run: corepack enable pnpm
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: ESLint
+        run: pnpm lint
+      - name: Prettier
+        run: pnpm format:check
+      # Every package's unit tests; the real-server suite has its own job.
+      - name: Unit tests
+        run: pnpm test
+      - name: Build the web UI
+        run: pnpm build:web
+
+      # Playwright browsers are large; cache them per Playwright version
+      # (the lockfile hash covers it). System libraries are installed each run.
+      - name: Playwright browser cache
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Playwright browsers and system dependencies
+        run: pnpm --filter @offtray/web exec playwright install --with-deps chromium webkit
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+      - name: Install Playwright system dependencies only (browsers cached)
+        run: pnpm --filter @offtray/web exec playwright install-deps chromium webkit
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+      - name: End-to-end tests (Chromium and WebKit)
+        run: pnpm e2e:web
+      - name: Website end-to-end tests (Chromium and WebKit)
+        run: make website-e2e
+      - name: Check repository links
+        run: make links
+
+  # The real offtray-server binary with its embedded web UI, driven by
+  # Playwright (tests/e2e). Runs on Linux: that is where most self-hosted
+  # servers will run. support/global-setup.ts builds the web UI and the server (debug)
+  # into target/e2e.
+  e2e-server:
+    name: e2e against the real server
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev pkg-config
+      - name: Rust toolchain
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: rust-e2e
+          workspaces: |
+            . -> target/e2e
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Enable the pinned pnpm with Node 24's Corepack
+        run: corepack enable pnpm
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Playwright browser cache
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Playwright browsers and system dependencies
+        run: pnpm --filter @offtray/e2e exec playwright install --with-deps chromium webkit
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+      - name: Install Playwright system dependencies only (browsers cached)
+        run: pnpm --filter @offtray/e2e exec playwright install-deps chromium webkit
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+      - name: End-to-end tests against the real server (Chromium and WebKit)
+        run: pnpm e2e:server
+      # Traces can include session credentials. Do not publish them.
+
+  desktop:
+    name: desktop (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: rustup toolchain install && rustc --version
+      # test-rust.sh builds offtray-ipc into target/desktop-ipc and the Tauri
+      # workspace into apps/desktop/src-tauri/target.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: rust-desktop
+          workspaces: |
+            . -> target/desktop-ipc
+            apps/desktop/src-tauri -> target
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Enable the pinned pnpm with Node 24's Corepack
+        run: corepack enable pnpm
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Desktop Rust checks (fmt, clippy, tests)
+        run: apps/desktop/scripts/test-rust.sh
+      - name: Setup UI typecheck
+        run: pnpm --filter @offtray/desktop typecheck
+      - name: Setup UI tests
+        run: pnpm --filter @offtray/desktop test
+
+  contract:
+    name: contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Enable the pinned pnpm with Node 24's Corepack
+        run: corepack enable pnpm
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+      # Fails if the generated OpenAPI and example files differ from what the
+      # Zod schemas in packages/contracts produce.
+      - name: Generated contract files are up to date
+        run: pnpm --filter @offtray/contracts openapi:check
+
+  # Build the pinned formula in an isolated local tap on an ephemeral
+  # runner. No Apple credentials, upload, bottle or release step.
+  homebrew:
+    name: Homebrew desktop (Apple Silicon)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the formula from this checkout
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          brew tap-new --no-git offtray/local
+          cp Formula/offtray.rb "$(brew --repository offtray/local)/Formula/"
+          if brew help trust >/dev/null 2>&1; then
+            brew trust --formula offtray/local/offtray
+          fi
+          brew install --build-from-source offtray/local/offtray
+      - name: Check the recipe, installed app, sandbox, server and Finder link
+        run: |
+          set -euo pipefail
+          brew style offtray/local/offtray
+          brew audit offtray/local/offtray
+          brew test offtray/local/offtray
+          brew linkage --test offtray/local/offtray
+      - name: Test the installed app through Launch Services and the executable
+        timeout-minutes: 7
+        run: apps/desktop/scripts/test-homebrew.sh
+
+  # Run deployment checks on same-repository PRs and manual dispatches.
+  # Use disposable hosted runners, synthetic data and no registry writes.
+  container:
+    name: Compose smoke test (${{ matrix.runner }})
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build for the runner's native architecture
+        run: docker build -t offtray-server:local .
+      - name: Exercise the Compose deployment on synthetic data
+        run: deploy/container/smoke-test.sh offtray-server:local
+
+  # These operations are confined to a disposable GitHub-hosted VM.
+  systemd:
+    name: Linux service smoke test
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Build the host binary
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libssl-dev pkg-config
+          rustup toolchain install
+          make setup server
+      - name: Install the unit and move keys to root-only storage
+        run: |
+          set -euo pipefail
+          sudo install -m 0755 target/release-dist/release/offtray-server /usr/local/bin/
+          sudo useradd --system --user-group --home-dir /var/lib/offtray --no-create-home \
+            --shell /usr/sbin/nologin offtray
+          sudo install -d -m 0700 -o offtray -g offtray /var/lib/offtray /run/offtray
+          sudo -u offtray /usr/local/bin/offtray-server init --data-dir /var/lib/offtray --key-dir /run/offtray
+          sudo install -d -m 0700 /etc/offtray/keys
+          sudo sh -ec 'install -m 0400 /run/offtray/*.key /etc/offtray/keys/ && rm /run/offtray/*.key'
+          sudo rmdir /run/offtray
+          sudo install -m 0644 deploy/systemd/offtray.service /etc/systemd/system/
+          sudo systemctl daemon-reload
+          sudo systemd-analyze verify offtray.service
+      - name: Verify startup, sandbox, credential delivery and cleanup twice
+        run: |
+          set -euo pipefail
+          for cycle in 1 2; do
+            echo "Service cycle $cycle"
+            sudo systemctl start offtray.service
+            curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 \
+              --max-time 5 http://127.0.0.1:8484/healthz >/dev/null
+            sudo -u offtray /usr/local/bin/offtray-server healthcheck --data-dir /var/lib/offtray
+            sudo -u offtray /usr/local/bin/offtray-server doctor --data-dir /var/lib/offtray
+            sudo test -s /var/lib/offtray/setup-code.txt
+            for key in database blob server-secret secret-store; do
+              sudo cmp -s "/etc/offtray/keys/$key.key" "/run/offtray/$key.key"
+              test "$(sudo stat -c '%U:%G:%a' "/run/offtray/$key.key")" = offtray:offtray:600
+            done
+            sudo systemd-analyze security --no-pager offtray.service
+            sudo systemctl stop offtray.service
+            test "$(systemctl show --property=Result --value offtray.service)" = success
+            test ! -e /run/offtray
+          done

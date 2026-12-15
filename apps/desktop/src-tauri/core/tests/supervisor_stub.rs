@@ -172,8 +172,9 @@ async fn full_handshake_secrets_and_graceful_stop() {
     };
     assert_eq!(server_version, "0.0.0-stub");
     assert_eq!(origin.host(), "127.0.0.1");
-    assert_eq!(grant.cookie.name, "offtray_session");
-    assert!(grant.cookie.http_only);
+    let session = grant.cookie.for_origin(&origin).unwrap();
+    assert_eq!(session.name(), "offtray_session");
+    assert_eq!(session.http_only(), Some(true));
     assert_eq!(keys.len(), 2, "database and blob keys created");
     let status = handle.status();
     assert_eq!(status.state, "running");
@@ -183,7 +184,7 @@ async fn full_handshake_secrets_and_graceful_stop() {
 
     // What the stub saw, through its authenticated self-test endpoint.
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
-    let cookie = format!("{}={}", grant.cookie.name, grant.cookie.value.as_str());
+    let cookie = format!("{}={}", session.name(), session.value());
     let selftest = async {
         loop {
             let v: serde_json::Value = client
@@ -270,7 +271,7 @@ async fn full_handshake_secrets_and_graceful_stop() {
     // The log captured stderr (and never the secrets).
     let log = std::fs::read_to_string(layout.server_log_path()).unwrap();
     assert!(log.contains("init ok"));
-    assert!(!log.contains(grant.cookie.value.as_str()));
+    assert!(!log.contains(session.value()));
 }
 
 #[tokio::test(flavor = "multi_thread")]

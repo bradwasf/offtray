@@ -139,8 +139,7 @@ impl Limits {
     }
 }
 
-/// Cached `GET /conversations/counts` (about 20 ms at 100 000 messages),
-/// invalidated by every engine event.
+/// Cached `GET /conversations/counts`, invalidated by every engine event.
 #[derive(Debug, Default)]
 pub struct ViewCountCache {
     inner: Mutex<(u64, Option<ViewCounts>)>,

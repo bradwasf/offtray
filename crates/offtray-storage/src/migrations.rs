@@ -66,10 +66,43 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "app-only folders and routing rules",
         up: migration_9,
     },
+    Migration {
+        version: 10,
+        name: "per-account message, search and unread counts",
+        up: migration_10,
+    },
 ];
 
 /// Schema version this build creates and understands.
-pub const SCHEMA_VERSION: i64 = 9;
+pub const SCHEMA_VERSION: i64 = 10;
+
+fn migration_10(c: &Connection) -> Result<()> {
+    c.execute_batch(schema::MIGRATION_COUNTS)?;
+    // The same contribution is added for a new row and subtracted for an
+    // old one. Only fixed SQL fragments from this migration enter the DDL.
+    for (name, event, row, op) in [
+        ("insert", "INSERT", "NEW", "+"),
+        ("delete", "DELETE", "OLD", "-"),
+        ("subtract", "UPDATE", "OLD", "-"),
+        ("add", "UPDATE", "NEW", "+"),
+    ] {
+        c.execute_batch(&format!(
+            "CREATE TRIGGER stats_conversation_{name} AFTER {event} ON conversations
+             WHEN {row}.unread_count > 0 AND {row}.message_count > 0 BEGIN
+               UPDATE account_stats SET
+                 inbox = inbox {op} ({row}.n_inbox > 0),
+                 done = done {op} ({row}.n_archive > 0 AND {row}.n_inbox = 0),
+                 drafts = drafts {op} ({row}.n_drafts > 0),
+                 sent = sent {op} ({row}.n_sent > 0),
+                 junk = junk {op} ({row}.n_junk > 0),
+                 trash = trash {op} ({row}.n_trash > 0),
+                 all_mail = all_mail {op} ({row}.message_count > {row}.n_trash + {row}.n_junk)
+               WHERE account_id = {row}.account_id;
+             END;"
+        ))?;
+    }
+    Ok(())
+}
 
 fn migration_9(c: &Connection) -> Result<()> {
     c.execute_batch(schema::MIGRATION_FOLDERS)?;

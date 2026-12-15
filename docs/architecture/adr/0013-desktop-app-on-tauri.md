@@ -1,10 +1,10 @@
 # 0013. Desktop app on Tauri
 
-**Status:** accepted. The app bundles the real `offtray-server` by default,
-runs in the App Sandbox, and its smoke test (46 checks in a sandboxed build)
-drives the real server and UI. Only ad hoc signed local development builds
-exist (no Apple Developer ID), and some behaviour can only be verified by a
-person (see Consequences).
+**Status:** accepted. The app bundles `offtray-server` by default and runs
+in the App Sandbox. The [desktop smoke test](../../../apps/desktop/README.md)
+drives the real server and UI. Homebrew builds and signs the app locally
+with an ad hoc signature, without an Apple Developer ID. Some behaviour
+requires a person to verify (see Consequences).
 
 ## Context
 

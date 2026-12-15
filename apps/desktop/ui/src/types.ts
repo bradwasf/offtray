@@ -82,4 +82,5 @@ export type HostAction = 'start' | 'stop' | 'restart';
 
 export type Route = 'welcome' | 'local' | 'remote' | 'guide' | 'servers' | 'settings' | 'status';
 
-export type DocsTopic = 'architecture' | 'remote-access' | 'owner-setup' | 'desktop';
+export type DocsTopic =
+  'architecture' | 'server' | 'container' | 'remote-access' | 'owner-setup' | 'desktop';

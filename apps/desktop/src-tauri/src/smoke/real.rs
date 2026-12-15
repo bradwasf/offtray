@@ -61,10 +61,10 @@ async fn session_routes(shared: &Shared, origin: &Origin, c: &mut Checks) {
         let origin = origin.clone();
         async move {
             let client = offtray_desktop_core::http::loopback_client().ok()?;
-            let mut req = client.get(origin.join(handshake::SESSION_PATH)?).header(
-                "cookie",
-                format!("{}={}", session.cookie.name, session.cookie.value.as_str()),
-            );
+            let cookie = session.cookie.for_origin(&origin)?;
+            let mut req = client
+                .get(origin.join(handshake::SESSION_PATH)?)
+                .header("cookie", format!("{}={}", cookie.name(), cookie.value()));
             if with_token {
                 req = req.header("x-csrf-token", session.token.as_str());
             }

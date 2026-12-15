@@ -62,6 +62,48 @@ Playwright suite against the in-memory fake API; the suite against the real
 server binary is `corepack pnpm --filter @offtray/e2e test` (see
 [testing](testing.md)).
 
+## Homebrew packaging
+
+[Formula/offtray.rb](../../Formula/offtray.rb) pins a public source commit
+and its SHA-256. The tap and source share this repository. To update the
+formula, first publish the reviewed **source** commit. Then update the
+archive URL and digest and increase the formula version (or `revision` for
+a packaging-only change). Hash the downloaded GitHub archive itself.
+The formula uses `--app-only` to skip DMG creation and runs its tests after installation.
+Never attach or bottle a locally signed app for redistribution.
+
+Before publication, test from the checkout using a fresh local tap. This
+installs the **pinned snapshot**, independent of edits in the checkout.
+
+```sh
+brew tap-new --no-git offtray/local &&
+  cp Formula/offtray.rb "$(brew --repository offtray/local)/Formula/" &&
+  brew install offtray/local/offtray
+```
+
+This tap has no remote. To test an upgrade, copy the newer reviewed formula
+into the same directory and run `brew upgrade offtray/local/offtray`.
+Before switching to the public tap, quit the app, run
+`brew uninstall offtray/local/offtray` and `brew untap offtray/local`.
+Leave the encrypted data and Keychain items in place.
+
+After [installing](../getting-started/desktop-app.md#install-with-homebrew),
+substitute `offtray/local/offtray` below if using the local tap. Run these
+checks in a logged-in desktop session. The last command runs the installed
+app with synthetic data and an isolated test Keychain service.
+
+```sh
+brew style bradwasf/offtray/offtray
+brew audit bradwasf/offtray/offtray
+brew test bradwasf/offtray/offtray
+"$(brew --prefix offtray)/Offtray.app/Contents/MacOS/Offtray" --smoke-test --smoke-profile real
+```
+
+The formula tests check the installed code signature, sandbox entitlements,
+server, build label and shortcut behavior. A packaging upgrade can verify
+that the shortcut follows Homebrew's stable path. Check actual account
+access across different application versions [by hand](../live-testing.md).
+
 ## The commands underneath
 
 The raw commands, for one crate or package at a time:

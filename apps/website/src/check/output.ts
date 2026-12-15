@@ -51,7 +51,7 @@ const FORBIDDEN_ELEMENTS = new Set([
 ]);
 const ALLOWED_SOURCES = /^(?:'self'|'none'|'sha(?:256|384|512)-[A-Za-z0-9+/]+={0,2}')$/;
 /** Routes of the repository on GitHub that exist without being files in it. */
-const REPO_ROUTES = new Set(['', '/releases/latest']);
+const RELEASE_TAG_ROUTE = /^\/releases\/tag\/v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 function walk(dir: string): string[] {
   const out: string[] = [];
@@ -136,7 +136,7 @@ export function checkOutput(options: CheckOptions): OutputProblem[] {
 
   const checkRepoLink = (file: string, url: URL) => {
     const rest = url.pathname.slice(new URL(identity.repositoryUrl).pathname.length);
-    if (REPO_ROUTES.has(rest)) return;
+    if (rest === '' || RELEASE_TAG_ROUTE.test(rest)) return;
     const m = new RegExp(`^/(blob|tree)/${DEFAULT_BRANCH}/(.+)$`).exec(rest);
     if (!m) {
       problems.push({ file, message: `link to an unknown repository route: ${url.href}` });

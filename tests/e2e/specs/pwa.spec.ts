@@ -167,9 +167,9 @@ test.describe('installable web app against the real server', () => {
       .click();
     await app.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
     await expect(app.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
-    await expect
-      .poll(async () => Object.keys(await cacheContents(app)).includes('stray-cache'))
-      .toBe(false);
+    // Opening a cache from a stale list of names can recreate it after
+    // sign-out deletes it. Only inspect the contents once cleanup finishes.
+    await expect.poll(() => app.evaluate(() => caches.keys())).not.toContain('stray-cache');
     expectShellOnly(await cacheContents(app));
   });
 });

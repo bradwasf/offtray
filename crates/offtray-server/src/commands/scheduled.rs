@@ -22,7 +22,7 @@ use offtray_security::redact::SecurityEvent;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use super::backup::write_backup;
+use super::backup::write_scheduled_backup;
 use super::backup_key::read_recipient_public_key;
 use super::{Failure, show};
 use crate::config::BackupConfig;
@@ -127,7 +127,31 @@ pub fn entries(dir: &Path) -> Vec<(Instant, PathBuf)> {
             it.flatten()
                 .filter_map(|e| {
                     let name = e.file_name();
-                    parse_name(name.to_str()?).map(|t| (t, e.path()))
+                    let name = name.to_str()?;
+                    let time = parse_name(name)?;
+                    let kind = e.file_type().ok()?;
+                    // Older versions wrote directory backups in place. An
+                    // interrupted one must not delay the next backup or count
+                    // toward retention. This checks completion, not integrity.
+                    if Path::new(name)
+                        .extension()
+                        .is_some_and(|ext| ext == ARCHIVE_EXT)
+                    {
+                        if !kind.is_file() {
+                            return None;
+                        }
+                    } else {
+                        if !kind.is_dir() {
+                            return None;
+                        }
+                        let mac = e.path().join(offtray_storage::backup::MANIFEST_MAC_FILE);
+                        let meta = mac.symlink_metadata().ok()?;
+                        // HMAC-SHA-512 in lowercase hexadecimal, then a newline.
+                        if !meta.is_file() || meta.len() != 129 {
+                            return None;
+                        }
+                    }
+                    Some((time, e.path()))
                 })
                 .collect()
         },
@@ -208,7 +232,8 @@ pub fn spawn(
             }
             let out = schedule.directory.join(name);
             let started = std::time::Instant::now();
-            let Ok(written) = write_backup(&state.store, &out, schedule.recipient.clone()).await
+            let Ok(written) =
+                write_scheduled_backup(&state.store, &out, schedule.recipient.clone()).await
             else {
                 tracing::warn!(
                     target: "offtray_server::backup",
@@ -268,10 +293,19 @@ mod tests {
         ));
         std::fs::create_dir(&dir).unwrap();
         for d in ["20261201T000000Z", "20261202T000000Z", "20261203T000000Z"] {
-            std::fs::create_dir(dir.join(format!("{PREFIX}{d}"))).unwrap();
+            let path = dir.join(format!("{PREFIX}{d}"));
+            std::fs::create_dir(&path).unwrap();
+            std::fs::write(path.join("manifest.hmac"), format!("{}\n", "a".repeat(128))).unwrap();
         }
         std::fs::write(dir.join(format!("{PREFIX}20261130T000000Z.otbk")), b"x").unwrap();
         std::fs::write(dir.join("unrelated.txt"), b"x").unwrap();
+        // Interruptions before and during the last write must not displace
+        // a completed backup or make the next run wait another day.
+        let partial = dir.join(format!("{PREFIX}20261203T040000Z"));
+        std::fs::create_dir(&partial).unwrap();
+        std::fs::write(partial.join("manifest.hmac"), b"abcd").unwrap();
+        let empty = dir.join(format!("{PREFIX}20261203T050000Z"));
+        std::fs::create_dir(&empty).unwrap();
         let now = Instant::parse("2026-12-03T06:00:00Z").unwrap();
         assert_eq!(
             wait_until_due(&dir, Duration::from_hours(24), now),
@@ -281,6 +315,8 @@ mod tests {
         let left: Vec<_> = entries(&dir).into_iter().map(|(t, _)| label(t)).collect();
         assert_eq!(left, vec!["20261203T000000Z", "20261202T000000Z"]);
         assert!(dir.join("unrelated.txt").exists());
+        assert!(partial.exists());
+        assert!(empty.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

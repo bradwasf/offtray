@@ -1,9 +1,9 @@
 # Live checks for the owner
 
-Everything below is built and passes its automated tests against fakes,
-emulators or in desktop browsers. None of it has been checked against a real
-provider, device or host. This page lists those checks in one place, in a
-sensible order, with the guide that has the exact steps.
+Start with the Mac checks and the providers you want to support at launch.
+The other sections cover optional features, other devices and publication.
+Automated checks use synthetic mail. They cannot establish that a real
+provider accepts an account or that a physical device receives a notification.
 
 When a check passes, record it in
 [`acceptance-matrix.md`](acceptance-matrix.md) (date, environment, what was
@@ -19,10 +19,13 @@ passed.
 
 Prerequisite for everything else.
 
-1. `make setup && make server`, then `make desktop` (development build, ad hoc
-   signed). Open the DMG from `apps/desktop/artifacts/`.
-2. Host mode: claim the server with the setup code, add a passkey on an HTTPS
-   origin if you use one, check Settings › Devices.
+1. [Install with Homebrew](getting-started/desktop-app.md#install-with-homebrew)
+   on a clean Apple Silicon Mac. Launch from Finder, choose This Mac and
+   check Settings › Devices. Host mode signs in automatically.
+2. Quit, upgrade and relaunch from the same shortcut. Verify the existing
+   test mailbox opens, Keychain access works and login settings survive.
+   Test removal after the other checks. On a standalone server, claim with
+   the setup code and try a passkey over private HTTPS.
 3. The person-only desktop checks in
    [`apps/desktop/README.md`](../apps/desktop/README.md#what-automation-verifies-and-what-it-does-not):
    window drags, native menus, notifications, launch at login, client mode
@@ -80,7 +83,8 @@ you intend to use, and once with the desktop app's bundled server:
 - Backups: take a backup to a recipient key (`offtray-server backup-key`,
   then `backup --recipient`) and restore it on a second machine
   ([`self-hosting/server.md`](self-hosting/server.md)). A restore signs
-  every device out.
+  every device out. The macOS to Linux container test restored two demo
+  accounts and 202 messages on one physical machine.
 
 ## 6. Publishing
 
@@ -88,13 +92,13 @@ These change what the public sees; do them when you decide to.
 
 - Website: enable GitHub Pages for the repository
   ([`development/website.md`](development/website.md#deploying-to-github-pages)).
-- Release signing: create the project signing key and add it to the
+- Homebrew only needs the reviewed formula on the default branch. Follow
+  the [formula checks](development/README.md#homebrew-packaging) before announcing it.
+- For optional prebuilt downloads, create the project signing key and add it to the
   `release` environment
   ([`security/verifying-releases.md`](security/verifying-releases.md#for-the-maintainer-setting-up-signing)).
 - Signed, notarized macOS builds need an Apple Developer ID and an App Store
   Connect API key in the `release` environment
   ([`apps/desktop/README.md`](../apps/desktop/README.md#packaging-and-signing)).
-- CI: the CI, Security and Pages workflows were removed from the repository
-  on 2026-12-12 until the first release. Restore them before it
-  (`git checkout 6c19321 -- .github/workflows/ci.yml .github/workflows/security.yml .github/workflows/pages.yml .github/codeql`),
-  then restore the required checks on `main`.
+- Confirm CI and Security pass on the pull request, including the Linux
+  deployment jobs. Then restore the required checks on `main`.

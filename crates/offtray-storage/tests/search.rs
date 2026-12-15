@@ -569,20 +569,25 @@ async fn paginates_with_a_keyset_cursor() {
 }
 
 #[tokio::test]
-async fn both_query_plans_give_the_same_answer() {
+async fn broad_search_preserves_order_across_bounded_and_full_walks() {
     let t = open_test_store().await;
     let (expected, expected_unread) = t
         .w(|tx| {
             let a = labels_account(tx, "a");
             let mut expected = HashSet::new();
             let mut unread = HashSet::new();
-            for i in 0..2400i64 {
+            // Interleave arrivals so rowids cannot stand in for message dates.
+            // The middle thread exceeds the bounded plan's 1,024-message limit.
+            for arrival in 0..2400i64 {
+                let i = (arrival * 997) % 2400;
+                let thread = if (600..1800).contains(&i) { 200 } else { i / 3 };
                 let in_trash = i % 10 == 0;
                 let is_unread = i % 3 == 0;
                 let m = msg(&format!("bulk{i}"))
-                    .thread(&format!("bulk-{}", i / 3))
+                    .thread(&format!("bulk-{thread}"))
                     .mailboxes(if in_trash { &["TRASH"] } else { &["INBOX"] })
                     .seen(!is_unread)
+                    .flagged(i == 1 || i == 2399)
                     .received(T + i * 1000)
                     .build();
                 let r = tx.messages().upsert(&a, &m, &UpsertOptions::default())?;
@@ -604,10 +609,12 @@ async fn both_query_plans_give_the_same_answer() {
             Ok((expected, unread))
         })
         .await;
-    // >= 2000 matches: the walking plan.
-    let (all, _) = collect_all(&t, text(&["bulkword"]), 100).await;
+    // Compare every page to a filter-only walk in the same mailbox.
+    let (all, _) = collect_all(&t, text(&["bulkword"]), 50).await;
+    let (ordered, _) = collect_all(&t, SearchFilter::default(), 50).await;
+    assert_eq!(all, ordered);
     assert_eq!(all.len(), all.iter().collect::<HashSet<_>>().len());
-    assert_eq!(all.into_iter().collect::<HashSet<_>>(), expected);
+    assert_eq!(all.iter().cloned().collect::<HashSet<_>>(), expected);
     let (u, _) = collect_all(
         &t,
         SearchFilter {
@@ -618,6 +625,19 @@ async fn both_query_plans_give_the_same_answer() {
     )
     .await;
     assert_eq!(u.into_iter().collect::<HashSet<_>>(), expected_unread);
+    // The newest window has exactly one matching conversation. With a
+    // limit of one, the older hit must still produce a next-page cursor.
+    let (sparse, pages) = collect_all(
+        &t,
+        SearchFilter {
+            starred: Some(true),
+            ..text(&["bulkword"])
+        },
+        1,
+    )
+    .await;
+    assert_eq!(pages, 2);
+    assert_eq!(sparse, [all[0].clone(), all[all.len() - 1].clone()]);
     // A rare term in the same store takes the collecting plan.
     let (rare, _) = collect_all(&t, text(&["item7"]), 100).await;
     assert_eq!(rare.len(), 1);

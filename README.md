@@ -18,9 +18,9 @@ no OAuth broker and no telemetry. You bring your own hosting.
 >   presets are `implemented`. Gmail and Microsoft accounts are part of the
 >   server, tested end to end against fake APIs, never against Google or
 >   Microsoft.
-> - There are no releases and no downloads. The only desktop builds are
->   ad hoc signed local development builds you make yourself (there is no
->   Apple Developer ID yet). On Linux the server builds and passes its tests
+> - There are no prebuilt downloads. The [Homebrew formula](Formula/offtray.rb)
+>   builds the sandboxed desktop app on your own Apple Silicon Mac.
+>   On Linux the server builds and passes its tests
 >   in CI (x86-64); nobody has run it as a service there yet.
 > - An independent security review found 0 Critical, 0 High, 4 Medium and
 >   5 Low issues. They were fixed, and the reviewer verified the fixes in two
@@ -33,10 +33,9 @@ no OAuth broker and no telemetry. You bring your own hosting.
 >   new fixes, and nothing at Medium or above is open
 >   ([report](docs/security/review-2026-12.md)). This is a review, not a
 >   formal audit.
-> - No continuous integration until the first release: the CI, Security and
->   Pages workflows were removed during development, and the same checks run
->   locally (`make check`) before each merge. The release workflow has never
->   run.
+> - CI and Security workflows are back in the repository. Their first
+>   runs after restoration still need verification. The separate binary
+>   release workflow has never run.
 >   What has and has not been tested is in the
 >   [acceptance matrix](docs/acceptance-matrix.md).
 > - Built and tested, not yet checked for real: the installable web app
@@ -92,7 +91,7 @@ with your certificate. Never expose the server to the public internet. See
 ## How it fits together
 
 ```text
- Mail providers (IMAP + SMTP, Gmail API)
+ Mail providers (IMAP + SMTP, Gmail API, Microsoft Graph)
             ^  outbound TLS only; hybrid post-quantum key exchange when the provider offers it
             |
  +----------+--------------------------------------------------+
@@ -196,15 +195,15 @@ Report vulnerabilities privately: [`SECURITY.md`](SECURITY.md).
 ## Footprint
 
 Measured on an Apple M5 Pro, macOS 27, release builds, synthetic demo data
-(2026-11-30 and 2026-12-01). These are measurements on that machine, not
-guarantees.
+(2026-11-30 and 2026-12-01, storage updated 2026-12-14). Timings vary by
+machine and mailbox.
 
 | What                                                          | Measured                                                                                |
 | ------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `offtray-server` binary, stripped, web UI embedded            | about 20 MB (19.8 MB measured earlier; 20,859,216 bytes for the build of 2026-11-30)    |
 | Idle server, two demo accounts, one open event stream         | 0.0 % CPU, 0 idle wakeups, about 12 MB memory footprint (about 26-29 MB RSS), 2 threads |
-| Storage benchmark, 100 000 messages: inbox page               | about 0.15 ms p95                                                                       |
-| Storage benchmark, 100 000 messages: search                   | 0.07 to 6.7 ms depending on the query                                                   |
+| Storage benchmark, 100 000 messages: inbox page               | 0.18 ms p95 for 50 conversations                                                        |
+| Storage benchmark, 100 000 messages: search                   | Median with coverage of 0.42 ms for a common word and 0.10 ms for a unique token        |
 | Desktop app with the real server bundled: `Offtray.app` / DMG | 31 MB / 15 MB                                                                           |
 
 The desktop app's idle footprint per process is in
@@ -267,7 +266,14 @@ the HTTPS address Tailscale shows under Settings > Hosting. Step by step:
 
 ![First-run setup: the step for reaching the server from other devices, light theme](docs/assets/screenshots/setup-remote-access-light.png)
 
-### c) Build the desktop app (local development build)
+### c) Install the Mac app with Homebrew
+
+The [desktop guide](docs/getting-started/desktop-app.md#install-with-homebrew)
+covers installation, Finder, upgrades and removal. Homebrew builds
+`Offtray.app` with the server inside it. Launch it with `offtray` or from
+Finder. No Apple Developer membership is required.
+
+### d) Build the desktop app manually
 
 ```sh
 make desktop
@@ -275,7 +281,7 @@ make desktop
 
 This builds the server, bundles it into an ad hoc signed `Offtray.app`, runs
 the app's smoke test and writes the app and a DMG under
-`apps/desktop/artifacts/`, labelled **local development build**. It runs only
+`apps/desktop/artifacts/`, labelled **Built from source**. It runs only
 on the Mac that built it; do not distribute it and do not work around
 Gatekeeper to run it elsewhere. Details:
 [`docs/getting-started/desktop-app.md`](docs/getting-started/desktop-app.md).
@@ -290,7 +296,7 @@ Gatekeeper to run it elsewhere. Details:
 | `crates/offtray-security`                        | Sessions, guards, passkeys, codes, secret stores, cryptographic helpers             |
 | `crates/offtray-mail`                            | MIME parsing, HTML sanitizer, threading, search parsing, MIME construction          |
 | `crates/offtray-tls`                             | TLS policy (Rustls + AWS-LC)                                                        |
-| `crates/offtray-provider-*`                      | Provider adapters: IMAP/SMTP, Gmail, mock (demo)                                    |
+| `crates/offtray-provider-*`                      | Provider adapters: IMAP/SMTP, Gmail, Microsoft Graph, mock (demo)                   |
 | `crates/offtray-contracts`, `crates/offtray-ipc` | Rust mirror of the HTTP contract and adapter traits; desktop stdio protocol         |
 | `crates/offtray-testkit*`                        | Conformance suite, fixture loaders, Gmail fake, IMAP/SMTP fake client (tests only)  |
 | `apps/web`                                       | React web UI served by the server                                                   |

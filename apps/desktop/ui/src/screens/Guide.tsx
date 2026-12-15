@@ -1,16 +1,35 @@
 import { Button } from '@offtray/ui';
 import { BookOpen, Container, Laptop, Server, Shield } from 'lucide-react';
+import { useState } from 'react';
 import { CopyCommand, Page, useBackend } from '../components';
-import type { Route, SetupState } from '../types';
+import type { DocsTopic, Route, SetupState } from '../types';
+
+function GuideLink({ topic, label }: { topic: DocsTopic; label: string }) {
+  const backend = useBackend();
+  const [failed, setFailed] = useState(false);
+  const open = async () => {
+    const opened = await backend.openDocs(topic).catch(() => false);
+    setFailed(!opened);
+  };
+  return (
+    <>
+      <Button size="sm" variant="ghost" icon={<BookOpen size={14} />} onClick={() => void open()}>
+        {label}
+      </Button>
+      {failed ? (
+        <p role="alert">Could not open the guide. Check your default browser and try again.</p>
+      ) : null}
+    </>
+  );
+}
 
 export function Guide({ state, go }: { state: SetupState; go: (r: Route) => void }) {
-  const backend = useBackend();
   const name = state.identity.name;
   const hasLocal = state.connections.some((c) => c.kind === 'local');
   return (
     <Page
-      title="You don't need a server yet"
-      lead={`${name} runs one private server for you, on a machine you control. Pick where; you can move later.`}
+      title="Where to run your server"
+      lead={`${name} uses one server on a machine you control. You can start on this Mac or connect to another computer.`}
       wide
     >
       <ol className="guide">
@@ -21,8 +40,7 @@ export function Guide({ state, go }: { state: SetupState; go: (r: Route) => void
           <div className="guide__body">
             <h2>This Mac</h2>
             <p>
-              Nothing to install. Syncs while this Mac is on and you are logged in. Good for one
-              computer, or to try {name}.
+              The app includes the server. Mail syncs while this Mac is awake and {name} is running.
             </p>
             {!hasLocal ? (
               <Button size="sm" variant="primary" onClick={() => go('local')}>
@@ -37,23 +55,32 @@ export function Guide({ state, go }: { state: SetupState; go: (r: Route) => void
             <Server size={18} />
           </span>
           <div className="guide__body">
-            <h2>
-              An always-on computer <span className="tag">In development</span>
-            </h2>
+            <h2>An always-on computer</h2>
             <p>
-              A Mac mini, a home server or a NAS runs the standalone <code>offtray-server</code>{' '}
-              binary, so mail syncs around the clock. One executable, no container needed. The first
-              standalone release is still being built; these are its commands:
+              For round-the-clock sync, install the standalone server from source on a Mac or Linux
+              host. After installation, create the encrypted store once and start the server.
             </p>
+            <GuideLink topic="server" label="Server installation guide" />
             <CopyCommand command="offtray-server init" label="create the data folder and keys" />
-            <CopyCommand
-              command="offtray-server run"
-              label="run the server (loopback only by default)"
-            />
+            <CopyCommand command="offtray-server run" label="run the server on this host" />
             <p className="muted">
-              At first run the server prints a one-time setup code on its own console. You enter it
-              once, on your first device.
+              Look for the one-time setup code in the terminal or, when running as a service, in{' '}
+              <code>setup-code.txt</code> in the data folder.
             </p>
+          </div>
+        </li>
+
+        <li className="guide__item">
+          <span className="guide__icon" aria-hidden="true">
+            <Container size={18} />
+          </span>
+          <div className="guide__body">
+            <h2>Docker Compose</h2>
+            <p>
+              On Linux, build the image from the project source. The Compose guide covers key
+              storage, startup and testing on your host.
+            </p>
+            <GuideLink topic="container" label="Container setup guide" />
           </div>
         </li>
 
@@ -64,46 +91,23 @@ export function Guide({ state, go }: { state: SetupState; go: (r: Route) => void
           <div className="guide__body">
             <h2>Reach it privately</h2>
             <p>
-              <strong>Tailscale Serve (recommended).</strong> Your devices reach the server over
-              your private tailnet, with a trusted HTTPS certificate and nothing exposed to the
-              internet. On the server:
+              Use Tailscale Serve or your own private HTTPS connection. If the server uses its
+              default port, run this command on the server machine with Tailscale installed.
             </p>
             <CopyCommand
-              command="tailscale serve --bg <port>"
-              label="publish the server's local port on your tailnet"
+              command="tailscale serve --bg http://127.0.0.1:8484"
+              label="share the default local port with your tailnet"
             />
-            <p className="muted">
-              Replace <code>&lt;port&gt;</code> with the port <code>offtray-server</code> listens
-              on, then register the <code>https://…ts.net</code> address in the server’s settings.
-            </p>
             <p>
-              <strong>Or your own HTTPS.</strong> Your reverse proxy, or the server’s built-in TLS
-              listener with your certificate. Never expose it over plain HTTP.
+              Register the exact HTTPS address in Settings › Hosting. Keep the server off the public
+              internet.
             </p>
-          </div>
-        </li>
-
-        <li className="guide__item guide__item--planned">
-          <span className="guide__icon" aria-hidden="true">
-            <Container size={18} />
-          </span>
-          <div className="guide__body">
-            <h2>
-              Container image <span className="tag">Planned</span>
-            </h2>
-            <p>Not available yet. The standalone binary needs no container.</p>
+            <GuideLink topic="remote-access" label="Private access guide" />
           </div>
         </li>
       </ol>
 
-      <div className="actions actions--split">
-        <Button
-          variant="ghost"
-          icon={<BookOpen size={14} />}
-          onClick={() => void backend.openDocs('remote-access')}
-        >
-          Read: docs/architecture/ARCHITECTURE.md · Remote access
-        </Button>
+      <div className="actions">
         <Button onClick={() => go('remote')}>I have a server address</Button>
       </div>
     </Page>

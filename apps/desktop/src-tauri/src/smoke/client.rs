@@ -18,6 +18,7 @@ use offtray_desktop_core::connection::{self, ServerMode, SetupState};
 use offtray_desktop_core::identity;
 use serde_json::json;
 use tauri::AppHandle;
+use tauri::webview::cookie::Cookie;
 use zeroize::Zeroizing;
 
 use crate::automation::{Checks, is, num, page, wait_for};
@@ -206,7 +207,7 @@ pub async fn run(app: &AppHandle, shared: &Shared, c: &mut Checks) -> Result<(),
         "client.cookiesNotShared",
         remote_after.len() == 1
             && local_cookies.len() == 1
-            && remote_after.first() != local_cookies.first(),
+            && remote_after.first().map(Cookie::value) != local_cookies.first().map(Cookie::value),
         format!(
             "remote store after sign-in: {} session cookie(s), different from the local server's",
             remote_after.len()

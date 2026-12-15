@@ -5,11 +5,59 @@ of an Offtray server. It does not have a mail engine of its own; it either
 runs `offtray-server` on this Mac or connects to one you host elsewhere.
 
 > [!IMPORTANT]
-> There is no downloadable app. Without an Apple Developer ID, the only builds
-> are **ad hoc signed local development builds** that run on the Mac that
-> built them. The real `offtray-server` is bundled by default, the App Sandbox
-> is on, and the app's automated checks run against the real server; what
-> they cannot verify is listed [below](#what-has-not-been-verified).
+> Offtray is pre-release. Use demo data or a dedicated test mailbox.
+> The app is built and signed locally on your Mac. Keep Gatekeeper enabled
+> and do not redistribute the resulting bundle.
+
+## Install with Homebrew
+
+You need Apple Silicon, macOS 14 or later, the Xcode Command Line Tools
+(`xcode-select --install` if missing) and Homebrew. Homebrew installs the build
+dependencies and compiles the app and server. Allow several minutes and
+several GB of temporary disk space. No paid Apple account is needed.
+
+The [formula](../../Formula/offtray.rb) lives in the Offtray repository.
+These public install commands apply once the formula is on its default branch.
+The explicit URL tells Homebrew which repository to use as the tap.
+
+```sh
+brew tap bradwasf/offtray https://github.com/bradwasf/offtray.git
+brew install bradwasf/offtray/offtray
+offtray --link
+offtray
+```
+
+Review the formula before accepting Homebrew's trust prompt. The optional
+`offtray --link` adds a shortcut in your home **Applications** folder.
+It follows upgrades and refuses to overwrite an existing app. Open it
+in Finder or run `offtray` again. Choose **This Mac** to run the bundled
+server automatically. No browser, separate service or `brew services`
+command is required.
+
+**Updates.** Back up first and quit Offtray from the menu bar. Closing
+the window can leave it running. In **This Mac** mode, the first launch of
+this version upgrades the local database to schema 10. Earlier versions
+cannot reopen it. Keep the pre-upgrade backup if you need to go back.
+Then run
+
+```sh
+brew update
+brew upgrade bradwasf/offtray/offtray
+offtray
+```
+
+The app says “Built from source”. Homebrew tracks the source
+snapshot separately from the app version. macOS may ask again for access
+to the login Keychain or app container after a rebuild. Check the requesting
+app before approving. Confirm your accounts and settings are intact and
+check Open at Login if you enabled it. If access fails, keep the existing
+data and keys while investigating.
+
+**Removal.** Use **Stop and unregister** in Settings, quit, then run
+`brew uninstall bradwasf/offtray/offtray` and `brew untap bradwasf/offtray`.
+Remove just the shortcut you created in Finder. The encrypted mail store
+and Keychain items remain unless you explicitly
+[remove local data](#uninstall-and-remove-data) before uninstalling.
 
 ## Two modes
 
@@ -92,10 +140,12 @@ paths remapped and verified) and then `apps/desktop/scripts/build.sh` with that
 server. The build bundles the real server as the app's sidecar (signed with
 the App Sandbox `inherit` entitlement), remaps build paths in the app too and
 fails if the bundle contains the home directory, user name or repository path,
-signs ad hoc, runs the app's smoke test with the real server (46 checks in a
+signs ad hoc, runs the app's smoke test with the real server (53 checks in a
 sandboxed build) and writes `Offtray-<version>-arm64-dev/Offtray.app`,
 `Offtray-<version>-arm64-dev.dmg` and its `.sha256` to `apps/desktop/artifacts/`.
-`build.sh --stub` bundles the protocol stub instead, for development.
+For just the application, run `apps/desktop/scripts/build.sh --app-only`.
+This keeps local signing, the sandbox and the smoke test and skips the disk
+image. `build.sh --stub` bundles the protocol stub for development.
 
 To work on the app, `make desktop-dev` runs it without bundling: a debug,
 unsandboxed build (`tauri dev`) around a debug real server with the web UI,
@@ -112,8 +162,8 @@ the app about 27 MB, `offtray-server` about 13 MB, WebKit's page process about
 UI. These are measurements on one machine, not guarantees; the full tables
 are in [`apps/desktop/README.md`](../../apps/desktop/README.md).
 
-A local development build is labelled as such in the About panel and in
-Settings. Do not distribute it, and do not work around Gatekeeper or
+The About panel and Settings identify a locally signed build as “Built from
+source”. Do not distribute it, and do not work around Gatekeeper or
 quarantine to run it on another Mac. Signed, notarized builds need an Apple
 Developer ID and an App Store Connect API key or a `notarytool` Keychain
 profile (never an Apple ID password; see
@@ -168,7 +218,8 @@ app.
    explicit confirmation): it stops the server and deletes `server/`, `logs/`,
    the two Keychain keys and the stored secrets. Mail at your providers is
    never touched.
-3. Move the app to the Trash.
+3. For a manual build, move the app to the Trash. For Homebrew, use the
+   [removal instructions](#install-with-homebrew).
 4. Revoke the app passwords or OAuth grants you created for Offtray at your
    providers if you will not use them again.
 
