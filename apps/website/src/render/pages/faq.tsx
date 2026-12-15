@@ -5,10 +5,10 @@ import { Out, PageHeader } from '../ui';
 
 function Q({ id, q, children }: { id: string; q: string; children: ReactNode }) {
   return (
-    <section className="faq__item" aria-labelledby={id}>
-      <h2 id={id}>{q}</h2>
+    <details className="faq__item" id={id}>
+      <summary>{q}</summary>
       {children}
-    </section>
+    </details>
   );
 }
 
@@ -24,7 +24,7 @@ export function Faq({ ctx }: { ctx: Ctx }) {
     .map((p) => `${providerName(p)} (${p.adapter})`);
   return (
     <div className="container container--narrow">
-      <PageHeader eyebrow="FAQ" title="Questions, answered plainly" />
+      <PageHeader eyebrow="FAQ" title="Common questions" />
       <div className="faq">
         <Q id="what" q={`Is ${name} a mail provider or a mail server?`}>
           <p>

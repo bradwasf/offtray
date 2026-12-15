@@ -17,11 +17,8 @@ export function Docs({ ctx }: { ctx: Ctx }) {
   const name = site.identity.displayName;
   return (
     <div className="container">
-      <PageHeader eyebrow="Documentation" title="Documentation and source">
-        <p>
-          The documentation lives with the code on GitHub and describes what the code does today.
-          Anything not built yet is labelled planned; anything not verified is labelled as such.
-        </p>
+      <PageHeader eyebrow="Documentation" title="Guides and reference">
+        <p>Set up {name}, connect your first mailbox or run a server on your own hardware.</p>
       </PageHeader>
 
       <section className="section" aria-labelledby="sections">

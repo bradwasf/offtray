@@ -9,21 +9,18 @@ export function Providers({ ctx }: { ctx: Ctx }) {
   const liveTested = providers.filter((p) => p.status === 'live-tested').length;
   return (
     <div className="container">
-      <PageHeader eyebrow="Providers" title="Supported providers, with honest statuses">
+      <PageHeader eyebrow="Providers" title="Mail providers">
         <p>
-          {site.identity.displayName} syncs your mail over IMAP and SMTP, the Gmail API or Microsoft
-          Graph. Demo mode uses a mock provider. This page is generated from{' '}
-          <Out href={site.repo(PROVIDERS_DOC)}>the provider documentation</Out> when the site is
-          built.
+          Check how each account connects and what you can do with it. See the{' '}
+          <Out href={site.repo(PROVIDERS_DOC)}>provider guides</Out> for setup instructions.
         </p>
       </PageHeader>
 
       {liveTested === 0 ? (
         <Callout icon={TriangleAlert} tone="warning" title="No provider has been tested live yet">
           <p>
-            Presets were checked against each provider’s own help pages, and the adapters pass a
-            shared conformance suite against in-process protocol fakes. That is all. Expect
-            surprises with real servers, and please report them.
+            We’ve checked setup instructions against provider documentation and tested syncing with
+            simulated services. Use a dedicated test mailbox during the beta.
           </p>
         </Callout>
       ) : null}

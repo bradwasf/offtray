@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type BuildResult, buildSite } from '../src/build';
 import { checkOutput, markdownAnchors } from '../src/check/output';
 import { loadIdentity, readRepoFile } from '../src/data/repo';
-import { THEME_SCRIPT, sha256Source } from '../src/render/csp';
+import { SITE_SCRIPT, sha256Source } from '../src/render/csp';
 import { MAKE_TARGETS } from '../src/render/pages/download';
 import { NAV } from '../src/render/layout';
 
@@ -43,6 +43,16 @@ describe('built site', () => {
     expect(out.filter((f) => f.endsWith('.css'))).toHaveLength(1);
   });
 
+  it('includes the local social preview image for each page', () => {
+    expect(files(result.outDir)).toContain('share.jpg');
+    for (const file of result.pages) {
+      const html = readFileSync(join(result.outDir, file), 'utf8');
+      expect(html).toContain(
+        `property="og:image" content="${loadIdentity().websiteUrl}/share.jpg"`,
+      );
+    }
+  });
+
   it('references other origins only from anchors (independent of the checker)', () => {
     for (const file of files(result.outDir).filter((f) => f.endsWith('.html'))) {
       const html = readFileSync(join(result.outDir, file), 'utf8');
@@ -57,6 +67,15 @@ describe('built site', () => {
           expect(canonical[1]?.startsWith(`${own}/`)).toBe(true);
           continue;
         }
+        // Social previews may name only this page and our bundled image.
+        const preview = (tag[2] ?? '').match(
+          /^\s+property="og:(image|url)"\s+content="([^"]*)"\/?$/,
+        );
+        if (tag[1]?.toLowerCase() === 'meta' && preview) {
+          const target = preview[1] === 'image' ? 'share.jpg' : file.replace(/index\.html$/, '');
+          expect(preview[2]).toBe(`${loadIdentity().websiteUrl}/${target}`);
+          continue;
+        }
         // An SVG namespace is an identifier, never fetched.
         const attrs = (tag[2] ?? '').replace(/\sxmlns="http:\/\/www\.w3\.org\/2000\/svg"/, '');
         expect(`${file}: <${tag[1]}${attrs}>`).not.toMatch(
@@ -69,12 +88,12 @@ describe('built site', () => {
     expect(readFileSync(join(result.outDir, css), 'utf8')).not.toMatch(/https?:|\/\/[a-z]/i);
   });
 
-  it('allows exactly the theme script by hash in every page', () => {
-    const hash = sha256Source(THEME_SCRIPT);
+  it('allows exactly the site script by hash in every page', () => {
+    const hash = sha256Source(SITE_SCRIPT);
     for (const page of result.pages) {
       const html = readFileSync(join(result.outDir, page), 'utf8');
       expect(html).toContain(`script-src ${hash.replace(/'/g, '&#x27;')}`);
-      expect(html).toContain(`<script>${THEME_SCRIPT}</script>`);
+      expect(html).toContain(`<script>${SITE_SCRIPT}</script>`);
       expect(html).not.toMatch(/unsafe-inline|unsafe-eval/);
     }
   });

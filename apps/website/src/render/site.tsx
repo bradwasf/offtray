@@ -26,7 +26,7 @@ export function pages(site: SiteData): PageDef[] {
   return [
     {
       path: '',
-      title: 'own the client, own the data, keep your providers',
+      title: 'Private email for Mac',
       description: `${name} is an open-source, self-hosted email client and sync engine: your mail stays with your providers, an encrypted copy stays on a machine you control.`,
       render: (ctx) => <Home ctx={ctx} />,
     },

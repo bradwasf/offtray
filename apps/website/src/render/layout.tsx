@@ -1,7 +1,7 @@
-import { CodeXml, Moon, Sun } from 'lucide-react';
+import { ArrowUpRight, Menu, Moon, Sun } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { SiteData } from '../data/site';
-import { THEME_SCRIPT, contentSecurityPolicy } from './csp';
+import { SITE_SCRIPT, contentSecurityPolicy } from './csp';
 import { Icon, Out } from './ui';
 
 /** What every page gets: the build-time data and a helper for internal links. */
@@ -31,11 +31,10 @@ export const NAV: readonly NavItem[] = [
 export function Wordmark({ name }: { name: string }) {
   return (
     <span className="wordmark">
-      <span aria-hidden="true">
-        {name.toLowerCase()}
-        <span className="wordmark__dot" />
-      </span>
-      <span className="visually-hidden">{name}</span>
+      <svg aria-hidden="true" viewBox="0 0 32 30" width="32" height="30" fill="currentColor">
+        <path d="M0 8 16 0l16 8-16 8Z M0 12l16 8 16-8v5l-16 8L0 17Z" />
+      </svg>
+      {name}
     </span>
   );
 }
@@ -58,6 +57,17 @@ export function Layout({
   const fullTitle = path === '' ? `${name}: ${title}` : `${title} · ${name}`;
   const canonical = identity.websiteUrl ? `${identity.websiteUrl}/${path}` : undefined;
   const released = ctx.site.changelog.latestRelease;
+  const links = (
+    <ul>
+      {NAV.filter((item) => item.path !== 'download/').map((item) => (
+        <li key={item.path}>
+          <a href={ctx.href(item.path)} aria-current={item.path === path ? 'page' : undefined}>
+            {item.label}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <html lang="en">
       <head>
@@ -70,11 +80,22 @@ export function Layout({
         <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
         <title>{fullTitle}</title>
         <meta name="description" content={description} />
-        {canonical ? <link rel="canonical" href={canonical} /> : null}
+        {canonical ? (
+          <>
+            <link rel="canonical" href={canonical} />
+            <meta property="og:type" content="website" />
+            <meta property="og:title" content={fullTitle} />
+            <meta property="og:description" content={description} />
+            <meta property="og:url" content={canonical} />
+            <meta property="og:image" content={`${identity.websiteUrl}/share.jpg`} />
+            <meta property="og:image:alt" content={`${name} — Private email for Mac`} />
+            <meta name="twitter:card" content="summary_large_image" />
+          </>
+        ) : null}
         <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
         <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
         <link rel="stylesheet" href="/site.css" />
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: SITE_SCRIPT }} />
       </head>
       <body>
         <a className="skip-link" href="#main">
@@ -86,42 +107,37 @@ export function Layout({
               <Wordmark name={name} />
             </a>
             <nav className="site-nav" aria-label="Main">
-              <ul>
-                {NAV.map((item) => (
-                  <li key={item.path}>
-                    <a
-                      href={ctx.href(item.path)}
-                      aria-current={item.path === path ? 'page' : undefined}
-                    >
-                      {item.label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
+              {links}
+              <div className="site-header__tools">
+                <button
+                  type="button"
+                  id="theme-toggle"
+                  className="icon-link"
+                  hidden
+                  aria-label="Switch theme"
+                >
+                  <span className="theme-icon theme-icon--to-light">
+                    <Icon icon={Sun} size={18} />
+                  </span>
+                  <span className="theme-icon theme-icon--to-dark">
+                    <Icon icon={Moon} size={18} />
+                  </span>
+                </button>
+                <a
+                  className="nav-download"
+                  href={ctx.href('download/')}
+                  aria-current={path === 'download/' ? 'page' : undefined}
+                >
+                  Download <Icon icon={ArrowUpRight} size={15} />
+                </a>
+                <details className="mobile-menu">
+                  <summary aria-label="Menu">
+                    <Icon icon={Menu} size={22} />
+                  </summary>
+                  {links}
+                </details>
+              </div>
             </nav>
-            <div className="site-header__tools">
-              <a
-                className="icon-link"
-                href={identity.repositoryUrl}
-                aria-label="Source code on GitHub"
-              >
-                <Icon icon={CodeXml} size={18} />
-              </a>
-              <button
-                type="button"
-                id="theme-toggle"
-                className="icon-link"
-                hidden
-                aria-label="Switch theme"
-              >
-                <span className="theme-icon theme-icon--to-light">
-                  <Icon icon={Sun} size={18} />
-                </span>
-                <span className="theme-icon theme-icon--to-dark">
-                  <Icon icon={Moon} size={18} />
-                </span>
-              </button>
-            </div>
           </div>
         </header>
         <main id="main" tabIndex={-1}>
@@ -156,10 +172,7 @@ export function Layout({
               </ul>
             </nav>
             <p className="site-footer__privacy">
-              <strong>No tracking.</strong> This site is static pages only: no cookies, no
-              analytics, no forms and nothing loaded from other servers. It never sees your mail,
-              your server or your accounts. If you use the theme switch, your choice is kept in this
-              browser only.
+              No cookies or analytics. Your theme preference stays in this browser.
             </p>
           </div>
         </footer>

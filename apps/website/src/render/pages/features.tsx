@@ -35,16 +35,14 @@ export function Features({ ctx }: { ctx: Ctx }) {
   const name = site.identity.displayName;
   return (
     <div className="container">
-      <PageHeader eyebrow="Features" title="A mail client that stays out of your way">
+      <PageHeader eyebrow="Features" title="Inside the inbox">
         <p>
-          Dense, quiet and fast to drive from the keyboard, with dark, OLED and light themes.
-          Everything below runs today against synthetic data and protocol fakes; what has and has
-          not been verified against real providers is on the{' '}
-          <a href={ctx.href('providers/')}>providers page</a>.
+          Manage multiple accounts, schedule replies and find mail from the keyboard. These previews
+          use demo data. <a href={ctx.href('providers/')}>Check provider support</a>.
         </p>
       </PageHeader>
 
-      <Feature id="inbox" title="An inbox you finish" shot="inbox">
+      <Feature id="inbox" title="One view across accounts" shot="inbox">
         <p>
           Conversations from every account in one list, or one account at a time.{' '}
           <strong>Done</strong> is the provider’s archive: it never deletes, and where a provider
@@ -75,7 +73,7 @@ export function Features({ ctx }: { ctx: Ctx }) {
         </p>
       </Feature>
 
-      <Feature id="hostile-mail" title="Hostile mail stays harmless" shot="newsletter">
+      <Feature id="hostile-mail" title="A sandbox for each message" shot="newsletter">
         <p>
           Every message is treated as hostile, even from people you know. HTML is sanitized on the
           server with a strict allowlist and rendered only inside a sandboxed frame with no scripts,
