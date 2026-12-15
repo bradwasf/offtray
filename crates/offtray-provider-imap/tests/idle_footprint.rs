@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::{Profile, cancel};
-use offtray_contracts::provider::ProviderAdapter;
+use offtray_contracts::provider::{ChangeWait, ProviderAdapter};
 
 /// CPU seconds (user + system) of this process, from `ps`.
 fn cpu_seconds() -> f64 {
@@ -55,6 +55,13 @@ async fn parked_idle_costs_essentially_nothing() {
     let h = harness!(Profile::full());
     let adapter = Arc::new(h.connected().await);
     let token = cancel();
+    // The first call opens the listener and requests a catch-up sync.
+    // The next call parks on that connection.
+    assert_eq!(
+        adapter.wait_for_changes(&token).await.unwrap(),
+        ChangeWait::Changed
+    );
+    assert_eq!(h.commands("IDLE").await.len(), 0);
     let waiter = {
         let adapter = Arc::clone(&adapter);
         let token = token.clone();
@@ -63,7 +70,7 @@ async fn parked_idle_costs_essentially_nothing() {
     // Let the IDLE connection settle.
     tokio::time::sleep(Duration::from_secs(2)).await;
     let before_log = h.all_commands().await.len();
-    let idles_before = h.commands("IDLE").await.len();
+    assert_eq!(h.commands("IDLE").await.len(), 1);
     let cpu_before = cpu_seconds();
     let started = Instant::now();
     tokio::time::sleep(Duration::from_secs(secs)).await;
@@ -71,7 +78,6 @@ async fn parked_idle_costs_essentially_nothing() {
     let cpu = cpu_seconds() - cpu_before;
     let after_log = h.all_commands().await.len();
     assert!(!waiter.is_finished(), "the wait ended without a change");
-    assert_eq!(idles_before, 1);
     // Only the harness's own command-log reads touch the fake; the adapter
     // sent nothing while parked.
     assert_eq!(after_log, before_log, "commands were issued while parked");

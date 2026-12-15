@@ -21,8 +21,8 @@ engineers' uncommitted changes.
 **Continuous integration.** The original CI and Security workflows ran on
 2026-12-01. The restored versions include Homebrew and website checks.
 Same-repository pull requests and manual CI runs include Linux deployment
-checks. A local pass does not establish
-a GitHub-hosted run. The binary release workflow remains separate.
+checks. Each pull request shows its hosted results. The binary release
+workflow remains separate.
 
 ## Build and code quality
 
@@ -34,7 +34,7 @@ a GitHub-hosted run. The binary release workflow remains separate.
 | TypeScript checks              | `pnpm typecheck && pnpm lint && pnpm format:check`                                | `PASS` | Clean on 2026-12-14.                                                                                                                                                                                       | M5/macOS 27     |
 | TypeScript unit tests          | `pnpm test`                                                                       | `PASS` | 476 passed across seven packages, 2026-12-14.                                                                                                                                                              | M5/macOS 27     |
 | Web UI end to end (fake API)   | `make e2e`: Playwright in Chromium and WebKit                                     | `PASS` | 253 passed on 2026-12-14. WebKit lacks a virtual authenticator and skipped the passkey test.                                                                                                               | M5/macOS 27     |
-| Real server end to end         | `make e2e-server`: the real binary in Chromium and WebKit                         | `PASS` | 96 passed in Chromium and WebKit (lead, 2026-12-02, `20794a3`)                                                                                                                                             | M5/macOS 27, CI |
+| Real server end to end         | `make e2e-server`: the real binary in Chromium and WebKit                         | `PASS` | All 102 cases passed in Chromium and WebKit against the updated server on 2026-12-14.                                                                                                                      | M5/macOS 27     |
 | Contract drift                 | `openapi.json` and `examples.json` match the Zod source                           | `PASS` | `openapi:check` exit 0 (lead, 2026-12-02, `20794a3`)                                                                                                                                                       | M5/macOS 27     |
 | Rust mirror of contract        | golden, schema, negative and route tests                                          | `PASS` | `crates/offtray-contracts/tests`, part of the workspace run                                                                                                                                                | M5/macOS 27     |
 | Fixtures reproducible          | `SHA256SUMS` matches the packs                                                    | `PASS` | `shasum -a 256 -c SHA256SUMS` in `fixtures/` (docs run, 5 OK)                                                                                                                                              | M5/macOS 27     |
@@ -42,7 +42,7 @@ a GitHub-hosted run. The binary release workflow remains separate.
 | Secret and personal-data audit | `bash scripts/secret-audit.sh` reports no findings                                | `PASS` | no findings over history and tree (lead, 2026-12-02, `20794a3`)                                                                                                                                            | M5/macOS 27, CI |
 | Third-party notices            | `THIRD_PARTY_NOTICES.md` exists and is current                                    | `PASS` | Current on 2026-12-14. The check counted 350 crates and 49 npm packages.                                                                                                                                   | M5/macOS 27     |
 | Release build path check       | `make server` finds no home directory, user name or repository path in the binary | `PASS` | `build-release: clean`, all counts 0 (docs run of `make server`)                                                                                                                                           | M5/macOS 27     |
-| Documentation links            | `node scripts/check-links.mjs` exits 0                                            | `PASS` | 393 links in 104 files passed on 2026-12-14.                                                                                                                                                               | M5/macOS 27     |
+| Documentation links            | `node scripts/check-links.mjs` exits 0                                            | `PASS` | 392 links in 104 files passed on 2026-12-14.                                                                                                                                                               | M5/macOS 27     |
 | CI                             | GitHub starts checks on pull requests                                             | `PASS` | GitHub started the restored CI and Security workflows on 2026-12-14. Check the pull request for each job’s result.                                                                                         | CI              |
 
 ## Security

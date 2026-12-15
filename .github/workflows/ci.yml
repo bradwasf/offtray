@@ -72,6 +72,12 @@ jobs:
       # --no-fail-fast: one run reports every failing test binary.
       - name: cargo test
         run: cargo test --workspace --locked --no-fail-fast
+      # The full three-minute idle measurement is opt-in locally. Exercise
+      # the listener and check for unexpected commands in a shorter window.
+      - name: Verify that IMAP IDLE stays parked
+        env:
+          OFFTRAY_IDLE_SECS: '15'
+        run: cargo test --workspace --locked --test idle_footprint -- --ignored --nocapture
 
   typescript:
     name: typescript

@@ -53,10 +53,10 @@ history.
 Local verification on 2026-12-14 passed 1,460 Rust tests and 476
 TypeScript unit tests. The workspace skipped 66 Rust cases, including
 capability-specific cases and opt-in measurements. The web UI passed 253
-browser tests with one WebKit virtual-passkey skip. The website passed
-82 browser tests. The Homebrew app passed all 53 host and 24 client
-checks with synthetic mail. See the [acceptance matrix](acceptance-matrix.md)
-for the environments and remaining checks.
+browser tests with one WebKit virtual-passkey skip. All 102 real-server
+browser tests and all 82 website browser tests passed. The Homebrew app
+passed all 53 host and 24 client checks with synthetic mail. See the
+[acceptance matrix](acceptance-matrix.md) for the environments and remaining checks.
 
 ## Measurements
 

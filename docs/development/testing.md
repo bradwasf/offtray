@@ -36,8 +36,9 @@ pushes to main. The first runs in December found issues in Mark unread and
 IMAP push, tests sensitive to host speed, and a Linux-only lint. After a pause
 the workflows have been restored, with a Homebrew install and smoke test and
 website browser tests. Same-repository pull requests and manual runs also
-test Compose on Linux arm64 and amd64 and the systemd unit on Ubuntu. The [acceptance matrix](../acceptance-matrix.md)
-tracks observed results separately from workflow definitions.
+test Compose on Linux arm64 and amd64 and the systemd unit on Ubuntu.
+The Rust jobs check IMAP IDLE for 15 seconds. For the full three-minute
+measurement, run `cargo test -p offtray-provider-imap --test idle_footprint -- --ignored --nocapture`.
 
 ## Layers
 
