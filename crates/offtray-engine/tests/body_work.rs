@@ -27,6 +27,7 @@ use offtray_contracts::ids::MessageId;
 use offtray_contracts::provider::{Clock, ProviderIdentity, ProviderMessageFlags};
 use offtray_engine::{BodyStage, BodyWorkHook, OVERRUN_RETRY_AFTER};
 use offtray_provider_mock::{CustomDataset, CustomMessage, DatasetSpec, Location};
+use tokio::sync::oneshot;
 
 /// Counts jobs per (stage, message) and sleeps for the slow ones.
 #[derive(Debug, Default)]
@@ -36,12 +37,21 @@ struct Hook {
     /// Every parse is slow (prefetch test).
     slow_parse: Mutex<bool>,
     delay: Mutex<Duration>,
+    /// Pause a single sanitizer so a concurrent overrun can commit first.
+    pause: Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>,
 }
 
 impl BodyWorkHook for Hook {
     fn before(&self, stage: BodyStage, message: &MessageId) {
         let key = (format!("{stage:?}"), message.as_str().to_owned());
         *self.counts.lock().unwrap().entry(key).or_default() += 1;
+        if stage == BodyStage::Sanitize {
+            let pause = self.pause.lock().unwrap().take();
+            if let Some((started, resume)) = pause {
+                started.send(()).unwrap();
+                resume.blocking_recv().unwrap();
+            }
+        }
         let slow = match stage {
             BodyStage::Sanitize => self.slow.lock().unwrap().contains(message.as_str()),
             BodyStage::Parse => *self.slow_parse.lock().unwrap(),
@@ -365,6 +375,56 @@ async fn a_retry_that_overruns_again_restarts_the_cool_down() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_successful_retry_cannot_clear_a_new_overrun_in_the_other_mode() {
+    let hook = Arc::new(Hook::default());
+    *hook.delay.lock().unwrap() = Duration::from_millis(1_200);
+    let (h, ids) = setup(&hook, Duration::from_millis(300), &["race"], false).await;
+    let m = ids[0].clone();
+    hook.slow.lock().unwrap().insert(m.as_str().to_owned());
+    overrun_then_fallback(&h, &m).await;
+    let expired = block_of(&h, &m).await.unwrap();
+    hook.slow.lock().unwrap().clear();
+    h.clock.advance(OVERRUN_RETRY_AFTER);
+
+    // Hold the remote-images retry after it reads the expired block.
+    let (started, running) = oneshot::channel();
+    let (resume, paused) = oneshot::channel();
+    *hook.pause.lock().unwrap() = Some((started, paused));
+    let engine = Arc::clone(&h.engine);
+    let id = m.clone();
+    let retry = tokio::spawn(async move { engine.message_body(&id, true).await });
+    tokio::time::timeout(Duration::from_secs(5), running)
+        .await
+        .unwrap()
+        .unwrap();
+
+    // Commit the same write a second flight makes on overrun, without
+    // relying on the order of two nearly simultaneous wall-clock timeouts.
+    let id = m.clone();
+    assert!(
+        h.store
+            .transaction(move |tx| {
+                tx.messages()
+                    .set_render_block(&id, expired.sanitizer_version, expired.stage)
+            })
+            .await
+            .unwrap()
+    );
+    resume.send(()).unwrap();
+    let body = retry.await.unwrap().unwrap();
+    assert_eq!(body.notice, None);
+    assert!(body.remote_images_loaded);
+    assert_eq!(block_of(&h, &m).await.unwrap().recorded_at, h.clock.now());
+    for remote in [false, true] {
+        let body = h.engine.message_body(&m, remote).await.unwrap();
+        assert_eq!(body.notice, Some(BodyNotice::TooExpensive));
+        assert!(body.html.is_none());
+    }
+    assert_eq!(hook.count("Sanitize", &m), 2);
+    h.engine.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_parse_overrun_from_prefetch_is_retried_by_an_open_after_the_cool_down() {
     let hook = Arc::new(Hook::default());
     *hook.delay.lock().unwrap() = Duration::from_millis(900);
@@ -381,6 +441,9 @@ async fn a_parse_overrun_from_prefetch_is_retried_by_an_open_after_the_cool_down
     *hook.slow_parse.lock().unwrap() = false;
     let body = h.engine.message_body(&m, false).await.unwrap();
     assert_eq!(body.notice, Some(BodyNotice::TooExpensive));
+    let headers = h.engine.raw_headers(&m).await.unwrap();
+    assert!(headers.headers.contains("Subject: parsed"));
+    assert!(!headers.headers.contains("parsed body"));
     assert_eq!(hook.count("Parse", &m), 1);
 
     h.clock.advance(OVERRUN_RETRY_AFTER);
