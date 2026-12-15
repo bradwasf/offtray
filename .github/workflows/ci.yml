@@ -260,11 +260,13 @@ jobs:
           "$app/Contents/MacOS/Offtray" --smoke-test --smoke-profile real >"$report"
           jq -e '.result == "pass" and .sandboxed and .profile == "real" and .passed > 0 and .failed == 0' "$report"
 
-  # Manual dispatch exercises both Linux images without a release tag or
-  # write access to the package registry.
+  # Run deployment checks on same-repository PRs and manual dispatches.
+  # Use disposable hosted runners, synthetic data and no registry writes.
   container:
     name: Compose smoke test (${{ matrix.runner }})
-    if: github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     strategy:
       fail-fast: false
       matrix:
@@ -283,7 +285,9 @@ jobs:
   # These operations are confined to a disposable GitHub-hosted VM.
   systemd:
     name: Linux service smoke test
-    if: github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:

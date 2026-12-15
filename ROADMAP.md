@@ -34,7 +34,7 @@ What stands between the code and a first public release:
   real authenticator, and the web app on a real iPhone and iPad
   ([`docs/live-testing.md`](docs/live-testing.md)).
 - **Verify the restored CI and Security workflows** on GitHub and require
-  the passing checks on main. Run manual CI to test Compose and systemd.
+  the passing checks on main. Include the Compose and systemd jobs.
   Publish the reviewed formula with the source. The binary release workflow
   is optional for this path.
 - **Website** deployed from GitHub Pages with links to the release.

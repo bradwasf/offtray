@@ -54,7 +54,7 @@ The end-to-end suite against the real server binary is
 
 Run the checks locally and list the results in your pull request. The CI
 and Security workflows also cover pull requests when Actions is enabled.
-Manual CI runs additionally exercise Linux containers and systemd.
+Same-repository pull requests and manual CI runs also exercise Linux containers and systemd.
 
 ## Conventions
 

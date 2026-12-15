@@ -1,7 +1,7 @@
 # Implementation status
 
 Public-safe record of what exists, the evidence for it, and what is next.
-Last updated 2026-12-14 (`release-prep/code-side`). Gate-by-gate evidence is in
+Last updated 2026-12-14 (`packaging/homebrew-mac`). Gate-by-gate evidence is in
 [`acceptance-matrix.md`](acceptance-matrix.md). Statuses there: `PASS`
 (evidence exists), `FAIL`, `NOT RUN`, `BLOCKED`. A mocked or emulated check is
 never recorded as a live or hardware `PASS`.
@@ -36,7 +36,7 @@ history.
 | Real-server end-to-end suite (`tests/e2e`)                                          | Implemented: the real binary in Chromium and WebKit                                                                                                                                                                                                                                                                                                                                                                                                               | 96 passed (lead, 2026-12-02)                                                                     |
 | Desktop app (`apps/desktop`)                                                        | Real server bundled; App Sandbox on; host and client mode; Homebrew source installation, ad hoc signing and an app-only build                                                                                                                                                                                                                                                                                                                                     | smoke test with the real server; client-mode test                                                |
 | Build entry points                                                                  | `Makefile` (`make setup`, `server`, `demo`, `check`, `desktop`, `desktop-dev`, `audit`, `notices`, `links`); release builds remap and verify build paths                                                                                                                                                                                                                                                                                                          | `make server`                                                                                    |
-| CI                                                                                  | GitHub Actions workflows for Rust on macOS and Linux, TypeScript, both browser suites, desktop, contract, secret audit, dependency policy, CodeQL, Homebrew and website. Manual CI adds Linux deployment checks                                                                                                                                                                                                                                                   | Restored and linted locally, hosted verification pending                                         |
+| CI                                                                                  | GitHub Actions workflows for Rust on macOS and Linux, TypeScript, both browser suites, desktop, contract, secret audit, dependency policy, CodeQL, Homebrew and website. Same-repository pull requests and manual CI runs add Linux deployment checks                                                                                                                                                                                                             | See the job results for the pull request on GitHub                                               |
 | Independent security review                                                         | Done at `0e3a44c` (0 Critical, 0 High, 4 Medium, 5 Low); fixed and verified by the reviewer in two passes. Two further reviews of the build-out (`8b337de`) and the Microsoft Graph adapter (`e0c8f68`): 0 Critical, 0 High, 0 Medium, 6 Low, 8 informational. Those fixes were re-verified independently on 2026-12-11 (12 of 14 verified, F-12 and G-01 partial); the follow-ups and three new findings (2 Low, 1 informational) are fixed, not yet re-verified | [`security/review-2026-12.md`](security/review-2026-12.md)                                       |
 | Linux                                                                               | Builds and passes the test suite and both browser suites in CI (`ubuntu-latest`, x86-64); not yet run as a service by a person; no packages                                                                                                                                                                                                                                                                                                                       |
 | Public website (`apps/website`)                                                     | Built and tested locally from the repository's own records (providers, changelog, docs index); strict CSP, no third-party requests; Pages workflow written, **not deployed** (manual Pages publication only)                                                                                                                                                                                                                                                      | [`development/website.md`](development/website.md)                                               |
@@ -50,13 +50,13 @@ history.
 | Database upkeep                                                                     | Implemented: at start and daily, expired sessions and spent codes, action history after 30 days, the security log after 365 days                                                                                                                                                                                                                                                                                                                                  | storage `tests/queues.rs`                                                                        |
 | Re-authorise an account in place                                                    | Implemented: `POST /accounts/:accountId/reauthorize` for IMAP/SMTP (new password), Gmail and Microsoft (sign-in again); same-mailbox check, recent sign-in, local data kept; Settings › Accounts and the sidebar. Not live-tested                                                                                                                                                                                                                                 | engine `tests/reauthorize.rs`; server `tests/reauthorize.rs`; `apps/web/e2e/reauthorize.spec.ts` |
 
-Latest recorded runs (2026-12-11, `cleanup/pre-launch`, by the lead, locally
-since CI is off): `cargo test --workspace` 1430 passed, 0 failed, 66 ignored;
-clippy, fmt and `cargo deny check` ok; TypeScript typecheck, lint and format
-clean, 467 unit tests passed across seven packages; fake-API browser suite
-253 passed, 1 skipped (WebKit passkey); real-server browser suite 102 passed;
-`make check-desktop` passed; secret audit no findings; `make notices-check`
-and `make links` ok.
+Local verification on 2026-12-14 passed 1,460 Rust tests and 476
+TypeScript unit tests. The workspace skipped 66 Rust cases, including
+capability-specific cases and opt-in measurements. The web UI passed 253
+browser tests with one WebKit virtual-passkey skip. The website passed
+82 browser tests. The Homebrew app passed all 53 host and 24 client
+checks with synthetic mail. See the [acceptance matrix](acceptance-matrix.md)
+for the environments and remaining checks.
 
 ## Measurements
 
@@ -77,23 +77,20 @@ footprint), `crates/offtray-storage/README.md` (benchmark),
 
 ## Phases
 
-| #   | Phase                                                               | Status                                                                                                                                                       |
-| --- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | Architecture and contracts                                          | Done                                                                                                                                                         |
-| 2   | Rust foundations: contracts, storage, security, mail, mock provider | Done                                                                                                                                                         |
-| 3   | Engine, server, IMAP/SMTP, Gmail and Microsoft Graph adapters       | Done against fakes; live-provider tests open                                                                                                                 |
-| 4   | Desktop app, setup and bring-your-own-hosting onboarding            | Homebrew source build and packaging upgrade verified on Apple Silicon. Clean Mac testing pending                                                             |
-| 5   | Integration, packaging, footprint measurement                       | Done on macOS (real-server suite, desktop with the real server, footprint)                                                                                   |
-| 6   | Security and reliability review                                     | Three reviews done; every fix re-verified independently, the last pass on 2026-12-14 (fixes for its findings reviewed again before merging)                  |
-| 7   | Public release of the source                                        | Public since 2026-12-01, after the secret and personal-data audit, the license review and the documentation pass; workflows restored, awaiting hosted checks |
+| #   | Phase                                                               | Status                                                                                                                                                |
+| --- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Architecture and contracts                                          | Done                                                                                                                                                  |
+| 2   | Rust foundations: contracts, storage, security, mail, mock provider | Done                                                                                                                                                  |
+| 3   | Engine, server, IMAP/SMTP, Gmail and Microsoft Graph adapters       | Done against fakes; live-provider tests open                                                                                                          |
+| 4   | Desktop app, setup and bring-your-own-hosting onboarding            | Homebrew source build and upgrade across source versions verified on Apple Silicon. Clean Mac testing pending                                         |
+| 5   | Integration, packaging, footprint measurement                       | Done on macOS (real-server suite, desktop with the real server, footprint)                                                                            |
+| 6   | Security and reliability review                                     | Three reviews done; every fix re-verified independently, the last pass on 2026-12-14 (fixes for its findings reviewed again before merging)           |
+| 7   | Public release of the source                                        | Public since 2026-12-01, after the secret and personal-data audit, the license review and the documentation pass; hosted checks resumed on 2026-12-14 |
 
-Still open, all needing a person, a real account, device or host: live
-provider tests (every provider and provider drafts), the PWA and push
-notifications on real iPhones and iPads, the container image and the
-systemd unit on a native Linux host,
-a restore on a second machine, deploying the public website, a project
-release signing key and signed binaries for optional prebuilt distribution. One list with the steps:
-[`live-testing.md`](live-testing.md).
+The [owner checklist](live-testing.md) covers a clean Mac, real mail
+providers and drafts, physical devices, push delivery, tests on other
+hosts and restoring a real installation on another machine. Publishing
+the website and signing prebuilt downloads are separate decisions.
 
 ## Decisions made by the owner
 
@@ -105,7 +102,7 @@ release signing key and signed binaries for optional prebuilt distribution. One 
   low idle footprint.
 - Post-quantum cryptography wherever possible.
 - The source is public (2026-12-01). CI on GitHub Actions was switched off
-  on 2026-12-01 and removed on 2026-12-12. The workflow files are restored.
+  on 2026-12-01 and removed on 2026-12-12. Hosted checks resumed on 2026-12-14.
 
 ## Decisions made without owner input
 

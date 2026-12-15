@@ -1,9 +1,9 @@
 # Live checks for the owner
 
-Everything below is built and passes its automated tests against fakes,
-emulators or in desktop browsers. None of it has been checked against a real
-provider, device or host. This page lists those checks in one place, in a
-sensible order, with the guide that has the exact steps.
+Start with the Mac checks and the providers you want to support at launch.
+The other sections cover optional features, other devices and publication.
+Automated checks use synthetic mail. They cannot establish that a real
+provider accepts an account or that a physical device receives a notification.
 
 When a check passes, record it in
 [`acceptance-matrix.md`](acceptance-matrix.md) (date, environment, what was
@@ -83,7 +83,8 @@ you intend to use, and once with the desktop app's bundled server:
 - Backups: take a backup to a recipient key (`offtray-server backup-key`,
   then `backup --recipient`) and restore it on a second machine
   ([`self-hosting/server.md`](self-hosting/server.md)). A restore signs
-  every device out.
+  every device out. The macOS to Linux container test restored two demo
+  accounts and 202 messages on one physical machine.
 
 ## 6. Publishing
 
@@ -99,5 +100,5 @@ These change what the public sees; do them when you decide to.
 - Signed, notarized macOS builds need an Apple Developer ID and an App Store
   Connect API key in the `release` environment
   ([`apps/desktop/README.md`](../apps/desktop/README.md#packaging-and-signing)).
-- Confirm GitHub Actions is enabled and CI and Security pass. Run CI
-  manually for the additional Linux host checks, then restore the required checks on `main`.
+- Confirm CI and Security pass on the pull request, including the Linux
+  deployment jobs. Then restore the required checks on `main`.

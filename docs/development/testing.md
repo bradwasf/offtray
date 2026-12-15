@@ -5,7 +5,12 @@ randomness are injected. Code under test is exercised against real
 implementations (real encrypted storage, the mock provider, protocol fakes),
 not mocked away.
 
-## Latest recorded runs
+## Test results
+
+The [acceptance matrix](../acceptance-matrix.md) records the latest local
+results, including the Homebrew upgrade and cross-platform restore.
+
+### Historical baseline
 
 All on 2026-12-01. "Mac" is the development Mac, reported by the project
 lead; "CI" is GitHub Actions on the commit that introduced this table
@@ -30,8 +35,8 @@ on macOS.
 pushes to main. The first runs in December found issues in Mark unread and
 IMAP push, tests sensitive to host speed, and a Linux-only lint. After a pause
 the workflows have been restored, with a Homebrew install and smoke test and
-website browser tests. Run CI manually to also test Compose on Linux arm64
-and amd64 and the systemd unit on Ubuntu. The [acceptance matrix](../acceptance-matrix.md)
+website browser tests. Same-repository pull requests and manual runs also
+test Compose on Linux arm64 and amd64 and the systemd unit on Ubuntu. The [acceptance matrix](../acceptance-matrix.md)
 tracks observed results separately from workflow definitions.
 
 ## Layers

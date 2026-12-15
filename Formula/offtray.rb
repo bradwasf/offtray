@@ -1,9 +1,9 @@
 class Offtray < Formula
   desc "Sandboxed macOS email client with a bundled private sync server"
   homepage "https://github.com/bradwasf/offtray"
-  url "https://github.com/bradwasf/offtray/archive/250003f25ec2684eedf3e2eb8141650892bb230d.tar.gz"
-  version "0.1.0-pre.1"
-  sha256 "8a401960ee8ec8d05f00869cd9b6585cb307b30d7cf76b6c0632f6f70380c427"
+  url "https://github.com/bradwasf/offtray/archive/6afe0bef3f5bc3eca6c582f846d41503e0a9544a.tar.gz"
+  version "0.1.0-pre.2"
+  sha256 "e9507292d75ff2a860d1ade4b7c9bc3f98b57da507c7d972457bb5f5efe9fb0d"
   license "Apache-2.0"
 
   depends_on "cmake" => :build
@@ -24,10 +24,8 @@ class Offtray < Formula
     system "rustup", "toolchain", "install"
     system "scripts/pnpm-locked.sh", "install", "--frozen-lockfile"
 
-    # Stop after signing and verification. Homebrew installs the bundle
-    # directly. The GUI smoke test needs an interactive login session.
-    inreplace "apps/desktop/scripts/build.sh", "# 6. DMG with an Applications link, then checksum.", "exit 0"
-    system "apps/desktop/scripts/build.sh", "--no-smoke", "--out", buildpath/"stage"
+    # Run GUI checks separately in a logged-in session.
+    system "apps/desktop/scripts/build.sh", "--app-only", "--no-smoke", "--out", buildpath/"stage"
 
     name = identity.fetch("displayName")
     app = buildpath/"stage"/"#{name}-#{identity.fetch("version")}-arm64-dev"/"#{name}.app"
