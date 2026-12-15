@@ -1,9 +1,9 @@
 class Offtray < Formula
   desc "Sandboxed macOS email client with a bundled private sync server"
   homepage "https://github.com/bradwasf/offtray"
-  url "https://github.com/bradwasf/offtray/archive/83e56e73f3ee808694a8b2259b189178219bd061.tar.gz"
-  version "0.1.0-pre.6"
-  sha256 "50758a1a9286977ea10af36a578c0efa94ee5a192ae6eb7ed5c7403b450fb223"
+  url "https://github.com/bradwasf/offtray/archive/a6209bbef6af8c732cb61e35a5dcd70507f9f9cb.tar.gz"
+  version "0.1.0-pre.7"
+  sha256 "a6d0e4a1211dc6f9e26ed9a5e877c79d907ab0b420e479585230a70ce7245b7b"
   license "Apache-2.0"
 
   depends_on "cmake" => :build

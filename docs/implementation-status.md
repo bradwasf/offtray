@@ -50,7 +50,7 @@ history.
 | Database upkeep                                                                     | Implemented: at start and daily, expired sessions and spent codes, action history after 30 days, the security log after 365 days                                                                                                                                                                                                                                                                                                                                  | storage `tests/queues.rs`                                                                        |
 | Re-authorise an account in place                                                    | Implemented: `POST /accounts/:accountId/reauthorize` for IMAP/SMTP (new password), Gmail and Microsoft (sign-in again); same-mailbox check, recent sign-in, local data kept; Settings › Accounts and the sidebar. Not live-tested                                                                                                                                                                                                                                 | engine `tests/reauthorize.rs`; server `tests/reauthorize.rs`; `apps/web/e2e/reauthorize.spec.ts` |
 
-Local verification on 2026-12-14 passed 1,460 Rust tests and 476
+Local verification on 2026-12-14 passed 1,461 Rust tests and 476
 TypeScript unit tests. The workspace skipped 66 Rust cases, including
 capability-specific cases and opt-in measurements. The web UI passed 253
 browser tests with one WebKit virtual-passkey skip. All 102 real-server
