@@ -7,7 +7,7 @@
 'use strict';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function until(pred, ms) {
+async function until(pred, ms, interval = 100) {
   const end = Date.now() + ms;
   for (;;) {
     try {
@@ -17,7 +17,7 @@ async function until(pred, ms) {
       /* keep polling */
     }
     if (Date.now() > end) return null;
-    await sleep(100);
+    await sleep(interval);
   }
 }
 
@@ -243,30 +243,44 @@ const H = {
   },
 
   // Conversations to drive: one whose message has blocked remote images,
-  // one with a downloadable attachment (single-message conversations first:
-  // their message is expanded).
+  // one with a downloadable attachment. Use single-message conversations
+  // because their message is expanded.
   async targets() {
-    const list = (
-      ((await api('/conversations?view=inbox&limit=100')).body || {}).items || []
-    ).slice();
-    list.sort((a, b) => (a.messageCount === 1 ? 0 : 1) - (b.messageCount === 1 ? 0 : 1));
+    // The first visible rows can belong to just one of the demo accounts.
+    const synced = await until(
+      async () => {
+        const accounts = (await api('/accounts')).body?.items || [];
+        return accounts.length === 2 && accounts.every((a) => a.sync.coverage.complete);
+      },
+      20000,
+      500,
+    );
+    if (!synced) return { images: null, attachment: null, other: null, total: 0 };
+    const list = (await api('/conversations?view=inbox&limit=100')).body?.items || [];
+    const candidates = list.filter((c) => c.messageCount === 1);
+    candidates.sort((a, b) => Number(b.hasAttachments) - Number(a.hasAttachments));
     let images = null;
     let attachment = null;
-    for (const c of list) {
+    for (const c of candidates) {
       if (images && attachment) break;
-      if (c.messageCount !== 1) continue;
-      const d = (await api('/conversations/' + enc(c.id))).body;
+      const path = '/conversations/' + enc(c.id);
+      const d = (await api(path)).body;
       if (!d || !d.messages || d.messages.length !== 1) continue;
-      const m = d.messages[0];
+      let m = d.messages[0];
+      // Metadata sync finishes before body prefetch. Fetch a pending body as
+      // the reader would, then read the attachment metadata it populated.
+      const needDetails = !attachment && c.hasAttachments && m.bodyState === 'pending';
+      if (!images || needDetails) {
+        const b = (await api('/messages/' + enc(m.id) + '/body')).body;
+        if (!images && b && b.blockedRemoteImages > 0 && b.html) images = c.id;
+        if (needDetails) m = (await api(path)).body?.messages?.[0] || m;
+      }
       if (!attachment && (m.attachments || []).some((a) => !a.inline || a.preview === 'none')) {
         attachment = c.id;
       }
-      if (!images && m.bodyState === 'ready') {
-        const b = (await api('/messages/' + enc(m.id) + '/body')).body;
-        if (b && b.blockedRemoteImages > 0 && b.html) images = c.id;
-      }
     }
-    return { images, attachment, other: list.length > 0 ? list[0].id : null, total: list.length };
+    const other = list.find((c) => c.id !== images && c.id !== attachment)?.id || null;
+    return { images, attachment, other, total: list.length };
   },
 
   // Scrolls the virtualized list to the row and clicks it.
