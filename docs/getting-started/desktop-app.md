@@ -43,7 +43,7 @@ brew upgrade bradwasf/offtray/offtray
 offtray
 ```
 
-The app still says “local development build”. Homebrew tracks the source
+The app says “Built from source”. Homebrew tracks the source
 snapshot separately from the app version. macOS may ask again for access
 to the login Keychain or app container after a rebuild. Check the requesting
 app before approving. Confirm your accounts and settings are intact and
@@ -137,10 +137,12 @@ paths remapped and verified) and then `apps/desktop/scripts/build.sh` with that
 server. The build bundles the real server as the app's sidecar (signed with
 the App Sandbox `inherit` entitlement), remaps build paths in the app too and
 fails if the bundle contains the home directory, user name or repository path,
-signs ad hoc, runs the app's smoke test with the real server (46 checks in a
+signs ad hoc, runs the app's smoke test with the real server (53 checks in a
 sandboxed build) and writes `Offtray-<version>-arm64-dev/Offtray.app`,
 `Offtray-<version>-arm64-dev.dmg` and its `.sha256` to `apps/desktop/artifacts/`.
-`build.sh --stub` bundles the protocol stub instead, for development.
+For just the application, run `apps/desktop/scripts/build.sh --app-only`.
+This keeps local signing, the sandbox and the smoke test and skips the disk
+image. `build.sh --stub` bundles the protocol stub for development.
 
 To work on the app, `make desktop-dev` runs it without bundling: a debug,
 unsandboxed build (`tauri dev`) around a debug real server with the web UI,
@@ -157,8 +159,8 @@ the app about 27 MB, `offtray-server` about 13 MB, WebKit's page process about
 UI. These are measurements on one machine, not guarantees; the full tables
 are in [`apps/desktop/README.md`](../../apps/desktop/README.md).
 
-A local development build is labelled as such in the About panel and in
-Settings. Do not distribute it, and do not work around Gatekeeper or
+The About panel and Settings identify a locally signed build as “Built from
+source”. Do not distribute it, and do not work around Gatekeeper or
 quarantine to run it on another Mac. Signed, notarized builds need an Apple
 Developer ID and an App Store Connect API key or a `notarytool` Keychain
 profile (never an Apple ID password; see

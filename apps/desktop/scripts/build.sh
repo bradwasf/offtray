@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds Offtray.app and a DMG for Apple Silicon.
 #
-#   apps/desktop/scripts/build.sh [--server PATH | --stub] [--out DIR] [--no-smoke]
+#   apps/desktop/scripts/build.sh [--server PATH | --stub] [--out DIR] [--no-smoke] [--app-only]
 #   apps/desktop/scripts/build.sh --unsigned-release [--server PATH] [--out DIR] [--no-smoke]
 #   apps/desktop/scripts/build.sh --sign-only APP [--out DIR]
 #   apps/desktop/scripts/build.sh --smoke-only APP [--stub]
@@ -14,11 +14,13 @@
 #                  instead; the smoke test then runs its `stub` profile.
 #   --out DIR      artifact directory (default: apps/desktop/artifacts).
 #   --no-smoke     skip the built-app smoke test.
+#   --app-only     locally sign the real app and skip DMG creation. Cannot
+#                  be combined with a release mode or a signing identity.
 #
 # The release workflow splits a distributable build in two so that the
 # Developer ID never shares a machine with the build (security review N-2):
 #   --unsigned-release  builds the app stamped `release` (About panel without
-#                  "local development build"), path-checks it, signs it ad
+#                  "built from source"), path-checks it, signs it ad
 #                  hoc, smoke-tests it and stops: no DMG, nothing to
 #                  distribute. Refuses any signing or notarization setting.
 #                  Writes OUT/<name>-<version>-arm64-unsigned/<name>.app.
@@ -36,9 +38,8 @@
 #
 # Signing:
 #   - Without APPLE_SIGNING_IDENTITY everything is signed ad hoc and the build
-#     is stamped "local-development": the About panel says so and artifact
-#     names end in -dev. Such a build runs only on the Mac that built it. Do
-#     not distribute it.
+#     is stamped "local-development". The About panel says "built from source"
+#     and artifact names end in -dev. Keep this build on the Mac that built it.
 #   - With APPLE_SIGNING_IDENTITY="Developer ID Application: ... (TEAMID)"
 #     the app is signed with the hardened runtime and a secure timestamp, and
 #     notarized and stapled when ONE of these notarization methods is set:
@@ -131,6 +132,7 @@ tauri_dir="$here/src-tauri"
 
 triple=aarch64-apple-darwin
 mode=build
+app_only=0
 input_app=""
 server=""
 stub=0
@@ -142,6 +144,7 @@ while [ $# -gt 0 ]; do
     --stub) stub=1 ;;
     --out) out="${2:?--out needs a directory}"; shift ;;
     --no-smoke) smoke=0 ;;
+    --app-only) app_only=1 ;;
     --unsigned-release) mode="unsigned-release" ;;
     --sign-only) mode="sign-only"; input_app="${2:?--sign-only needs an app}"; shift ;;
     --smoke-only) mode="smoke-only"; input_app="${2:?--smoke-only needs an app}"; shift ;;
@@ -153,6 +156,10 @@ done
 [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || { echo "build: needs an Apple Silicon Mac" >&2; exit 69; }
 
 identity="${APPLE_SIGNING_IDENTITY:-}"
+if [ "$app_only" = 1 ]; then
+  [ "$mode" = build ] && [ "$stub" = 0 ] && [ -z "$identity" ] && [ -z "$notary_method" ] ||
+    { echo "build: --app-only requires a local build of the real server without signing credentials" >&2; exit 64; }
+fi
 case "$mode" in
   unsigned-release)
     [ "$stub" = 0 ] || { echo "build: --unsigned-release bundles the real server, not --stub" >&2; exit 64; }
@@ -331,7 +338,9 @@ else
     OFFTRAY_BUILD_KIND="$kind" remapped corepack pnpm exec tauri build \
       --target "$triple" --bundles app --no-sign --config "$gen/identity.json"
   )
-  built="$tauri_dir/target/$triple/release/bundle/macos/$name.app"
+  desktop_target="${CARGO_TARGET_DIR:-$tauri_dir/target}"
+  case "$desktop_target" in /*) ;; *) desktop_target="$tauri_dir/$desktop_target" ;; esac
+  built="$desktop_target/$triple/release/bundle/macos/$name.app"
   [ -d "$built" ] || { echo "build: $built missing" >&2; exit 70; }
   stage="$out/$artifact"
   [ "$mode" = build ] || stage="$out/$artifact-unsigned"
@@ -440,6 +449,20 @@ if [ "$mode" = unsigned-release ]; then
   exit 0
 fi
 
+if [ "$kind" = local-development ]; then
+  exe="$(plist "$app" CFBundleExecutable)"
+  grep -q "built from source" "$app/Contents/MacOS/$exe" \
+    && [ "$(plist "$app" OfftrayBuildKind)" = local-development ] \
+    || { echo "build: the local build is not labelled as such" >&2; exit 1; }
+  echo "About panel: \"$version (built from source)\"; OfftrayBuildKind local-development; artifact $artifact"
+fi
+
+if [ "$app_only" = 1 ]; then
+  echo "app:      $app"
+  echo "NOTE: signed locally without Apple notarization. Do not distribute."
+  exit 0
+fi
+
 # 6. DMG with an Applications link, then checksum.
 dmg="$out/$artifact.dmg"
 rm -f "$dmg" "$dmg.sha256"
@@ -465,15 +488,8 @@ printf 'bytes: app %s, server %s, dmg %s\n' \
   "$(du -sk "$app" | awk '{print $1*1024}')" \
   "$(stat -f %z "$app/Contents/MacOS/offtray-server")" \
   "$(stat -f %z "$dmg")"
-if [ "$kind" = local-development ]; then
-  exe="$(plist "$app" CFBundleExecutable)"
-  grep -q "local development build" "$app/Contents/MacOS/$exe" \
-    && [ "$(plist "$app" OfftrayBuildKind)" = local-development ] \
-    || { echo "build: the development build is not labelled as such" >&2; exit 1; }
-  echo "About panel: \"$version (local development build)\"; OfftrayBuildKind local-development; artifact $artifact"
-fi
 echo "app:      $app"
 echo "dmg:      $dmg"
 echo "checksum: $dmg.sha256"
-[ "$kind" = local-development ] && echo "NOTE: local development build (ad hoc signature, not notarized). Do not distribute."
+[ "$kind" = local-development ] && echo "NOTE: signed locally without Apple notarization. Do not distribute."
 exit 0

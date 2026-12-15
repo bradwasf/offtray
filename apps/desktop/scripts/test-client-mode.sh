@@ -28,6 +28,7 @@
 # directory (data, key files, logs, cookie jar) is deleted at the end and
 # the server is stopped.
 set -euo pipefail
+set +x
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
 server=""
@@ -68,14 +69,18 @@ trap cleanup EXIT
 
 port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
 origin="http://127.0.0.1:$port"
+# Synthetic demo traffic stays on this host, even with a proxy configured.
+request_local() {
+  curl --disable --noproxy 127.0.0.1 --connect-timeout 2 --max-time 10 "$@"
+}
 "$server" init --data-dir "$tmp/data" --key-files --demo --listen "127.0.0.1:$port" >/dev/null 2>&1
 "$server" run --data-dir "$tmp/data" >/dev/null 2>"$tmp/server.log" &
 pid=$!
 for _ in $(seq 1 100); do
-  curl -sf "$origin/api/v1/meta" >/dev/null 2>&1 && break
+  request_local -sf "$origin/api/v1/meta" >/dev/null 2>&1 && break
   sleep 0.1
 done
-curl -sf "$origin/api/v1/meta" >/dev/null || { echo "test-client-mode: the headless server did not start" >&2; exit 1; }
+request_local -sf "$origin/api/v1/meta" >/dev/null || { echo "test-client-mode: the headless server did not start" >&2; exit 1; }
 echo "==> headless server on $origin (demo, key files in a temporary directory)"
 
 # Owner enrolment with the console's setup code (never printed).
@@ -88,7 +93,7 @@ for _ in $(seq 1 100); do
   sleep 0.1
 done
 [ -n "$code" ] || { echo "test-client-mode: no setup code in the server log" >&2; exit 1; }
-status="$(printf '{"code":"%s","deviceName":"Test harness"}' "$code" | curl -s -o "$tmp/enroll.json" -w '%{http_code}' \
+status="$(printf '{"code":"%s","deviceName":"Test harness"}' "$code" | request_local -s -o "$tmp/enroll.json" -w '%{http_code}' \
   -c "$tmp/jar" -H "Origin: $origin" -H 'Content-Type: application/json' --data-binary @- "$origin/api/v1/auth/enroll")"
 unset code
 [ "$status" = 200 ] || { echo "test-client-mode: owner enrolment answered $status" >&2; exit 1; }
@@ -96,8 +101,9 @@ unset code
 # server (recovery codes), so other devices land in the inbox. The codes are
 # written to the temporary directory only and never shown.
 token="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["csrfToken"])' "$tmp/enroll.json")"
-status="$(curl -s -o "$tmp/recovery.json" -w '%{http_code}' -X POST -b "$tmp/jar" -H "Origin: $origin" \
-  -H "X-CSRF-Token: $token" "$origin/api/v1/auth/recovery-codes")"
+# Feed the session token over stdin so it never appears in a process listing.
+status="$(printf 'X-CSRF-Token: %s\n' "$token" | request_local -s -o "$tmp/recovery.json" -w '%{http_code}' \
+  -X POST -b "$tmp/jar" -H "Origin: $origin" -H @- "$origin/api/v1/auth/recovery-codes")"
 unset token
 case "$status" in 2??) ;; *) echo "test-client-mode: generating recovery codes answered $status" >&2; exit 1 ;; esac
 echo "==> owner enrolled and recovery codes generated through the API (setup: ready)"

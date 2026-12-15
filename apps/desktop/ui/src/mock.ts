@@ -297,7 +297,9 @@ export function createMockBackend(
     },
     async revealData() {},
     async showLogs() {},
-    async openDocs() {},
+    openDocs() {
+      return Promise.resolve(true);
+    },
     uninstallStop(): Promise<LoginItem> {
       setHost({ ...stopped });
       state = { ...state, loginItem: 'disabled' };

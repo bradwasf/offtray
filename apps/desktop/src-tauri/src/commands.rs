@@ -422,7 +422,11 @@ pub fn settings_update(
 
 /// Wired to the Settings toggle. Never called by tests or the smoke test.
 #[tauri::command]
-pub fn login_item_set(shared: State<'_, Shared>, enabled: bool) -> Result<&'static str, CmdError> {
+pub fn login_item_set(
+    app: AppHandle,
+    shared: State<'_, Shared>,
+    enabled: bool,
+) -> Result<&'static str, CmdError> {
     if shared.is_automated() {
         return Err(CmdError::new(
             "login_item",
@@ -430,6 +434,7 @@ pub fn login_item_set(shared: State<'_, Shared>, enabled: bool) -> Result<&'stat
         ));
     }
     offtray_desktop_macos::set_login_item(enabled).map_err(|e| CmdError::new("login_item", e))?;
+    home::emit_state(&app, shared.inner());
     Ok(login_item_name())
 }
 
@@ -452,14 +457,21 @@ pub fn show_logs(shared: State<'_, Shared>) -> bool {
 /// Opens a documentation page of the repository. Only known paths.
 #[tauri::command]
 pub fn open_docs(topic: String) -> bool {
-    let path = match topic.as_str() {
+    documentation_path(&topic).is_some_and(|path| {
+        offtray_desktop_macos::open_url(&format!("{}/blob/main/{path}", identity::REPOSITORY_URL))
+    })
+}
+
+fn documentation_path(topic: &str) -> Option<&'static str> {
+    Some(match topic {
         "architecture" => "docs/architecture/ARCHITECTURE.md",
-        "remote-access" => "docs/architecture/ARCHITECTURE.md#remote-access",
-        "owner-setup" => "docs/architecture/ARCHITECTURE.md#owner-setup-and-devices",
-        "desktop" => "apps/desktop/README.md",
-        _ => return false,
-    };
-    offtray_desktop_macos::open_url(&format!("{}/blob/main/{path}", identity::REPOSITORY_URL))
+        "server" => "docs/self-hosting/server.md",
+        "container" => "docs/self-hosting/container.md",
+        "remote-access" => "docs/self-hosting/remote-access.md",
+        "owner-setup" => "docs/self-hosting/first-run.md",
+        "desktop" => "docs/getting-started/desktop-app.md",
+        _ => return None,
+    })
 }
 
 /// Uninstall helper, step 1: stop the server and remove the login item.
@@ -511,4 +523,32 @@ pub fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::documentation_path;
+
+    #[test]
+    fn documentation_topics_are_fixed_repository_paths() {
+        for topic in [
+            "architecture",
+            "server",
+            "container",
+            "remote-access",
+            "owner-setup",
+            "desktop",
+        ] {
+            assert!(documentation_path(topic).is_some_and(|path| {
+                path.starts_with("docs/")
+                    && std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../..")
+                        .join(path)
+                        .is_file()
+            }));
+        }
+        for topic in ["", "../README.md", "https://example.test/", "server#anchor"] {
+            assert_eq!(documentation_path(topic), None);
+        }
+    }
 }

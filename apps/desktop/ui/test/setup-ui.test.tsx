@@ -21,6 +21,7 @@ describe('routing', () => {
   it('starts with the welcome screen when nothing is set up', async () => {
     mount('welcome');
     expect(await screen.findByRole('heading', { level: 1, name: 'Offtray' })).toBeTruthy();
+    expect(screen.getByText(/Built from source/)).toBeTruthy();
     const group = screen.getByRole('group', { name: /Where does your Offtray server run/ });
     expect(
       within(group)
@@ -31,6 +32,49 @@ describe('routing', () => {
       expect.stringContaining('On a server I host'),
       expect.stringContaining("I don't have a server yet"),
     ]);
+  });
+
+  it('limits the source label to local builds', async () => {
+    const state = await createMockBackend('welcome').state();
+    state.identity.developmentBuild = false;
+    mount('welcome', { state: () => Promise.resolve(state) });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Offtray' })).toBeTruthy();
+    expect(screen.queryByText(/Built from source/)).toBeNull();
+  });
+
+  it('shows working installation paths and opens only the selected guide', async () => {
+    const openDocs = vi.fn<Backend['openDocs']>().mockResolvedValue(true);
+    mount('welcome', { openDocs });
+    fireEvent.click(await screen.findByRole('button', { name: /don't have a server/ }));
+    expect(screen.getByText('offtray-server init')).toBeTruthy();
+    expect(screen.getByText('offtray-server run')).toBeTruthy();
+    expect(screen.getByText('tailscale serve --bg http://127.0.0.1:8484')).toBeTruthy();
+    expect(screen.queryByText(/in development|planned/i)).toBeNull();
+    expect(openDocs).not.toHaveBeenCalled();
+    for (const name of [
+      'Server installation guide',
+      'Container setup guide',
+      'Private access guide',
+    ]) {
+      fireEvent.click(screen.getByRole('button', { name }));
+    }
+    expect(openDocs.mock.calls).toEqual([['server'], ['container'], ['remote-access']]);
+    fireEvent.click(screen.getByRole('button', { name: 'I have a server address' }));
+    expect(screen.getByLabelText('Server address')).toBeTruthy();
+  });
+
+  it('reports when the browser could not open the requested setup guide', async () => {
+    const openDocs = vi
+      .fn<Backend['openDocs']>()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    mount('welcome', { openDocs });
+    fireEvent.click(await screen.findByRole('button', { name: /don't have a server/ }));
+    const guide = screen.getByRole('button', { name: 'Container setup guide' });
+    fireEvent.click(guide);
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not open');
+    fireEvent.click(guide);
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 
   it('picks the first screen from the state', async () => {
@@ -153,9 +197,24 @@ describe('settings and status', () => {
     mount('running', { setLoginItem });
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeTruthy();
     expect(screen.getByText('http://127.0.0.1:48123')).toBeTruthy();
+    expect(
+      screen.getByText(/Built from source · Signed locally without Apple notarization/),
+    ).toBeTruthy();
     expect(setLoginItem).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('switch', { name: 'Open at login' }));
     await waitFor(() => expect(setLoginItem).toHaveBeenCalledWith(true));
+  });
+
+  it('refreshes the login item after changes and unregisters without deleting data', async () => {
+    const deleteLocalData = vi.fn(() => Promise.resolve());
+    mount('running', { deleteLocalData });
+    const login = await screen.findByRole('switch', { name: 'Open at login' });
+    fireEvent.click(login);
+    expect(await screen.findByText('Starts when you log in.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop and unregister' }));
+    expect(await screen.findByText('Start it yourself.')).toBeTruthy();
+    expect(await screen.findByText(/uninstall with Homebrew/)).toBeTruthy();
+    expect(deleteLocalData).not.toHaveBeenCalled();
   });
 
   it('crash screen offers Retry and Show Logs', async () => {

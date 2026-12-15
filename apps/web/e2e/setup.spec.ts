@@ -95,6 +95,7 @@ test('first-run setup, end to end, on a headless server', async ({
 
   await expect(page.getByText('tailscale serve --bg http://127.0.0.1:4317')).toBeVisible();
   await expect(page.getByText(/Use Serve, not Funnel/)).toBeVisible();
+  await expect(page.getByText(/Safari and choose Share → Add to Home Screen/)).toBeVisible();
   const add = page.getByLabel('Add an address');
   await add.fill('http://mail.example.com');
   await page.getByRole('button', { name: 'Add', exact: true }).click();

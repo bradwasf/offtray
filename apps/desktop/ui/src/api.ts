@@ -28,7 +28,7 @@ export interface Backend {
   setLoginItem(enabled: boolean): Promise<LoginItem>;
   revealData(): Promise<void>;
   showLogs(): Promise<void>;
-  openDocs(topic: DocsTopic): Promise<void>;
+  openDocs(topic: DocsTopic): Promise<boolean>;
   uninstallStop(): Promise<LoginItem>;
   deleteLocalData(): Promise<void>;
   onState(cb: (s: SetupState) => void): () => void;

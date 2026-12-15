@@ -21,7 +21,7 @@ const LOGIN_HINTS: Record<LoginItem, string> = {
   enabled: 'Starts when you log in.',
   disabled: 'Start it yourself.',
   requires_approval: 'Waiting for your approval in System Settings › General › Login Items.',
-  unavailable: 'Not available for this copy of the app (move it to Applications first).',
+  unavailable: 'macOS could not register this copy of the app as a login item.',
 };
 
 export function SettingsScreen({ state }: { state: SetupState }) {
@@ -182,7 +182,7 @@ export function SettingsScreen({ state }: { state: SetupState }) {
         <Section title="Uninstall">
           <Row
             label="Stop the server and remove the login item"
-            hint={`Then move ${name} to the Trash. Your encrypted data is kept.`}
+            hint={`Quit ${name} before uninstalling. Your encrypted data is kept.`}
           >
             <Button
               size="sm"
@@ -190,7 +190,7 @@ export function SettingsScreen({ state }: { state: SetupState }) {
                 void attempt(async () => {
                   await backend.uninstallStop();
                   setNote(
-                    `The server is stopped and ${name} no longer opens at login. You can now quit and move it to the Trash.`,
+                    `The server is stopped and ${name} no longer opens at login. Quit the app, then uninstall with Homebrew or move a manual installation to the Trash.`,
                   );
                 })
               }
@@ -211,7 +211,9 @@ export function SettingsScreen({ state }: { state: SetupState }) {
 
       <p className="footnote">
         {name} {state.identity.version} · API {state.identity.apiVersion}
-        {state.identity.developmentBuild ? ' · local development build' : ''}
+        {state.identity.developmentBuild
+          ? ' · Built from source · Signed locally without Apple notarization'
+          : ''}
       </p>
 
       {confirmDelete ? (

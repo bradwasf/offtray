@@ -13,8 +13,8 @@ export function Welcome({ state, go }: { state: SetupState; go: (r: Route) => vo
         </h1>
       </div>
       <p className="welcome__lead">
-        Your mail stays with your providers: Gmail, iCloud or any IMAP host. {state.identity.name}{' '}
-        is a private client that runs on hardware you control.
+        Your mail stays with Gmail, iCloud, Outlook or your IMAP provider. {state.identity.name} is
+        a private client that runs on hardware you control.
       </p>
 
       <h2 className="eyebrow" id="where">
@@ -25,7 +25,7 @@ export function Welcome({ state, go }: { state: SetupState; go: (r: Route) => vo
           <ChoiceCard
             icon={<Laptop size={20} />}
             title="On this Mac"
-            description="The simplest start. Syncs while this Mac is on; your data stays here, encrypted."
+            description="Mail syncs while this Mac is awake and the app is running. Your data stays encrypted here."
             onSelect={() => go('local')}
           />
         ) : null}
@@ -45,12 +45,7 @@ export function Welcome({ state, go }: { state: SetupState; go: (r: Route) => vo
 
       <p className="footnote">
         No account with us, no cloud relay, no tracking. Version {state.identity.version}
-        {state.identity.developmentBuild ? (
-          <>
-            {' · '}
-            <span className="tag tag--warn">Local development build</span>
-          </>
-        ) : null}
+        {state.identity.developmentBuild ? ' · Built from source' : ''}
       </p>
     </main>
   );

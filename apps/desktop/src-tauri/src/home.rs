@@ -66,8 +66,13 @@ pub fn show(app: &AppHandle, shared: &Shared, route: Option<&str>) {
     match built {
         Ok(w) => {
             w.on_window_event(move |event| {
-                if let tauri::WindowEvent::Destroyed = event {
-                    crate::lifecycle::after_window_closed(&closed_app, &closed_shared);
+                match event {
+                    // Refresh approval status after returning from System Settings.
+                    tauri::WindowEvent::Focused(true) => emit_state(&closed_app, &closed_shared),
+                    tauri::WindowEvent::Destroyed => {
+                        crate::lifecycle::after_window_closed(&closed_app, &closed_shared);
+                    }
+                    _ => {}
                 }
             });
             let _ = w.set_focus();

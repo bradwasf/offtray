@@ -39,7 +39,8 @@ corepack pnpm --filter @offtray/desktop test           # setup UI unit tests (Vi
 corepack pnpm --filter @offtray/desktop typecheck
 corepack pnpm --filter @offtray/desktop screenshots    # every screen, dark + light -> apps/desktop/screenshots/ (git-ignored)
 apps/desktop/scripts/test-rust.sh                      # the three desktop crates only: rustfmt --check, clippy --no-deps -D warnings, tests
-apps/desktop/scripts/build.sh                          # web UI + real server + .app + smoke test (real profile) + .dmg + .sha256
+apps/desktop/scripts/build.sh --app-only               # locally signed .app + bundled real server + smoke test
+apps/desktop/scripts/build.sh                          # also create a .dmg and .sha256
 
 # End-to-end, after build.sh (exact commands used for the results below):
 S=$PWD/target/release-dist/release/offtray-server         # built by build.sh via scripts/build-release.sh
@@ -346,8 +347,15 @@ extra contract message is needed.
 
 ## Packaging and signing
 
-`scripts/build.sh [--server PATH | --stub] [--out DIR] [--no-smoke]` (what
-`make desktop` runs):
+For a local app bundle, run `apps/desktop/scripts/build.sh --app-only`.
+This keeps the sandbox, path checks, ad hoc signature, build label and
+smoke test. It skips DMG creation. It requires a real server and rejects
+release modes and signing credentials. In an environment without an
+interactive login, add `--no-smoke` and run the
+[smoke test](#smoke-test) in a logged-in session afterward.
+
+`scripts/build.sh [--server PATH | --stub] [--out DIR] [--no-smoke]` is
+the default packaging path used by `make desktop`.
 
 1. sidecar: by default the **real server**, built with the web UI embedded
    through the repository's `scripts/build-release.sh` (path-remapped,
@@ -373,9 +381,10 @@ extra contract message is needed.
    configured notarization that fails stops the build;
 6. runs the smoke test of the built app (`real` profile with the real
    server) and checks that the sandbox probe left nothing in `/private/var/tmp`;
-7. DMG (`hdiutil`, UDZO, with an Applications link) and a `.sha256`, checked;
-8. prints sizes and checks that a development build is labelled as such
-   (About panel string in the binary, `OfftrayBuildKind`, `-dev` name).
+7. verifies the local “built from source” label and `OfftrayBuildKind` before
+   returning the app bundle for `--app-only`;
+8. otherwise builds the DMG (`hdiutil`, UDZO, with an Applications link),
+   checks the `.sha256` and prints sizes.
 
 Artifacts: `artifacts/Offtray-<version>-arm64[-dev]/Offtray.app` (with the
 smoke test's `smoke-test.json` beside it), `artifacts/Offtray-<version>-arm64[-dev].dmg`
@@ -397,9 +406,10 @@ About panel "0.1.0 (local development build)". Sizes: `Offtray.app` 31 MB
 (32,296,960 bytes on disk; the bundled server 19,885,568 bytes), DMG 15 MB
 (15,371,174 bytes).
 
-Without `APPLE_SIGNING_IDENTITY` the build is ad hoc signed and stamped
-**local development build** (About panel, Settings, `-dev` names). It runs
-only on the Mac that built it. Do not distribute it, and do not work around
+Without `APPLE_SIGNING_IDENTITY`, the app signs locally and displays
+**Built from source**. About and Settings explain that Apple has not
+notarized this copy. The internal `local-development` stamp and `-dev`
+artifact suffix stay the same. Keep this copy on the Mac that built it. Do not distribute it, and do not work around
 Gatekeeper or quarantine to run it elsewhere.
 
 Signed, notarized builds (owner prerequisites): an Apple Developer Program
@@ -446,7 +456,7 @@ shares a machine with code from the build (security review N-2):
 - job `build` has no environment and no secrets. It installs the
   dependencies and runs every build, then
   `build.sh --unsigned-release --server PATH`: steps 1-4 and 6 above, with the
-  app stamped `release` (no "local development build" in the About panel)
+  app stamped `release` (no “built from source” label in the About panel)
   but signed ad hoc, no notarization and no DMG, written to
   `<out>/Offtray-<version>-arm64-unsigned/Offtray.app`. It refuses any
   signing or notarization setting. The job uploads the app and the unsigned
@@ -604,7 +614,8 @@ in the same process as the first rather than as a fresh launch.
   (`SMAppService.mainApp`; only an explicit toggle changes it), demo data
   (next restart).
 - Uninstall: **Stop and unregister** stops the server and removes the login
-  item; then move the app to the Trash. **Delete local data…** (separate
+  item. Quit and uninstall through Homebrew or move a manually installed
+  app to the Trash. **Delete local data…** (separate
   explicit confirmation) stops the server and deletes `server/`, `logs/`, the
   two keys and the stored secrets. Mail at the providers is never touched.
   Removing the local server from Servers asks separately whether to delete
