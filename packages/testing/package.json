@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@offtray/contracts": "workspace:*",
-    "nodemailer": "^10.6.4",
+    "nodemailer": "^10.6.6",
     "postal-mime": "^4.2.1"
   },
   "devDependencies": {
