@@ -308,19 +308,19 @@ const H = {
 
   // The sandboxed mail frame of the open conversation.
   async mailFrame() {
-    const f = await until(() => {
+    const loaded = await until(() => {
       const el = document.querySelector('.reader iframe');
-      return el &&
-        el.contentDocument &&
-        el.contentDocument.readyState === 'complete' &&
-        el.contentDocument.body
-        ? el
+      const doc = el?.contentDocument;
+      // The initial about:blank can be complete even after srcdoc is set.
+      // Wait for navigation independently of the policy we want to test.
+      return doc?.URL.split('#')[0] === 'about:srcdoc' && doc.readyState === 'complete' && doc.body
+        ? { frame: el, doc }
         : null;
     }, 10000);
-    if (!f) return { found: false };
+    if (!loaded) return { found: false };
+    const { frame: f, doc } = loaded;
     const tokens = (f.getAttribute('sandbox') || '').split(/\s+/).filter(Boolean);
     const w = f.contentWindow;
-    const doc = f.contentDocument;
     let scriptRan = null;
     try {
       const s = doc.createElement('script');
@@ -338,7 +338,7 @@ const H = {
       found: true,
       sandboxAttribute: f.hasAttribute('sandbox'),
       sandboxTokens: tokens,
-      srcdoc: f.hasAttribute('srcdoc'),
+      srcdoc: f.hasAttribute('srcdoc') && f.contentDocument === doc,
       frameHasShell: w.__OFFTRAY_SHELL__ !== undefined,
       frameSessionTokenVisible: (() => {
         try {

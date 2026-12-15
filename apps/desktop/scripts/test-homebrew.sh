@@ -32,6 +32,11 @@ for launch in open direct; do
         real: (.profile == "real"),
         sessionHttpStatus: ([.checks[] | select(.name == "api.desktopSession")
           | .detail | fromjson? | .status | numbers] | first),
+        mailFrame: ([.checks[] | select(.name == "mailFrame.sandboxedWithoutScripts")
+          | .detail | fromjson? | objects
+          | {found: (.found == true), sandboxAttribute: (.sandboxAttribute == true),
+             srcdoc: (.srcdoc == true), cspMeta: (.cspMeta == true),
+             cspDefaultNone: (.cspDefaultNone == true)}] | first),
         failures: [.checks[] | select(.ok != true) | .name |
           if type == "string" and test("^[A-Za-z][A-Za-z0-9.]{0,79}\\z")
           then . else "unknown" end]

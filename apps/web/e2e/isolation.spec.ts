@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, type Request, test } from '@playwright/test';
 import { openApp, rowByText } from './helpers';
 
@@ -165,6 +166,34 @@ test('the frame is sandboxed without scripts and carries the CSP first', async (
   expect(srcdoc).toContain(
     "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; form-action 'none'; base-uri 'none'",
   );
+});
+
+test('the desktop smoke check inspects the loaded mail document even when the initial frame is complete', async ({
+  page,
+}) => {
+  const helpers = readFileSync(
+    new URL('../../desktop/src-tauri/src/smoke/page.js', import.meta.url),
+    'utf8',
+  );
+  await page.setContent(
+    '<main class="reader"><iframe sandbox="allow-same-origin"></iframe></main>',
+  );
+  // Start the real desktop probe in the same task as the srcdoc assignment.
+  // The initial about:blank already has a body and readyState "complete".
+  const report: unknown = await page.evaluate(`(async () => {
+    ${helpers}
+    const frame = document.querySelector('iframe');
+    frame.srcdoc = \`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'"><body>Demo</body>\`;
+    const checked = await H.mailFrame();
+    const next = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }));
+    frame.srcdoc = '<!doctype html><body>Demo without a policy</body>';
+    await next;
+    return [checked, await H.mailFrame()];
+  })()`);
+  expect(report).toMatchObject([
+    { found: true, srcdoc: true, cspMeta: true, cspDefaultNone: true, scriptRan: false },
+    { found: true, srcdoc: true, cspMeta: false, cspDefaultNone: false, scriptRan: false },
+  ]);
 });
 
 test('a message too expensive to process shows the safe fallback and offers the original', async ({
