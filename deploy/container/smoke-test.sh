@@ -20,7 +20,9 @@ work="$(mktemp -d)"
 project="offtray-smoke-$$"
 compose=(docker compose --project-name "$project" --project-directory "$work" -f "$work/compose.yaml")
 
+probe=""
 cleanup() {
+  if [ -n "$probe" ]; then docker rm -v "$probe" >/dev/null 2>&1 || true; fi
   "${compose[@]}" --profile init down --volumes --remove-orphans >/dev/null 2>&1 || true
   asroot rm -rf "$work"
 }
@@ -37,6 +39,23 @@ user="$(docker image inspect -f '{{.Config.User}}' "$image")"
 ok "image runs as 65532:65532"
 docker image inspect -f '{{json .Config.Healthcheck}}' "$image" | grep -q healthcheck || fail "image has no HEALTHCHECK"
 ok "image declares a HEALTHCHECK"
+
+# Init bind-mounts the host key directory, but the running service mounts
+# individual secrets. Inspect the image's own directory before starting it.
+probe="$(docker create --network none "$image")"
+for dir in /run/offtray-keys /data /backups; do
+  # The tar stream retains container IDs. GNU tar shows UID/GID together,
+  # while bsdtar prints the link count and then UID and GID separately.
+  if ! docker cp "$probe:$dir" - | tar --numeric-owner -tvf - | awk '
+    NR == 1 && $1 == "drwx------" && ($2 == "65532/65532" || ($3 == "65532" && $4 == "65532")) { ok = 1 }
+    END { exit !ok }
+  '; then
+    fail "$dir must be owned by 65532:65532 with mode 0700 in the image"
+  fi
+  ok "$dir is private to the service user"
+done
+docker rm -v "$probe" >/dev/null
+probe=""
 
 step "compose project in $work"
 sed "s|image: offtray-server:local|image: $image|" "$here/compose.yaml" > "$work/compose.yaml"

@@ -71,7 +71,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 # Directories the runtime needs, created here because the runtime image has
 # no shell: the data volume's mount point and the key directory (0700; the
 # key files are mounted into it read-only at run time).
-RUN install -d -m 0700 /out/data /out/backups /out/run/offtray-keys
+# Copy these as children of a staging tree. Copying an empty directory to
+# its own destination can leave the builder-created destination at 0755.
+RUN install -d -m 0755 /out/mounts/run \
+ && install -d -m 0700 -o 65532 -g 65532 /out/mounts/data /out/mounts/backups /out/mounts/run/offtray-keys
 
 # ---------------------------------------------------------------- runtime
 FROM ${RUNTIME_IMAGE} AS runtime
@@ -87,9 +90,7 @@ LABEL org.opencontainers.image.title="Offtray server" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 COPY --from=server /out/usr/local/bin/offtray-server /usr/local/bin/offtray-server
-COPY --from=server --chown=65532:65532 --chmod=0700 /out/data /data
-COPY --from=server --chown=65532:65532 --chmod=0700 /out/backups /backups
-COPY --from=server --chown=65532:65532 --chmod=0700 /out/run/offtray-keys /run/offtray-keys
+COPY --from=server /out/mounts/ /
 USER 65532:65532
 VOLUME ["/data", "/backups"]
 EXPOSE 8484
