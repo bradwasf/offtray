@@ -6,9 +6,9 @@ instructions, documentation links, release history, FAQ). It is not part of
 the mail client and never talks to anyone's server. How it is built and what
 it checks: [`apps/website/README.md`](../../apps/website/README.md).
 
-> [!NOTE]
-> The site builds and passes its tests locally. Public deployment has not
-> been verified. The Pages workflow is manual and defaults to build only.
+GitHub Pages is configured for Actions at
+[the project address](https://bradwasf.github.io/offtray/). Publication
+requires a manual run on `main`. The workflow defaults to build only.
 
 ## Build and preview locally
 
@@ -66,9 +66,8 @@ Edit these, not the website, to change what it says:
 | Everything else                | the page components in `apps/website/src/render/pages/`                              |
 
 The download page never shows a version or a download link the repository
-does not support: while `CHANGELOG.md` has no dated release it says there is
-no release and points to building from source; once one exists it links to
-the versioned GitHub release tag, including for prereleases.
+does not support: until `CHANGELOG.md` has a dated release, the page points
+to Homebrew and manual builds. A dated release adds a link to its GitHub tag.
 
 ## Deploying to GitHub Pages
 
@@ -80,17 +79,11 @@ deploy job `pages: write` and `id-token: write`. The base path comes from
 `actions/configure-pages`: `/<repo>/` for `https://<owner>.github.io/<repo>/`,
 `/` for a custom domain.
 
-**One-time owner step** (not automated, not done):
-
-1. GitHub, the repository, **Settings → Pages → Build and deployment →
-   Source: GitHub Actions**.
-2. Go to **Actions → Pages → Run workflow**, select `main`, and check
-   **publish** when ready to deploy.
-3. Open the URL the deploy job prints and check the pages, both themes and
-   a phone.
-
-Until step 1, a publish run fails at "Configure Pages" and nothing is
-published.
+The repository uses **Settings → Pages → Build and deployment → Source:
+GitHub Actions**. To publish a reviewed change, open
+[Actions → Pages](https://github.com/bradwasf/offtray/actions/workflows/pages.yml),
+select **Run workflow** on `main` and check **publish**. Verify the deployment
+URL, the Mac install instructions and the navigation in both themes.
 
 **Custom domain:** only by explicit owner configuration. The repository has
 no `CNAME` file; set the domain under Settings → Pages, then put the address

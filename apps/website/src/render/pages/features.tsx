@@ -104,9 +104,9 @@ export function Features({ ctx }: { ctx: Ctx }) {
       <Feature id="desktop" title="A small macOS app" shot="desktopWelcome">
         <p>
           The desktop app either runs the server on your Mac, with its keys in your login Keychain,
-          or connects to a server you host elsewhere and runs no mail engine itself. It is a
-          locked-down Tauri shell with the App Sandbox on. Today it exists only as local development
-          builds you make yourself; see <a href={ctx.href('download/')}>Download</a>.
+          or connects to a server you host elsewhere and runs no mail engine itself. The app runs in
+          the macOS App Sandbox. On Apple Silicon,{' '}
+          <a href={ctx.href('download/')}>install it with Homebrew</a>.
         </p>
       </Feature>
 

@@ -24,6 +24,7 @@ import {
   type KeyboardEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -199,18 +200,19 @@ export default function Composer({ intent }: { intent: ComposeIntent & { key: nu
     void init();
   }, [init, accounts.length]);
 
-  useEffect(() => {
-    if (!draft) return;
-    requestAnimationFrame(() => {
-      if (draft.kind === 'new' && draft.to.length === 0) return;
-      const ta = bodyRef.current;
-      if (ta) {
-        ta.focus();
-        ta.setSelectionRange(0, 0);
-        ta.scrollTop = 0;
-      }
-    });
-    // Focus once, when the draft first arrives.
+  const focusRecipient =
+    (draft?.kind === 'new' || draft?.kind === 'forward') && draft.to.length === 0;
+
+  // Set initial focus before the first paint. A later animation frame could
+  // steal a keystroke from a field the user has already selected.
+  useLayoutEffect(() => {
+    if (!draft || focusRecipient) return;
+    const ta = bodyRef.current;
+    if (ta) {
+      ta.focus();
+      ta.setSelectionRange(0, 0);
+      ta.scrollTop = 0;
+    }
   }, [draft?.id]);
 
   /* ------------------------------------------------------------- save */
@@ -783,7 +785,7 @@ export default function Composer({ intent }: { intent: ComposeIntent & { key: nu
               label="To"
               value={content.to}
               onChange={(to) => setContent((c) => (c ? { ...c, to } : c))}
-              autoFocus={draft.kind === 'new' && draft.to.length === 0}
+              autoFocus={focusRecipient}
               trailing={
                 !showCc ? (
                   <button

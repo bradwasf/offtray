@@ -72,12 +72,17 @@ a packaging-only change). Hash the downloaded GitHub archive itself.
 The formula uses `--app-only` to skip DMG creation and runs its tests after installation.
 Never attach or bottle a locally signed app for redistribution.
 
+On the upstream repository, CI installs from the public tap when its
+formula matches the checkout byte for byte. A change to the recipe uses a
+local tap on the pull request. The push to main verifies the published tap.
+
 Before publication, test from the checkout using a fresh local tap. This
 installs the **pinned snapshot**, independent of edits in the checkout.
 
 ```sh
 brew tap-new --no-git offtray/local &&
   cp Formula/offtray.rb "$(brew --repository offtray/local)/Formula/" &&
+  { if brew help trust >/dev/null 2>&1; then brew trust --formula offtray/local/offtray; fi; } &&
   brew install offtray/local/offtray
 ```
 

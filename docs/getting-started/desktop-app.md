@@ -5,7 +5,7 @@ of an Offtray server. It does not have a mail engine of its own; it either
 runs `offtray-server` on this Mac or connects to one you host elsewhere.
 
 > [!IMPORTANT]
-> Offtray is pre-release. Use demo data or a dedicated test mailbox.
+> The Mac beta is available for testing. Use demo data or a dedicated test mailbox.
 > The app is built and signed locally on your Mac. Keep Gatekeeper enabled
 > and do not redistribute the resulting bundle.
 
@@ -16,19 +16,19 @@ You need Apple Silicon, macOS 14 or later, the Xcode Command Line Tools
 dependencies and compiles the app and server. Allow several minutes and
 several GB of temporary disk space. No paid Apple account is needed.
 
-The [formula](../../Formula/offtray.rb) lives in the Offtray repository.
-These public install commands apply once the formula is on its default branch.
-The explicit URL tells Homebrew which repository to use as the tap.
+Review the [formula](../../Formula/offtray.rb) before running these commands.
+The tap uses the public Offtray repository. On Homebrew versions that require
+trust, the second command trusts just this formula.
 
 ```sh
 brew tap bradwasf/offtray https://github.com/bradwasf/offtray.git
+if brew help trust >/dev/null 2>&1; then brew trust --formula bradwasf/offtray/offtray; fi
 brew install bradwasf/offtray/offtray
 offtray --link
 offtray
 ```
 
-Review the formula before accepting Homebrew's trust prompt. The optional
-`offtray --link` adds a shortcut in your home **Applications** folder.
+The optional `offtray --link` command adds a shortcut in your home **Applications** folder.
 It follows upgrades and refuses to overwrite an existing app. Open it
 in Finder or run `offtray` again. Choose **This Mac** to run the bundled
 server automatically. No browser, separate service or `brew services`

@@ -15,8 +15,8 @@ devices, and how to keep it healthy.
 | To try it                                                | Demo mode on your Mac                                                                   | [demo mode](../getting-started/demo-mode.md)                |
 | Mail on one Mac, nothing else to manage                  | The desktop app in host mode (syncs while that Mac is on and you are logged in)         | [desktop app](../getting-started/desktop-app.md)            |
 | Mail syncing around the clock, used from several devices | `offtray-server run` on an always-on machine you control (a Mac mini, home server, NAS) | [server](server.md), then [remote access](remote-access.md) |
-| A Linux host, natively                                   | `offtray-server` as a hardened systemd service (not yet run on a host)                  | [Linux](linux.md)                                           |
-| A Linux host, in a container                             | Docker Compose with the hardened example (not yet built or run)                         | [container](container.md)                                   |
+| A Linux host, natively                                   | `offtray-server` as a hardened systemd service (tested on Ubuntu 24.04)                 | [Linux](linux.md)                                           |
+| A Linux host, in a container                             | Docker Compose with the hardened example (tested on x86-64 and ARM64)                   | [container](container.md)                                   |
 
 Whatever you choose, the server keeps an encrypted copy of your mail on its
 disk, and your devices talk only to it. The machine needs outbound access to

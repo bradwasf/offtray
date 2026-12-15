@@ -82,6 +82,24 @@ test('reply prefills recipients, attachments upload, blank subject is confirmed'
   await expect(page.getByTestId('toast').filter({ hasText: 'Sent' })).toBeVisible();
 });
 
+test('a forward starts in To and keeps the address out of the quoted message', async ({ page }) => {
+  await openApp(page);
+  await rowByText(page, /Lisbon trip/).click();
+  await page.getByRole('button', { name: 'Forward', exact: true }).click();
+  const composer = page.getByTestId('composer');
+  const to = composer.getByRole('combobox', { name: 'To' });
+  await expect(to).toBeFocused();
+  const body = composer.getByRole('textbox', { name: 'Message' });
+  const original = await body.inputValue();
+  // Type through the actual focus, without the test moving it for the user.
+  await page.keyboard.type('colleague@example.org');
+  await page.keyboard.press('Enter');
+  await expect(
+    composer.getByRole('button', { name: 'Remove colleague@example.org' }),
+  ).toBeVisible();
+  await expect(body).toHaveValue(original);
+});
+
 test('closing a composer with unsaved text keeps the draft', async ({ page }) => {
   await openApp(page);
   await page.keyboard.press('c');

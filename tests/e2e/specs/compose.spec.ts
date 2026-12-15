@@ -91,7 +91,9 @@ test.describe('compose and send through the real engine', () => {
       (c) => c.participants.length > 1 && c.messageCount > 1,
     );
     if (!multi) throw new Error('no multi-party conversation');
-    const before = (await detail(owner.api, multi.id)).messages.length;
+    const threadSize = async () =>
+      (await detail(owner.api, multi.id)).messages.filter((m) => !m.isDraft).length;
+    const before = await threadSize();
     await openView(app, 'all');
     await openConversation(app, multi.id);
     const reader = app.locator('article.reader');
@@ -116,19 +118,21 @@ test.describe('compose and send through the real engine', () => {
       await c.getByRole('button', { name: /^Send/ }).click();
       await expect(c).toBeHidden();
     }
-    // Both replies joined the thread.
-    await expect
-      .poll(async () => (await detail(owner.api, multi.id)).messages.length, { timeout: 20_000 })
-      .toBe(before + 2);
+    // Synced drafts can appear in this thread during the Undo Send window.
+    await expect.poll(threadSize, { timeout: 20_000 }).toBe(before + 2);
 
     await reader.getByRole('button', { name: 'Forward' }).click();
     const f = composer(app);
     await expect(f.getByLabel('Subject')).toHaveValue(/^Fwd?: /i);
-    await f.getByRole('combobox', { name: 'To' }).fill('colleague@example.org');
-    await f.getByRole('combobox', { name: 'To' }).press('Enter');
+    const to = f.getByRole('combobox', { name: 'To' });
+    await expect(to).toBeFocused();
+    await to.fill('colleague@example.org');
+    await to.press('Enter');
+    await expect(f.getByRole('button', { name: 'Remove colleague@example.org' })).toBeVisible();
     const subject = await f.getByLabel('Subject').inputValue();
     await expect(f.getByRole('status')).toHaveText(SAVED, { timeout: 15_000 });
     await f.getByRole('button', { name: /^Send/ }).click();
+    await expect(f).toBeHidden();
     await inSent(owner.api, subject);
   });
 

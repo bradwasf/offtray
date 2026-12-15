@@ -52,7 +52,7 @@ export function Faq({ ctx }: { ctx: Ctx }) {
           <p>
             {release
               ? `Yes: version ${release.version ?? ''} is on GitHub Releases. `
-              : 'Not yet. There is no release, so there are no binaries or installers; you build it from source. '}
+              : 'Install the Mac beta with Homebrew on Apple Silicon. It builds locally and includes the mail server. There is no prebuilt download yet. '}
             <a href={href('download/')}>Download and build instructions</a>.
           </p>
         </Q>
@@ -97,7 +97,7 @@ export function Faq({ ctx }: { ctx: Ctx }) {
             It is designed not to. Done means the provider’s archive, never deletion; a missing
             provider capability makes an action unavailable instead of falling back to something
             destructive; and a send whose outcome is uncertain is never retried automatically. It is
-            still pre-release software, so keep your provider’s own copy as the source of truth.
+            in beta. Keep your provider’s copy and use a dedicated test account.
           </p>
         </Q>
         <Q id="who" q="Who is behind it, and what does it cost?">

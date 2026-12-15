@@ -143,6 +143,8 @@ once it makes releases. There are no releases yet.
 
 ### Fixed
 
+- New forwards focus the empty To field immediately. The composer no longer
+  moves focus to the message body while someone is entering a recipient.
 - Local AI request outcomes (`ai request done` / `ai request failed`) and
   the Gmail and Microsoft adapters' connect, send and sign-in outcomes are
   logged at the default verbosity; the filter used to drop them.

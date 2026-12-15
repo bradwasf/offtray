@@ -1,22 +1,20 @@
 # Quickstart
 
-Offtray is pre-release: there are no downloads, so everything starts from
-source. This page gets you from a fresh clone to a running server with
-synthetic demo mail in a few minutes. Nothing here needs a mail account or
-any secret.
+For the Mac beta, [install with Homebrew](desktop-app.md#install-with-homebrew).
+The app includes the server. Choose **This Mac** on first launch.
 
-For the Mac desktop app, see [Install with Homebrew](desktop-app.md#install-with-homebrew).
+To try Offtray with synthetic mail, the steps below start a disposable
+demo server from a fresh clone. No mail account or credentials are needed.
 
 ## Prerequisites
 
-- macOS on Apple Silicon. (Linux is expected to work for the server but has
-  not been built or tested: see [`../self-hosting/linux.md`](../self-hosting/linux.md).)
+- macOS on Apple Silicon or [Linux](../self-hosting/linux.md) for the server.
 - The Rust toolchain through [rustup](https://rustup.rs). The exact version is
   pinned in `rust-toolchain.toml` and installed automatically on first build.
 - Node.js 24 (`.node-version`) with Corepack, which ships with Node. pnpm is
   pinned in `package.json`; `make setup` installs it without a global
   `corepack enable`.
-- Git, and the Xcode command line tools (`xcode-select --install`).
+- Git. On macOS install the Xcode Command Line Tools with `xcode-select --install`.
 
 ## Run the demo
 

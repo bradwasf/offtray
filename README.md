@@ -9,43 +9,31 @@ connect to one you host elsewhere.
 Your mail stays with your providers. There is no Offtray account, no relay,
 no OAuth broker and no telemetry. You bring your own hosting.
 
+## Install the Mac beta
+
+On Apple Silicon with macOS 14 or later, install Homebrew and the Xcode
+Command Line Tools first. Review the [formula](Formula/offtray.rb) before
+trusting it. Homebrew builds the app and its sync server on your Mac.
+No paid Apple account is required.
+
+```sh
+brew tap bradwasf/offtray https://github.com/bradwasf/offtray.git
+if brew help trust >/dev/null 2>&1; then brew trust --formula bradwasf/offtray/offtray; fi
+brew install bradwasf/offtray/offtray
+offtray --link
+offtray
+```
+
+Choose **This Mac** to run the included server. The optional `offtray --link`
+command adds a Finder shortcut in your Applications folder. See the
+[desktop guide](docs/getting-started/desktop-app.md) for upgrades and removal.
+
 > [!IMPORTANT]
-> **Status: pre-release, not ready for daily use.**
->
-> - Nothing has been tested against a live mail provider. The IMAP/SMTP,
->   Gmail and Microsoft Graph adapters are `fixture-tested` (against
->   in-process protocol fakes and a shared conformance suite); the provider
->   presets are `implemented`. Gmail and Microsoft accounts are part of the
->   server, tested end to end against fake APIs, never against Google or
->   Microsoft.
-> - There are no prebuilt downloads. The [Homebrew formula](Formula/offtray.rb)
->   builds the sandboxed desktop app on your own Apple Silicon Mac.
->   On Linux the server builds and passes its tests
->   in CI (x86-64); nobody has run it as a service there yet.
-> - An independent security review found 0 Critical, 0 High, 4 Medium and
->   5 Low issues. They were fixed, and the reviewer verified the fixes in two
->   further passes, which turned up one more Medium and two Low issues; at the
->   last verified commit nothing at Medium or above was open. Two later
->   reviews of the new code (backups, push, local AI, release signing,
->   container, drafts, Microsoft) found 6 Low and 8 informational issues and
->   nothing above. Their fixes were re-verified independently on 2026-12-11
->   and 2026-12-14; the last pass found and fixed two Medium issues in the
->   new fixes, and nothing at Medium or above is open
->   ([report](docs/security/review-2026-12.md)). This is a review, not a
->   formal audit.
-> - CI and Security workflows are back in the repository. Their first
->   runs after restoration still need verification. The separate binary
->   release workflow has never run.
->   What has and has not been tested is in the
->   [acceptance matrix](docs/acceptance-matrix.md).
-> - Built and tested, not yet checked for real: the installable web app
->   (PWA) and push notifications on an iPhone or iPad (tested in desktop
->   browsers and against a fake push service), the container image (built
->   and smoke-tested only in Docker Desktop on a Mac, not on a Linux host),
->   the systemd unit (never run on a host) and the public website (built, not
->   deployed). Optional local AI was checked against a real Ollama with a
->   small model on 2026-12-14.
->   See [`docs/implementation-status.md`](docs/implementation-status.md).
+> **Use a dedicated test mailbox.** IMAP/SMTP, Gmail and Microsoft Graph
+> have passed simulated provider tests. Live mail tests are still pending.
+> Keep using your usual mail app for everyday mail. You can also
+> [try the demo](docs/getting-started/demo-mode.md) without an account.
+> Back up before upgrading an existing mailbox to database schema 10.
 
 ![The Offtray inbox with a conversation open, synthetic demo data, dark theme](docs/assets/screenshots/inbox-dark.png)
 
@@ -79,8 +67,9 @@ runs is your choice:
 
 In every case your devices reach **your** server at an address you choose, for
 example `http://127.0.0.1:8484` on the same machine or
-`https://offtray.<your-tailnet>.ts.net` over Tailscale. The project website
-(built, not yet deployed) hosts documentation and releases only. It never
+`https://offtray.<your-tailnet>.ts.net` over Tailscale.
+The [project website](https://bradwasf.github.io/offtray/)
+provides installation instructions and links to the documentation. It never
 hosts, proxies or sees your server, your mail or your credentials.
 
 Remote access is opt-in and private-network only: Tailscale Serve
@@ -209,10 +198,23 @@ machine and mailbox.
 The desktop app's idle footprint per process is in
 [`apps/desktop/README.md`](apps/desktop/README.md).
 
+## Verification and release status
+
+All 18 checks passed on [PR #34](https://github.com/bradwasf/offtray/pull/34),
+including the Apple Silicon Homebrew build, CodeQL, Linux service startup and
+Compose on both x86-64 and ARM64. The Mac beta builds from a pinned source
+snapshot. There are no prebuilt downloads. Independent reviewers verified
+the latest security fixes on 2026-12-14. See the
+[security review](docs/security/review-2026-12.md) for its scope and limits.
+
+The [acceptance matrix](docs/acceptance-matrix.md) records test results.
+Remaining checks include installation on another Mac, live providers,
+real-device notifications and recovery on a second machine. The
+[owner checklist](docs/live-testing.md) covers each one.
+
 ## Quickstart
 
-Prerequisites: macOS on Apple Silicon (the only platform built so far), the
-Rust toolchain from [rustup](https://rustup.rs) (the version is pinned in
+For a manual build on Apple Silicon, install the Rust toolchain from [rustup](https://rustup.rs) (the version is pinned in
 `rust-toolchain.toml`), Node.js 24 with Corepack, and Git. For Linux (native
 with systemd, or in a container) see
 [`docs/self-hosting/linux.md`](docs/self-hosting/linux.md) and

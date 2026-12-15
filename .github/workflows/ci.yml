@@ -228,8 +228,8 @@ jobs:
       - name: Generated contract files are up to date
         run: pnpm --filter @offtray/contracts openapi:check
 
-  # Build the pinned formula in an isolated local tap on an ephemeral
-  # runner. No Apple credentials, upload, bottle or release step.
+  # Exercise the public install on a fresh runner. Changes to the formula
+  # itself use an isolated tap until the new recipe reaches main.
   homebrew:
     name: Homebrew desktop (Apple Silicon)
     runs-on: macos-latest
@@ -241,23 +241,40 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install the formula from this checkout
+      - name: Install the Mac app with Homebrew
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
-          brew tap-new --no-git offtray/local
-          cp Formula/offtray.rb "$(brew --repository offtray/local)/Formula/"
-          if brew help trust >/dev/null 2>&1; then
-            brew trust --formula offtray/local/offtray
+          repo="$(jq -r .repositoryUrl project.config.json)"
+          tap="${repo#https://github.com/}"
+          formula=offtray/local/offtray
+          if [[ "$GITHUB_REPOSITORY" == "$tap" ]]; then
+            brew tap "$tap" "$repo.git"
+            if cmp -s Formula/offtray.rb "$(brew --repository "$tap")/Formula/offtray.rb"; then
+              formula="$tap/offtray"
+            elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
+              echo "Published formula differs from the merged recipe" >&2
+              exit 1
+            else
+              brew untap "$tap"
+            fi
           fi
-          brew install --build-from-source offtray/local/offtray
+          if [[ "$formula" == offtray/local/offtray ]]; then
+            brew tap-new --no-git offtray/local
+            cp Formula/offtray.rb "$(brew --repository offtray/local)/Formula/"
+          fi
+          if brew help trust >/dev/null 2>&1; then
+            brew trust --formula "$formula"
+          fi
+          brew install "$formula"
+          echo "FORMULA=$formula" >> "$GITHUB_ENV"
       - name: Check the recipe, installed app, sandbox, server and Finder link
         run: |
           set -euo pipefail
-          brew style offtray/local/offtray
-          brew audit offtray/local/offtray
-          brew test offtray/local/offtray
-          brew linkage --test offtray/local/offtray
+          brew style "$FORMULA"
+          brew audit "$FORMULA"
+          brew test "$FORMULA"
+          brew linkage --test "$FORMULA"
       - name: Test the installed app through Launch Services and the executable
         timeout-minutes: 7
         run: apps/desktop/scripts/test-homebrew.sh

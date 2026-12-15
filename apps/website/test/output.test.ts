@@ -96,7 +96,7 @@ describe('built site', () => {
       );
       expect(html).toContain(`Version ${latestRelease.version ?? ''}`);
     } else {
-      expect(html).toContain('There is no release yet');
+      expect(html).toContain('There is no prebuilt download yet.');
       expect(html).not.toContain('/releases/tag/');
       expect(html).not.toMatch(/\.(dmg|zip|tar\.gz|pkg)"/);
     }
@@ -110,8 +110,15 @@ describe('built site', () => {
     const { repositoryUrl, slug } = result.site.identity;
     const tap = new URL(repositoryUrl).pathname.slice(1);
     expect(html).toContain(`brew tap ${tap} ${repositoryUrl}.git`);
+    expect(html).toContain(`brew trust --formula ${tap}/${slug}`);
     expect(html).toContain(`brew install ${tap}/${slug}`);
     expect(html).toContain(`${slug} --link`);
+    const guide = readRepoFile('docs/getting-started/desktop-app.md');
+    const commands = guide.match(/```sh\n(brew tap [^`]+)\n```/)?.[1];
+    if (!commands) throw new Error('Missing Homebrew install commands in the desktop guide');
+    expect(readRepoFile('README.md')).toContain(commands);
+    const escaped = commands.replaceAll('&', '&amp;').replaceAll('>', '&gt;');
+    expect(html).toContain(`<code>${escaped}</code>`);
     expect(readRepoFile(`Formula/${slug}.rb`)).toContain(`homepage "${repositoryUrl}"`);
   });
 
