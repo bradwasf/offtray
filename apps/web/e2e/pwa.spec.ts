@@ -216,9 +216,8 @@ test('a session that ends leaves no cache but the shell', async ({ page }) => {
   });
   await page.evaluate(() => window.__FAKE_API__?.endSession());
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
-  await expect
-    .poll(async () => Object.keys(await cachedPaths(page)).includes('stray-cache'))
-    .toBe(false);
+  // Opening a cache while cleanup runs can recreate it just after deletion.
+  await expect.poll(() => page.evaluate(() => caches.keys())).not.toContain('stray-cache');
   const left = await cachedPaths(page);
   for (const [name, paths] of Object.entries(left)) {
     expect(name).toMatch(/^offtray-shell-/);
