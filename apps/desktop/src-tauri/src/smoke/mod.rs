@@ -351,7 +351,6 @@ async fn cleanup_webviews(app: &AppHandle, shared: &Shared, c: &mut Checks) {
         return;
     }
     main_window::close(app, shared);
-    tokio::time::sleep(Duration::from_millis(300)).await;
     // Every saved connection's webview data store (the client profile may
     // already have removed its remote one).
     let profiles: Vec<[u8; 16]> = lock(&shared.connections)
@@ -361,8 +360,14 @@ async fn cleanup_webviews(app: &AppHandle, shared: &Shared, c: &mut Checks) {
         .collect();
     let mut removed = 0;
     for p in &profiles {
-        if app.remove_profile(*p).await.is_ok() {
-            removed += 1;
+        // WebKit releases the closed window's store asynchronously. Retry
+        // only the affected test profile, then independently verify removal.
+        for delay_ms in [100, 200, 400, 800, 1600] {
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            if app.remove_profile(*p).await.is_ok() {
+                removed += 1;
+                break;
+            }
         }
     }
     let left = app
