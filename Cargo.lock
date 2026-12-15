@@ -2930,9 +2930,9 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "raffia"
-version = "0.13.0"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0a83eb5987650fcfc3f2e912d3a718f19b8e87c0d980e12e36edf79fa0221d93"
+checksum = "ef7e754dd0eb526f188ab11f733dc6fe909fe5f01b7dcb96fcaaaf6f01d6696c"
 dependencies = [
  "raffia_macro",
  "smallvec",
