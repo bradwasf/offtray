@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { keyboardInset } from '../src/lib/viewport';
-import { type WorkerEnv, workerWanted } from '../src/pwa/register';
-import { updateAvailable } from '../src/pwa/updates';
+import { registerServiceWorker, type WorkerEnv, workerWanted } from '../src/pwa/register';
+import { updateAvailable, updateStore } from '../src/pwa/updates';
 
 describe('on-screen keyboard', () => {
   it('is the part of the layout viewport the visual viewport lost', () => {
@@ -48,5 +48,44 @@ describe('service worker registration', () => {
   it('in the fake-API test build only when a test asks', () => {
     expect(workerWanted({ ...base, fakeApi: true })).toBe(false);
     expect(workerWanted({ ...base, fakeApi: true, fakeOptIn: true })).toBe(true);
+  });
+
+  it('ignores a first worker claiming the page but reports a takeover by another worker', async () => {
+    const first = Object.assign(new EventTarget(), { state: 'installing' });
+    const registration = Object.assign(new EventTarget(), {
+      installing: first,
+      waiting: null as typeof first | null,
+    });
+    const serviceWorker = Object.assign(new EventTarget(), {
+      controller: null as typeof first | null,
+      register: vi.fn().mockResolvedValue(registration),
+    });
+    const initial = updateStore.get();
+    vi.stubEnv('PROD', true);
+    vi.stubGlobal('isSecureContext', true);
+    vi.stubGlobal('navigator', { serviceWorker });
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { readyState: 'complete' }));
+    try {
+      registerServiceWorker();
+      await Promise.resolve();
+      expect(serviceWorker.register).toHaveBeenCalledOnce();
+      registration.dispatchEvent(new Event('updatefound'));
+      // WebKit can assign the controller before delivering controllerchange.
+      first.state = 'installed';
+      registration.waiting = first;
+      serviceWorker.controller = first;
+      first.dispatchEvent(new Event('statechange'));
+      registration.waiting = null;
+      serviceWorker.dispatchEvent(new Event('controllerchange'));
+      expect(updateStore.get().workerReady).toBe(false);
+
+      serviceWorker.controller = Object.assign(new EventTarget(), { state: 'activated' });
+      serviceWorker.dispatchEvent(new Event('controllerchange'));
+      expect(updateStore.get().workerReady).toBe(true);
+    } finally {
+      updateStore.set(initial);
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 });

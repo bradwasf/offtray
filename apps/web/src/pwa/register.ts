@@ -48,9 +48,11 @@ function env(): WorkerEnv {
 function follow(reg: ServiceWorkerRegistration): void {
   registration = reg;
   const container = navigator.serviceWorker;
-  // A worker waiting behind the one that controls this page: a new shell is ready.
+  // During first install WebKit can expose the same worker as both waiting
+  // and controlling the page. Only a distinct worker is an update.
   const check = () => {
-    if (reg.waiting && container.controller) noteWorkerReady();
+    if (reg.waiting && container.controller && reg.waiting !== container.controller)
+      noteWorkerReady();
   };
   check();
   reg.addEventListener('updatefound', () => {
@@ -61,11 +63,11 @@ function follow(reg: ServiceWorkerRegistration): void {
   });
   // Another tab let the new worker take over: this page still runs the old
   // build, so offer the reload here too.
-  let hadController = !!container.controller;
+  let controller = container.controller;
   container.addEventListener('controllerchange', () => {
-    if (reloading) return;
-    if (hadController) noteWorkerReady();
-    hadController = true;
+    const next = container.controller;
+    if (!reloading && controller && next && next !== controller) noteWorkerReady();
+    controller = next;
   });
   let lastCheck = Date.now();
   document.addEventListener('visibilitychange', () => {
