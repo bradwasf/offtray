@@ -17,7 +17,7 @@ use offtray_contracts::api::{ActionStatus, ActionType, ViewId};
 use offtray_contracts::events::{ChangeScope, ServerEvent};
 use offtray_contracts::folders::{FolderRuleKind, Topic};
 use offtray_contracts::ids::{AccountId, ConversationId, FolderId, MessageId};
-use offtray_provider_mock::{DeliverOptions, MockMailServer};
+use offtray_provider_mock::{DeliverOptions, MockMailServer, Operation};
 use offtray_storage::repos::folders::{Membership, NewFolderRule};
 
 fn raw(from: &str, subject: &str, extra: &str) -> Vec<u8> {
@@ -169,6 +169,13 @@ async fn set_folder_is_app_only_and_undoable() {
     h.start().await;
     let (id, server) = h.labels().await;
     h.synced(&id, &server).await;
+    // Metadata sync reports idle before body prefetch finishes and the
+    // worker enters its push wait. Both contribute to the call count.
+    h.bodies_prefetched(&id).await;
+    eventually("sync worker parked", || async {
+        server.failures().calls(Operation::WaitForChanges) > 0
+    })
+    .await;
     let receipts = folder(&h, "Receipts", true).await;
     let conv = h
         .conversations(ViewId::Inbox, Some(&id))
