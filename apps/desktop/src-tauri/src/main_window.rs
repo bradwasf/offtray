@@ -11,7 +11,6 @@
 use std::sync::{Arc, Mutex};
 
 use offtray_desktop_core::connection::Connection;
-use offtray_desktop_core::handshake::SessionCookie;
 use offtray_desktop_core::identity;
 use offtray_desktop_core::origin::Origin;
 use offtray_desktop_core::policy::bridge::BridgeValidator;
@@ -22,7 +21,6 @@ use offtray_desktop_core::scripts;
 use offtray_desktop_core::settings::WindowFrame;
 use offtray_ipc::ShellCommand;
 use tauri::ipc::CapabilityBuilder;
-use tauri::webview::cookie::{Cookie, SameSite};
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
@@ -39,6 +37,14 @@ pub async fn open(
     origin: Origin,
     session: Option<HostSession>,
 ) -> Result<(), String> {
+    let cookie = session
+        .as_ref()
+        .map(|s| {
+            s.cookie
+                .for_origin(&origin)
+                .ok_or("Invalid desktop session origin")
+        })
+        .transpose()?;
     let token = session.as_ref().map(|s| s.token.clone());
     let current = lock(&shared.main).clone();
     // Reuse the window only while its bridge script carries the same session
@@ -50,8 +56,8 @@ pub async fn open(
         && let Some(w) = app.get_webview_window(&current.label)
     {
         {
-            if let Some(s) = &session {
-                install_cookie(&w, &s.cookie).map_err(|e| e.to_string())?;
+            if let Some(cookie) = cookie {
+                w.set_cookie(cookie).map_err(|e| e.to_string())?;
             }
             w.navigate(origin.root_url()).map_err(|e| e.to_string())?;
             if !shared.is_smoke() {
@@ -112,8 +118,8 @@ pub async fn open(
         m.content_rules_active = true;
     }
     shared.count("contentRules.applied");
-    if let Some(s) = &session {
-        install_cookie(&window, &s.cookie).map_err(|e| e.to_string())?;
+    if let Some(cookie) = cookie {
+        window.set_cookie(cookie).map_err(|e| e.to_string())?;
     }
     window
         .navigate(origin.root_url())
@@ -297,24 +303,6 @@ pub async fn apply_rules(
         .map_err(|_| "cancelled".to_owned())?
 }
 
-fn install_cookie(window: &WebviewWindow, c: &SessionCookie) -> tauri::Result<()> {
-    window.set_cookie(webview_cookie(c))
-}
-
-fn webview_cookie(c: &SessionCookie) -> Cookie<'static> {
-    let mut cookie = Cookie::build((c.name.clone(), c.value.as_str().to_owned()))
-        .domain(c.host.clone())
-        .path(c.path.clone())
-        .http_only(true)
-        .same_site(SameSite::Strict);
-    // Wry maps Some(false) to the string "FALSE". Foundation treats the
-    // presence of that property as Secure, even on the HTTP loopback host.
-    if c.secure {
-        cookie = cookie.secure(true);
-    }
-    cookie.build()
-}
-
 pub fn show(app: &AppHandle, window: &WebviewWindow) {
     crate::lifecycle::set_dock_visible(app, true);
     let _ = window.show();
@@ -374,7 +362,9 @@ pub fn remember_frame(window: &WebviewWindow, shared: &Shared) {
 mod tests {
     use offtray_desktop_core::handshake::parse_session_cookie;
 
-    use super::{Origin, SameSite, webview_cookie};
+    use tauri::webview::cookie::SameSite;
+
+    use super::Origin;
 
     #[test]
     fn webview_preserves_secure_attribute_presence() -> Result<(), &'static str> {
@@ -386,13 +376,15 @@ mod tests {
             ),
             (
                 "https://mail.example.test",
-                "__Host-offtray_session=example; Path=/; HttpOnly; SameSite=Strict; Secure",
+                "__Host-offtray_session=example; Path=/; HttpOnly; SameSite=Strict; Secure; Max-Age=3600; Expires=Wed, 21 Oct 2037 07:28:00 GMT",
                 Some(true),
             ),
         ] {
             let origin = Origin::parse(url).ok_or("test origin")?;
             let session = parse_session_cookie([header], &origin).ok_or("test cookie")?;
-            let cookie = webview_cookie(&session);
+            let cookie = session.for_origin(&origin).ok_or("wrong origin")?;
+            assert!(cookie.max_age().is_none());
+            assert!(cookie.expires().is_none());
             assert_eq!(cookie.secure(), secure);
             assert_eq!(cookie.http_only(), Some(true));
             assert_eq!(cookie.same_site(), Some(SameSite::Strict));

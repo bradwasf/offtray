@@ -100,10 +100,13 @@ release install.
    cookie jar, `Origin: http://127.0.0.1:<port>` set, device name "This
    Mac"). The `offtray_session` cookie (host-only, `HttpOnly`) and the
    session token from the response (`SessionInfo.csrfToken`) are kept in
-   memory only (never logged or written). The cookie is installed into the
-   webview's cookie store with `Webview::set_cookie`. On loopback HTTP the
-   app omits the `Secure` attribute because macOS treats even a string value
-   of `"FALSE"` as present. HTTPS requires `Secure`. The token is given to
+   memory only (never logged or written). Before installing the cookie,
+   the app checks that the window's scheme, host and port match the
+   exchange. It keeps the cookie session-only with `SameSite=Strict`.
+   Only the bundled server at `http://127.0.0.1:<port>` can omit `Secure`.
+   The app preserves that omission because macOS treats even a string value
+   of `"FALSE"` as present. HTTPS requires the `__Host-` prefix, `Secure`,
+   `Path=/` and no `Domain` attribute. The token is given to
    the page's main frame as `window.__OFFTRAY_SHELL__.sessionToken` (security
    review F-02: the server requires it as `x-csrf-token` on every session
    route). The window is created per session (a server restart means
