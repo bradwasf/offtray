@@ -44,7 +44,7 @@ apps/desktop/scripts/build.sh                          # also create a .dmg and 
 
 # End-to-end, after build.sh (exact commands used for the results below):
 S=$PWD/target/release-dist/release/offtray-server         # built by build.sh via scripts/build-release.sh
-APP=$PWD/apps/desktop/artifacts/Offtray-0.1.0-arm64-dev/Offtray.app
+APP=$PWD/apps/desktop/artifacts/Offtray-1.0.0-arm64-dev/Offtray.app
 apps/desktop/scripts/test-client-mode.sh --server "$S" --app "$APP"   # client mode against a headless real server
 apps/desktop/scripts/smoke-debug.sh --profile stub                     # policy matrix with the stub's test page (debug binary)
 apps/desktop/scripts/smoke-debug.sh --profile real --server "$S"       # real profile on a debug binary
@@ -407,11 +407,7 @@ About panel "0.1.0 (local development build)". Sizes: `Offtray.app` 31 MB
 (32,296,960 bytes on disk; the bundled server 19,885,568 bytes), DMG 15 MB
 (15,371,174 bytes).
 
-Without `APPLE_SIGNING_IDENTITY`, the app signs locally and displays
-**Built from source**. About and Settings explain that Apple has not
-notarized this copy. The internal `local-development` stamp and `-dev`
-artifact suffix stay the same. Keep this copy on the Mac that built it. Do not distribute it, and do not work around
-Gatekeeper or quarantine to run it elsewhere.
+Homebrew uses `--app-only` to produce a locally signed `source-release` bundle with the `-source` suffix. The version shown in About matches the formula. About and Settings disclose local signing. Manual development builds keep the `local-development` stamp and `-dev` suffix. Keep locally signed bundles on the Mac that built them.
 
 Signed, notarized builds (owner prerequisites): an Apple Developer Program
 membership, a **Developer ID Application** certificate in the keychain, and

@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Offtray",
   "identifier": "app.offtray.Offtray",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "mainBinaryName": "Offtray",
   "build": {
     "frontendDist": "../ui/dist",

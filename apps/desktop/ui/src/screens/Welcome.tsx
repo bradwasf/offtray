@@ -14,7 +14,7 @@ export function Welcome({ state, go }: { state: SetupState; go: (r: Route) => vo
       </div>
       <p className="welcome__lead">
         Your mail stays with Gmail, iCloud, Outlook or your IMAP provider. {state.identity.name} is
-        a private client that runs on hardware you control.
+        a private email client that runs on your Mac.
       </p>
 
       <h2 className="eyebrow" id="where">
@@ -32,13 +32,13 @@ export function Welcome({ state, go }: { state: SetupState; go: (r: Route) => vo
         <ChoiceCard
           icon={<Server size={20} />}
           title="On a server I host"
-          description="Connect to your always-on server, over Tailscale or your own HTTPS address."
+          description="Connect to another Mac over Tailscale or your private HTTPS address."
           onSelect={() => go('remote')}
         />
         <ChoiceCard
           icon={<Compass size={20} />}
           title="I don't have a server yet"
-          description="A short guide to your options. Nothing is set up until you choose."
+          description="See how to run the included sync engine on this Mac or another Mac you own."
           onSelect={() => go('guide')}
         />
       </div>

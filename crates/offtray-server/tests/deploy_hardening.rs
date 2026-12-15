@@ -626,7 +626,7 @@ fn workflow_jobs(text: &str) -> BTreeMap<String, String> {
 }
 
 #[test]
-fn release_workflow_container_jobs_are_minimal_and_pinned() {
+fn mac_release_workflow_is_pinned_and_cannot_publish_containers() {
     let text = read(".github/workflows/release.yml");
     // Every action is pinned by a full commit SHA with its version beside it.
     for line in text
@@ -642,43 +642,10 @@ fn release_workflow_container_jobs_are_minimal_and_pinned() {
     let jobs_at = text.find("\njobs:\n").unwrap();
     let jobs = workflow_jobs(&text);
     for (job, body) in &jobs {
-        let writes_packages = body.contains("packages: write");
-        let is_container = job.starts_with("container");
-        assert_eq!(writes_packages, is_container, "{job}: packages: write");
+        assert!(!job.starts_with("container"), "{job}: Mac releases only");
+        assert!(!body.contains("packages: write"), "{job}: packages: write");
+        assert!(!body.contains("ghcr.io/"), "{job}: no registry uploads");
     }
-    let container = &jobs["container"];
-    assert!(container.contains("if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')"));
-    assert!(container.contains("linux/amd64") && container.contains("linux/arm64"));
-    let smoke = container.find("deploy/container/smoke-test.sh").unwrap();
-    let push = container.find("push-by-digest=true").unwrap();
-    assert!(smoke < push, "the smoke test runs before the push");
-    assert!(container.contains("sbom: true") && container.contains("provenance: mode=max"));
-    let publish = &jobs["container-publish"];
-    assert!(publish.contains("    needs: container\n    if: inputs.kind == 'release'\n"));
-    // A development run builds and smoke-tests the image but pushes nothing:
-    // every step that logs in to, pushes to or hands digests for the
-    // registry is release-only.
-    let mut gated = 0;
-    for step in job_steps(container) {
-        let publishes = step.contains("docker/login-action@")
-            || step.contains("push=true")
-            || step.contains("push: true")
-            || step.contains("DIGEST")
-            || step.contains("container-digest-");
-        if publishes {
-            assert!(
-                step.contains("        if: inputs.kind == 'release'\n"),
-                "{step}"
-            );
-            gated += 1;
-        } else {
-            assert!(
-                !step.contains("push") || step.contains("push: false"),
-                "{step}"
-            );
-        }
-    }
-    assert_eq!(gated, 4);
     // The top level stays read-only.
     let top = &text[..jobs_at];
     assert!(top.contains("permissions:\n  contents: read\n"));

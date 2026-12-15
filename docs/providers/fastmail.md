@@ -1,8 +1,5 @@
 # Fastmail
 
-**Status:** `implemented` (IMAP/SMTP preset `fastmail`). Not tested against
-Fastmail.
-
 | Setting            | Value (from the preset)                                                                                                                    |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | IMAP               | `imap.fastmail.com`, port 993, TLS                                                                                                         |

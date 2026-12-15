@@ -1,8 +1,5 @@
 # iCloud Mail
 
-**Status:** `implemented` (IMAP/SMTP preset `icloud`). Not tested against
-iCloud; the adapter is fixture-tested against protocol fakes.
-
 | Setting            | Value (from the preset)                                                                 |
 | ------------------ | --------------------------------------------------------------------------------------- |
 | IMAP               | `imap.mail.me.com`, port 993, TLS                                                       |

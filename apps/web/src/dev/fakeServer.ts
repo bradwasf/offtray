@@ -429,10 +429,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
               smtp: { host: 'smtp.mail.me.com', port: 587, security: 'starttls' },
               authMethods: ['app-password'],
               helpUrl: 'https://support.apple.com/en-us/102525',
-              notes: [
-                'Requires an app-specific password created in your Apple Account settings.',
-                'Not yet tested against a live iCloud account.',
-              ],
+              notes: ['Requires an app-specific password created in your Apple Account settings.'],
               automaticSentCopy: false,
             },
             {
@@ -445,9 +442,7 @@ export function installFakeApi(setTransport: (t: Transport) => void): FakeContro
               smtp: { host: 'mail.quill.example.org', port: 587, security: 'starttls' },
               authMethods: ['password', 'app-password'],
               helpUrl: null,
-              notes: [
-                'Implemented against the protocol specification; not yet tested against the live service.',
-              ],
+              notes: ['Use an app password if you have two-step verification enabled.'],
               automaticSentCopy: false,
             },
             {

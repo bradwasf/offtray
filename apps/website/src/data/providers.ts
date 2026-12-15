@@ -117,9 +117,11 @@ export function parseProviderMatrix(markdown: string, resolve: LinkResolver): Pr
   return { statuses, providers, capabilities };
 }
 
-/** Human label for a status. */
-export function statusLabel(status: Status): string {
-  return status === 'not-supported' ? 'not supported' : status;
+/** Only providers that can be selected for a real mailbox belong in the public directory. */
+export function supportedProviders(matrix: ProviderMatrix): readonly ProviderRow[] {
+  return matrix.providers.filter(
+    (row) => row.adapter !== 'mock' && row.status !== 'planned' && row.status !== 'not-supported',
+  );
 }
 
 /** The provider name as plain text (for tests and summaries). */

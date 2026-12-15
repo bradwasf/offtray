@@ -115,17 +115,12 @@ export function Home({ ctx }: { ctx: Ctx }) {
         <div className="container hero__inner">
           <div className="hero__copy">
             <a className="eyebrow" href={href('releases/')}>
-              {release ? `Release ${release.version ?? ''}` : 'macOS beta'} <span>/</span> Open
-              source
+              {release ? `Release ${release.version ?? ''}` : 'macOS'} <span>/</span> Open source
             </a>
-            <h1>
-              Your inbox.
-              <br />
-              Your machine.
-            </h1>
+            <h1>Your inbox runs on your Mac.</h1>
             <p className="hero__lede">
-              {name} is a private email client for Mac. Search across accounts and keep an encrypted
-              copy of your mail on your own hardware.
+              {name} brings your accounts together in one inbox. You can search, reply and schedule
+              messages while your Mac keeps an encrypted copy of your mail.
             </p>
             <div className="actions">
               <a className="button button--primary" href={href('download/')}>
@@ -144,10 +139,10 @@ export function Home({ ctx }: { ctx: Ctx }) {
       <section className="container architecture" aria-labelledby="privacy">
         <div className="architecture__intro">
           <p className="eyebrow">Architecture</p>
-          <h2 id="privacy">Where your mail lives.</h2>
+          <h2 id="privacy">How your Mac protects your mail</h2>
           <p>
-            Your provider delivers the mail. {name} syncs an encrypted copy directly to hardware you
-            own. There’s no {name} account or relay in between.
+            Your provider delivers the mail. {name} syncs directly with your provider and encrypts
+            the local copy. There’s no {name} account or relay in between.
           </p>
           <a className="text-link" href={href('security/')}>
             Explore security <Icon icon={ArrowRight} size={16} />
@@ -168,19 +163,16 @@ export function Home({ ctx }: { ctx: Ctx }) {
             <Icon icon={Server} />
             <div>
               <h3>Your sync engine</h3>
-              <p>
-                Run it inside the Mac app or on your own server. Search runs against an encrypted
-                local index.
-              </p>
+              <p>The app runs the sync engine on your Mac and searches an encrypted local index.</p>
             </div>
           </li>
           <li>
             <Icon icon={Laptop} />
             <div>
-              <h3>Your devices</h3>
+              <h3>Your Mac</h3>
               <p>
-                Work on your Mac, or connect other devices over your private network. Remote access
-                is off by default.
+                The macOS App Sandbox isolates the app. Your login Keychain holds the keys to your
+                mail.
               </p>
             </div>
           </li>
@@ -190,13 +182,8 @@ export function Home({ ctx }: { ctx: Ctx }) {
         <div className="container">
           <div>
             <p className="eyebrow">Apple Silicon / macOS 14+</p>
-            <h2>Try {name} on your Mac.</h2>
-            {!release && (
-              <p>
-                Use a test mailbox during the beta. We’ve tested syncing with simulated providers so
-                far.
-              </p>
-            )}
+            <h2>Get {name} for Mac</h2>
+            <p>Homebrew builds the app and its sync engine on your Mac.</p>
           </div>
           <div className="actions">
             <a className="button button--primary" href={href('download/')}>

@@ -74,11 +74,11 @@ describe('changelog', () => {
     expect(() => parseChangelog('## [Unreleased]\n- loose item\n', keep)).toThrow(SiteDataError);
   });
 
-  it('reads the repository changelog; there is no release yet', () => {
-    const { changelog } = loadSiteData();
+  it('matches the Mac release to the product version', () => {
+    const { changelog, identity } = loadSiteData();
     expect(changelog.entries[0]?.version).toBeNull();
-    expect(changelog.entries[0]?.groups.length).toBeGreaterThan(0);
-    // Until a dated version heading exists, the site must not claim a release.
+    expect(changelog.latestRelease?.version).toBe(identity.version);
+    expect(changelog.latestRelease?.groups.length).toBeGreaterThan(0);
     expect(changelog.latestRelease).toBe(changelog.entries.find((e) => e.version !== null));
   });
 });

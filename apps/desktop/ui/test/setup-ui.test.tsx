@@ -49,16 +49,12 @@ describe('routing', () => {
     expect(screen.getByText('offtray-server init')).toBeTruthy();
     expect(screen.getByText('offtray-server run')).toBeTruthy();
     expect(screen.getByText('tailscale serve --bg http://127.0.0.1:8484')).toBeTruthy();
-    expect(screen.queryByText(/in development|planned/i)).toBeNull();
+    expect(screen.queryByText(/in development|planned|Docker|Linux/i)).toBeNull();
     expect(openDocs).not.toHaveBeenCalled();
-    for (const name of [
-      'Server installation guide',
-      'Container setup guide',
-      'Private access guide',
-    ]) {
+    for (const name of ['Server installation guide', 'Private access guide']) {
       fireEvent.click(screen.getByRole('button', { name }));
     }
-    expect(openDocs.mock.calls).toEqual([['server'], ['container'], ['remote-access']]);
+    expect(openDocs.mock.calls).toEqual([['server'], ['remote-access']]);
     fireEvent.click(screen.getByRole('button', { name: 'I have a server address' }));
     expect(screen.getByLabelText('Server address')).toBeTruthy();
   });
@@ -70,7 +66,7 @@ describe('routing', () => {
       .mockResolvedValueOnce(true);
     mount('welcome', { openDocs });
     fireEvent.click(await screen.findByRole('button', { name: /don't have a server/ }));
-    const guide = screen.getByRole('button', { name: 'Container setup guide' });
+    const guide = screen.getByRole('button', { name: 'Server installation guide' });
     fireEvent.click(guide);
     expect((await screen.findByRole('alert')).textContent).toContain('Could not open');
     fireEvent.click(guide);

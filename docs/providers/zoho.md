@@ -1,8 +1,5 @@
 # Zoho Mail
 
-**Status:** `implemented` (IMAP/SMTP presets `zoho` and `zoho-pro`). Not
-tested against Zoho.
-
 | Preset     | For                                                                  | IMAP                         | SMTP                         |
 | ---------- | -------------------------------------------------------------------- | ---------------------------- | ---------------------------- |
 | `zoho`     | personal and free organization accounts (`zoho.com`, `zohomail.com`) | `imap.zoho.com`, 993, TLS    | `smtp.zoho.com`, 465, TLS    |

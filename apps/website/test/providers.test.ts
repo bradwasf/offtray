@@ -6,6 +6,7 @@ import {
   parseProviderMatrix,
   parseStatus,
   providerName,
+  supportedProviders,
 } from '../src/data/providers';
 import { SiteDataError, readRepoFile } from '../src/data/repo';
 import { loadSiteData } from '../src/data/site';
@@ -51,6 +52,7 @@ describe('provider matrix', () => {
       ['Example Mail', 'IMAP/SMTP', ['example', 'example-pro'], 'implemented'],
       ['Future Mail', 'Future API', [], 'planned'],
     ]);
+    expect(supportedProviders(matrix).map(providerName)).toEqual(['Example Mail']);
     expect(matrix.capabilities.headers).toEqual(['Capability', 'IMAP/SMTP']);
     expect(() =>
       parseProviderMatrix(md.replace('`implemented` | [example', '`great` | [example'), keep),

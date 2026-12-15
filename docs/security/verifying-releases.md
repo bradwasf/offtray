@@ -1,16 +1,8 @@
 # Verifying a download
 
-**Status: there are no releases yet, and no project signing key exists.**
-This page describes how releases will be checked once they exist. Until the
-project publishes its signing public key and fingerprint (here and in the
-repository at `docs/security/offtray-release-signing.pub`), no download can
-be verified this way.
+The Mac release uses the [Homebrew formula](../../Formula/offtray.rb). Homebrew checks the downloaded source against the formula’s SHA-256 digest and builds the app locally. Apple has not notarized it.
 
-Each release comes with two extra files:
-
-- `offtray-release-manifest.txt`: every artifact's name, size and SHA-512;
-- `offtray-release-manifest.sig`: a signature over that file with
-  Ed25519 **and** ML-DSA-65 (post-quantum). Both must verify.
+The following procedure applies only to future prebuilt downloads. There is no project signing key or signed binary release. Such a release would need both a manifest and an Ed25519 and ML-DSA-65 signature.
 
 ## Check a download
 

@@ -163,6 +163,7 @@ pub struct IdentityView {
     pub version: &'static str,
     pub api_version: &'static str,
     pub development_build: bool,
+    pub locally_signed: bool,
     pub repository_url: &'static str,
 }
 
@@ -198,6 +199,7 @@ pub fn setup_state_value(app: &AppHandle, shared: &Shared, take_route: bool) -> 
             version: identity::VERSION,
             api_version: identity::API_VERSION,
             development_build: crate::is_development_build(),
+            locally_signed: crate::build_kind() != "release",
             repository_url: identity::REPOSITORY_URL,
         },
         connections: connections
@@ -466,7 +468,6 @@ fn documentation_path(topic: &str) -> Option<&'static str> {
     Some(match topic {
         "architecture" => "docs/architecture/ARCHITECTURE.md",
         "server" => "docs/self-hosting/server.md",
-        "container" => "docs/self-hosting/container.md",
         "remote-access" => "docs/self-hosting/remote-access.md",
         "owner-setup" => "docs/self-hosting/first-run.md",
         "desktop" => "docs/getting-started/desktop-app.md",
@@ -534,7 +535,6 @@ mod tests {
         for topic in [
             "architecture",
             "server",
-            "container",
             "remote-access",
             "owner-setup",
             "desktop",

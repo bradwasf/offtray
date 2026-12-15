@@ -676,7 +676,11 @@ async fn help_and_version() {
     }
     let (code, out, _) = run_cli(home.path(), &["version"]);
     assert_eq!(code, 0);
-    assert!(out.starts_with("offtray-server 0.1.0 (API v1"));
+    assert!(out.starts_with(concat!(
+        "offtray-server ",
+        env!("CARGO_PKG_VERSION"),
+        " (API v1"
+    )));
     let (code, _, err) = run_cli(home.path(), &["frobnicate"]);
     assert_eq!(code, 2);
     assert!(err.contains("unknown command"));

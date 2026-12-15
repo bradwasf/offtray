@@ -25,7 +25,7 @@ use offtray_contracts::domain::{
     Draft, DraftContentPatch, DraftKind, DraftSyncState, MailboxRole, OutboxStatus,
 };
 use offtray_contracts::errors::ErrorCategory;
-use offtray_contracts::ids::{AccountId, DraftId};
+use offtray_contracts::ids::{AccountId, DraftId, Instant};
 use offtray_contracts::provider::ProviderMessageFlags;
 use offtray_engine::DraftAttachmentUpload;
 use offtray_provider_mock::{DatasetSpec, FailureRule, MockMailServer, Operation, SystemFolder};
@@ -113,6 +113,27 @@ async fn local_drafts(h: &Harness, account: &AccountId) -> Vec<Draft> {
 async fn quiet(h: &Harness) {
     h.advance(Duration::from_secs(6), Duration::from_secs(1))
         .await;
+}
+
+/// Stop at the first save. Advancing a full second past the debounce can
+/// let the retry finish before the test inspects the failed attempt.
+async fn failed_save(h: &Harness, draft: &DraftId) -> Instant {
+    let first = info(h, draft).await.push_after.expect("save scheduled");
+    h.clock.set(first);
+    eventually("first save reported an error", || async {
+        get(h, draft).await.unwrap().sync_state == DraftSyncState::Error
+    })
+    .await;
+    let state = info(h, draft).await;
+    assert_eq!(state.push_attempts, 1);
+    let retry = state.push_after.expect("retry scheduled");
+    let delay = retry.duration_since(first).unwrap();
+    let base = h.options.retry_policy.base;
+    assert!(
+        (base / 2..=base).contains(&delay),
+        "first retry in {delay:?}"
+    );
+    retry
 }
 
 async fn synced_draft(h: &Harness, draft: &DraftId) {
@@ -281,14 +302,9 @@ async fn a_failed_save_reports_error_and_is_retried() {
         ErrorCategory::Transient,
     ));
     let d = new_draft(&h, &id, "Zq Retry me").await;
-    quiet(&h).await;
-    eventually("error reported", || async {
-        get(&h, &d.id).await.unwrap().sync_state == DraftSyncState::Error
-    })
-    .await;
+    let retry = failed_save(&h, &d.id).await;
     assert!(with_subject(&server, "Zq Retry me").is_empty());
-    h.advance(Duration::from_mins(2), Duration::from_secs(10))
-        .await;
+    h.clock.set(retry);
     synced_draft(&h, &d.id).await;
     assert_eq!(with_subject(&server, "Zq Retry me").len(), 1);
     h.engine.stop().await;
@@ -303,15 +319,10 @@ async fn an_ambiguous_save_is_retried_without_leaving_a_duplicate() {
     // The first save stores the copy but the answer is lost.
     server.failures().ambiguous_next_draft_save(1);
     let d = new_draft(&h, &id, "Zq Maybe saved").await;
-    quiet(&h).await;
-    eventually("error after the lost answer", || async {
-        get(&h, &d.id).await.unwrap().sync_state == DraftSyncState::Error
-    })
-    .await;
+    let retry = failed_save(&h, &d.id).await;
     assert_eq!(with_subject(&server, "Zq Maybe saved").len(), 1);
     // The retry stores a second copy (seq 2); reconciliation deletes seq 1.
-    h.advance(Duration::from_mins(2), Duration::from_secs(10))
-        .await;
+    h.clock.set(retry);
     synced_draft(&h, &d.id).await;
     linked(&h, &id, &server, &d.id).await;
     eventually("leftover deleted", || async {

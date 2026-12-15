@@ -157,8 +157,8 @@ export function Security({ ctx }: { ctx: Ctx }) {
           <li>
             <Icon icon={ShieldAlert} size={18} />
             <span>
-              <strong>Mac beta.</strong> Live mail provider tests are still pending. Homebrew signs
-              the desktop app locally on your Mac. Apple has not notarized the build.
+              <strong>Mac installation.</strong> Homebrew signs the desktop app locally on your Mac.
+              Apple has not notarized the build.
             </span>
           </li>
           <li>

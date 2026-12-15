@@ -4,7 +4,7 @@
   "displayName": "Offtray",
   "bundleId": "app.offtray.Offtray",
   "serviceLabel": "app.offtray.server",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "apiVersion": "v1",
   "minimumMacOS": "14.0",
   "copyrightHolder": "The Offtray contributors",

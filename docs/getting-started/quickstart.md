@@ -1,6 +1,6 @@
 # Quickstart
 
-For the Mac beta, [install with Homebrew](desktop-app.md#install-with-homebrew).
+For the Mac app, [install with Homebrew](desktop-app.md#install-with-homebrew).
 The app includes the server. Choose **This Mac** on first launch.
 
 To try Offtray with synthetic mail, the steps below start a disposable

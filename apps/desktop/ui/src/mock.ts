@@ -31,7 +31,7 @@ const running = (now: number): HostStatus => ({
   state: 'running',
   port: 48123,
   origin: 'http://127.0.0.1:48123',
-  serverVersion: '0.1.0',
+  serverVersion: '1.0.0',
   startedAt: now - 3 * 3600_000 - 12 * 60_000,
   sessionReady: true,
   attempt: 0,
@@ -59,9 +59,10 @@ function initial(scenario: Scenario, now: number): SetupState {
   const base: SetupState = {
     identity: {
       name: 'Offtray',
-      version: '0.1.0',
+      version: '1.0.0',
       apiVersion: 'v1',
       developmentBuild: true,
+      locallySigned: true,
       repositoryUrl: 'https://github.com/example/offtray',
     },
     connections: [],
@@ -180,7 +181,7 @@ export function simulateCheck(address: string): CheckResult | CmdError {
     meta: {
       product: 'offtray',
       apiVersion: 'v1',
-      serverVersion: '0.1.0',
+      serverVersion: '1.0.0',
       mode: 'headless',
       setup: a.includes('new') ? 'needs_owner' : 'ready',
       auth: {

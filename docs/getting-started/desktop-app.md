@@ -5,7 +5,7 @@ of an Offtray server. It does not have a mail engine of its own; it either
 runs `offtray-server` on this Mac or connects to one you host elsewhere.
 
 > [!IMPORTANT]
-> The Mac beta is available for testing. Use demo data or a dedicated test mailbox.
+> Offtray 1.0 supports Apple Silicon Macs running macOS 14 or later.
 > The app is built and signed locally on your Mac. Keep Gatekeeper enabled
 > and do not redistribute the resulting bundle.
 
@@ -46,8 +46,7 @@ brew upgrade bradwasf/offtray/offtray
 offtray
 ```
 
-The app says “Built from source”. Homebrew tracks the source
-snapshot separately from the app version. macOS may ask again for access
+Homebrew tracks the app version. macOS may ask again for access
 to the login Keychain or app container after a rebuild. Check the requesting
 app before approving. Confirm your accounts and settings are intact and
 check Open at Login if you enabled it. If access fails, keep the existing

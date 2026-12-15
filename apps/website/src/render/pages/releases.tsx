@@ -43,30 +43,32 @@ export function Releases({ ctx }: { ctx: Ctx }) {
         </p>
       </PageHeader>
       {latestRelease ? null : (
-        <Callout icon={Info} title="Mac beta available through Homebrew">
+        <Callout icon={Info} title="Install with Homebrew">
           <p>
             The formula builds a pinned source snapshot. There is no tagged release yet. See the{' '}
             <a href={ctx.href('download/')}>install guide</a> for Homebrew and manual builds.
           </p>
         </Callout>
       )}
-      {entries.map((entry) => {
-        const id = entry.version ? `v${slug(entry.version)}` : 'unreleased';
-        return (
-          <section key={id} className="release" aria-labelledby={id}>
-            <h2 id={id} className="release__title">
-              {entry.version ? `Version ${entry.version}` : 'Unreleased'}
-              {entry.date ? <span className="release__date">{entry.date}</span> : null}
-            </h2>
-            {entry.groups.map((g) => (
-              <div key={g.heading} className="release__group">
-                <h3 id={`${id}-${slug(g.heading)}`}>{g.heading}</h3>
-                <Blocks blocks={g.blocks} />
-              </div>
-            ))}
-          </section>
-        );
-      })}
+      {entries
+        .filter((entry) => entry.version || entry.groups.length)
+        .map((entry) => {
+          const id = entry.version ? `v${slug(entry.version)}` : 'unreleased';
+          return (
+            <section key={id} className="release" aria-labelledby={id}>
+              <h2 id={id} className="release__title">
+                {entry.version ? `Version ${entry.version}` : 'Unreleased'}
+                {entry.date ? <span className="release__date">{entry.date}</span> : null}
+              </h2>
+              {entry.groups.map((g) => (
+                <div key={g.heading} className="release__group">
+                  <h3 id={`${id}-${slug(g.heading)}`}>{g.heading}</h3>
+                  <Blocks blocks={g.blocks} />
+                </div>
+              ))}
+            </section>
+          );
+        })}
     </div>
   );
 }

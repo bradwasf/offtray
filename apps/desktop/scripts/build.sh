@@ -14,7 +14,7 @@
 #                  instead; the smoke test then runs its `stub` profile.
 #   --out DIR      artifact directory (default: apps/desktop/artifacts).
 #   --no-smoke     skip the built-app smoke test.
-#   --app-only     locally sign the real app and skip DMG creation. Cannot
+#   --app-only     build a local source release for Homebrew, without a DMG. Cannot
 #                  be combined with a release mode or a signing identity.
 #
 # The release workflow splits a distributable build in two so that the
@@ -37,7 +37,8 @@
 #                  else; result in smoke-test.json beside APP.
 #
 # Signing:
-#   - Without APPLE_SIGNING_IDENTITY everything is signed ad hoc and the build
+#   - --app-only signs the source release ad hoc for use on the build Mac.
+#   - Otherwise, without APPLE_SIGNING_IDENTITY everything is signed ad hoc and the build
 #     is stamped "local-development". The About panel says "built from source"
 #     and artifact names end in -dev. Keep this build on the Mac that built it.
 #   - With APPLE_SIGNING_IDENTITY="Developer ID Application: ... (TEAMID)"
@@ -191,6 +192,9 @@ min_macos="$(json minimumMacOS)"
 if [ -n "$identity" ] || [ "$mode" = unsigned-release ]; then
   kind=release
   suffix=""
+elif [ "$app_only" = 1 ]; then
+  kind=source-release
+  suffix="-source"
 else
   kind=local-development
   suffix="-dev"
@@ -231,7 +235,7 @@ smoke_test() { # app
   # The binary's compiled-in build kind must match the bundle's stamp.
   node -e '
     const r = require(process.argv[1]);
-    process.exit(r.developmentBuild === (process.argv[2] === "local-development") ? 0 : 1);
+    process.exit(r.buildKind === process.argv[2] && r.developmentBuild === (r.buildKind === "local-development") ? 0 : 1);
   ' "$result" "$(plist "$app" OfftrayBuildKind)" ||
     { echo "build: the app's compiled-in build kind does not match OfftrayBuildKind" >&2; exit 1; }
 }

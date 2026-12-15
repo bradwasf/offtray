@@ -1,11 +1,5 @@
 # Custom IMAP and SMTP servers
 
-**Status:** `fixture-tested`. The generic adapter
-(`crates/offtray-provider-imap`) passes the conformance suite and its own tests
-against the fake IMAP server and SMTP sink in `packages/testing-protocols`,
-for a full-featured and a minimal server profile. It has not been tested
-against a live server.
-
 Use the **Custom** entry for any provider without a preset, for a regional
 host of a provider with a preset (for example Zoho outside `zoho.com`), or for
 a mail server you run yourself.

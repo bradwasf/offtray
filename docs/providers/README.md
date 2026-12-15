@@ -5,12 +5,7 @@ providers. Each provider is reached through an **adapter**: a generic IMAP +
 SMTP adapter with presets, a Gmail API adapter, a Microsoft Graph adapter,
 and a mock adapter for demo mode.
 
-> [!IMPORTANT]
-> **Nothing has been tested against a live provider.** Hosts, ports and sign-in
-> requirements in the presets were checked against each provider's own help
-> pages on 2026-11-30, and the adapters pass a shared conformance suite against
-> in-process fakes. That is all. Expect surprises with real servers and report
-> them.
+See [supported providers](https://offtray.com/providers/) for account setup. The following tables track engineering verification.
 
 ## What the statuses mean
 
@@ -22,8 +17,7 @@ and a mock adapter for demo mode.
 | planned          | Not built.                                                                                            |
 
 A provider is listed at the status it has actually reached. The status of
-each preset is part of the code (`ProviderPreset.status`) and is shown in the
-add-account screen.
+each preset is part of the code (`ProviderPreset.status`) for automated verification. The app lists available accounts by name.
 
 ## Providers
 

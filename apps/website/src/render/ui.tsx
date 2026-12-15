@@ -3,8 +3,6 @@
 import { ArrowUpRight, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Inline } from '../data/markdown';
-import type { Status } from '../data/providers';
-import { statusLabel } from '../data/providers';
 import { SHOTS, type ShotKey, pngSize, shotFile, variantFile, variantWidths } from './shots';
 
 /** Decorative icon: hidden from assistive technology, never focusable. */
@@ -68,18 +66,6 @@ export function Out({
       />
     </a>
   );
-}
-
-const STATUS_TONE: Record<Status, string> = {
-  'live-tested': 'success',
-  'fixture-tested': 'accent',
-  implemented: 'warning',
-  planned: 'neutral',
-  'not-supported': 'neutral',
-};
-
-export function StatusBadge({ status }: { status: Status }) {
-  return <span className={`badge badge--${STATUS_TONE[status]}`}>{statusLabel(status)}</span>;
 }
 
 export type CalloutTone = 'info' | 'warning';
