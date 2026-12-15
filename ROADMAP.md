@@ -37,7 +37,7 @@ What stands between the code and a first public release:
   the passing checks on main. Include the Compose and systemd jobs.
   Publish the reviewed formula with the source. The binary release workflow
   is optional for this path.
-- **Website** deployed from GitHub Pages with links to the release.
+- **Website** published on Cloudflare with [Mac install instructions](https://offtray.com/download/).
 
 ## Next: earn the statuses
 
@@ -71,9 +71,7 @@ What stands between the code and a first public release:
 - **Push notifications on real devices**: built and tested against a fake
   push service; run the device checklist in
   [`docs/features/notifications.md`](docs/features/notifications.md).
-- **Deploy the public website**: built and tested in `apps/website`; the
-  owner enables GitHub Pages, see
-  [`docs/development/website.md`](docs/development/website.md).
+- **Website updates** follow the [Cloudflare deployment guide](docs/development/website.md#deploying-to-cloudflare).
 
 ## Not planned
 

@@ -6,9 +6,8 @@ instructions, documentation links, release history, FAQ). It is not part of
 the mail client and never talks to anyone's server. How it is built and what
 it checks: [`apps/website/README.md`](../../apps/website/README.md).
 
-GitHub Pages is configured for Actions at
-[the project address](https://bradwasf.github.io/offtray/). Publication
-requires a manual run on `main`. The workflow defaults to build only.
+Cloudflare serves [offtray.com](https://offtray.com/) from a manually
+published build. Merging a change runs the website checks without publishing it.
 
 ## Build and preview locally
 
@@ -16,14 +15,6 @@ requires a manual run on `main`. The workflow defaults to build only.
 make setup                      # once
 make website                    # builds and checks apps/website/dist (base path /)
 corepack pnpm --filter @offtray/website preview   # http://127.0.0.1:4319/
-```
-
-For the path GitHub Pages uses for a project site, build with the repository
-name as base path and preview with the same base:
-
-```sh
-make website WEBSITE_BASE=/offtray/
-corepack pnpm --filter @offtray/website exec vite preview --outDir dist --base /offtray/ --port 4319
 ```
 
 The build fails, with the reason, if a linked repository file is missing, if
@@ -69,26 +60,33 @@ The download page never shows a version or a download link the repository
 does not support: until `CHANGELOG.md` has a dated release, the page points
 to Homebrew and manual builds. A dated release adds a link to its GitHub tag.
 
-## Deploying to GitHub Pages
+## Deploying to Cloudflare
 
-Run the Pages workflow on `main`. A run with **publish** unchecked
-builds and tests the site without deploying. Only an explicit **publish**
-run configures Pages and uploads the site. It
-uses no secrets; the build job has `contents: read` and `pages: read`, the
-deploy job `pages: write` and `id-token: write`. The base path comes from
-`actions/configure-pages`: `/<repo>/` for `https://<owner>.github.io/<repo>/`,
-`/` for a custom domain.
+From the repository root on the reviewed `main` commit, use Wrangler with
+access to the domain's Cloudflare account. Run `npx --yes wrangler@4.173.1 login`
+once if needed.
 
-The repository uses **Settings → Pages → Build and deployment → Source:
-GitHub Actions**. To publish a reviewed change, open
-[Actions → Pages](https://github.com/bradwasf/offtray/actions/workflows/pages.yml),
-select **Run workflow** on `main` and check **publish**. Verify the deployment
-URL, the Mac install instructions and the navigation in both themes.
+```sh
+make website WEBSITE_BASE=/
+make website-e2e
+npx --yes wrangler@4.173.1 deploy --config apps/website/wrangler.json --no-autoconfig --strict
+```
 
-**Custom domain:** only by explicit owner configuration. The repository has
-no `CNAME` file; set the domain under Settings → Pages, then put the address
-in `project.config.json` `websiteUrl` (it adds canonical links). The base path
-follows automatically.
+Only `apps/website/dist` is published. Cloudflare Workers Static Assets
+serves the site at the root of the custom domain. Both the workers.dev
+address and preview URLs are disabled. Keep the domain in the Wrangler
+configs in sync with `websiteUrl` in `project.config.json`.
+
+A separate Worker redirects only plain HTTP requests to HTTPS on the same
+domain. Deploy it during initial setup or when the redirect changes.
+
+```sh
+npx --yes wrangler@4.173.1 deploy --config apps/website/wrangler.https.json --no-autoconfig --strict
+```
+
+Verify the [install page](https://offtray.com/download/) against the README,
+check that HTTP redirects to HTTPS with the same path, and confirm a missing
+path returns the custom 404 page.
 
 ## Rules the site keeps
 

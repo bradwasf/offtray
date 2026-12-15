@@ -2,9 +2,7 @@
 //
 //   pnpm --filter @offtray/website build [--out DIR] [--base /path/]
 //
-// The base path defaults to $OFFTRAY_SITE_BASE, then `/`. GitHub Pages
-// project sites need `/<repo>/`; the Pages workflow passes the path that
-// actions/configure-pages reports, which is `/` for a custom domain.
+// The base path defaults to $OFFTRAY_SITE_BASE, then `/` for production.
 import { buildSite } from '../src/build';
 
 function option(name: string): string | undefined {

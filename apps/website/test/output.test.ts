@@ -1,6 +1,4 @@
-// Builds the whole site (as the Pages workflow does, under a project-site
-// base path) and checks the output, then proves the checker catches what it
-// is meant to catch.
+// Build under a subpath to catch root-relative links and test the output checker.
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';

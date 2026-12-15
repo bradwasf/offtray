@@ -1,7 +1,7 @@
 # @offtray/website
 
 The public product website: plain prerendered HTML and one stylesheet,
-deployable to GitHub Pages or any static host. It is completely separate from
+served by Cloudflare Workers Static Assets. It is completely separate from
 anyone's mail server: no mailbox functionality, no sign-in, no API, no
 analytics, no cookies, no forms, no remote fonts and no requests to other
 origins. Content reads the same with JavaScript off.
