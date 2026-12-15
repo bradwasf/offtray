@@ -5,6 +5,8 @@ source. This page gets you from a fresh clone to a running server with
 synthetic demo mail in a few minutes. Nothing here needs a mail account or
 any secret.
 
+For the Mac desktop app, see [Install with Homebrew](desktop-app.md#install-with-homebrew).
+
 ## Prerequisites
 
 - macOS on Apple Silicon. (Linux is expected to work for the server but has

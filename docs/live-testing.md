@@ -19,10 +19,13 @@ passed.
 
 Prerequisite for everything else.
 
-1. `make setup && make server`, then `make desktop` (development build, ad hoc
-   signed). Open the DMG from `apps/desktop/artifacts/`.
-2. Host mode: claim the server with the setup code, add a passkey on an HTTPS
-   origin if you use one, check Settings › Devices.
+1. [Install with Homebrew](getting-started/desktop-app.md#install-with-homebrew)
+   on a clean Apple Silicon Mac. Launch from Finder, choose This Mac and
+   check Settings › Devices. Host mode signs in automatically.
+2. Quit, upgrade and relaunch from the same shortcut. Verify the existing
+   test mailbox opens, Keychain access works and login settings survive.
+   Test removal after the other checks. On a standalone server, claim with
+   the setup code and try a passkey over private HTTPS.
 3. The person-only desktop checks in
    [`apps/desktop/README.md`](../apps/desktop/README.md#what-automation-verifies-and-what-it-does-not):
    window drags, native menus, notifications, launch at login, client mode
@@ -88,7 +91,9 @@ These change what the public sees; do them when you decide to.
 
 - Website: enable GitHub Pages for the repository
   ([`development/website.md`](development/website.md#deploying-to-github-pages)).
-- Release signing: create the project signing key and add it to the
+- Homebrew only needs the reviewed formula on the default branch. Follow
+  the [formula checks](development/README.md#homebrew-packaging) before announcing it.
+- For optional prebuilt downloads, create the project signing key and add it to the
   `release` environment
   ([`security/verifying-releases.md`](security/verifying-releases.md#for-the-maintainer-setting-up-signing)).
 - Signed, notarized macOS builds need an Apple Developer ID and an App Store

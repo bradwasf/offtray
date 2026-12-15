@@ -18,9 +18,9 @@ no OAuth broker and no telemetry. You bring your own hosting.
 >   presets are `implemented`. Gmail and Microsoft accounts are part of the
 >   server, tested end to end against fake APIs, never against Google or
 >   Microsoft.
-> - There are no releases and no downloads. The only desktop builds are
->   ad hoc signed local development builds you make yourself (there is no
->   Apple Developer ID yet). On Linux the server builds and passes its tests
+> - There are no prebuilt downloads. The [Homebrew formula](Formula/offtray.rb)
+>   builds the sandboxed desktop app on your own Apple Silicon Mac.
+>   On Linux the server builds and passes its tests
 >   in CI (x86-64); nobody has run it as a service there yet.
 > - An independent security review found 0 Critical, 0 High, 4 Medium and
 >   5 Low issues. They were fixed, and the reviewer verified the fixes in two
@@ -267,7 +267,14 @@ the HTTPS address Tailscale shows under Settings > Hosting. Step by step:
 
 ![First-run setup: the step for reaching the server from other devices, light theme](docs/assets/screenshots/setup-remote-access-light.png)
 
-### c) Build the desktop app (local development build)
+### c) Install the Mac app with Homebrew
+
+The [desktop guide](docs/getting-started/desktop-app.md#install-with-homebrew)
+covers installation, Finder, upgrades and removal. Homebrew builds
+`Offtray.app` with the server inside it. Launch it with `offtray` or from
+Finder. No Apple Developer membership is required.
+
+### d) Build the desktop app manually (local development build)
 
 ```sh
 make desktop

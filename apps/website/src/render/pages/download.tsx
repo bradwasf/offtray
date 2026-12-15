@@ -73,10 +73,8 @@ export function Download({ ctx }: { ctx: Ctx }) {
       ) : (
         <Callout icon={TriangleAlert} tone="warning" title="There is no release yet">
           <p>
-            No binaries, no installers, no app downloads: every build of {name} today is one you
-            make yourself from source. The desktop app exists only as an ad hoc signed local
-            development build, because the project has no Apple Developer ID yet. When the first
-            release is published it will be on GitHub Releases and linked here.
+            There are no prebuilt downloads yet. The Mac app builds locally from source with
+            Homebrew. Use a dedicated test account while {name} is in pre-release.
           </p>
         </Callout>
       )}
@@ -128,9 +126,9 @@ export function Download({ ctx }: { ctx: Ctx }) {
         <div className="grid grid--2">
           <Card icon={Laptop} title="Mac app">
             <p>
-              The desktop app runs the server on your Mac or connects to one you host. Build it with{' '}
-              <code>make desktop</code> on an Apple Silicon Mac; the result is a local development
-              build that runs on the Mac that built it.
+              Homebrew builds the desktop app and bundled server on your Apple Silicon Mac. Open it
+              from Finder or run <code>{identity.slug}</code>. The desktop guide also covers
+              building it manually with <code>make desktop</code>.
             </p>
             <Guide href={site.repo('docs/getting-started/desktop-app.md')}>Desktop app guide</Guide>
           </Card>

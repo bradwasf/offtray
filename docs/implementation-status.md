@@ -115,6 +115,6 @@ release signing key and signed binaries. One list with the steps:
 
 ## Open prerequisites (owner)
 
-- Apple Developer ID for signed, notarized public binaries. Until then only
-  local development builds are produced and they are labelled as such.
+- A clean Mac to verify [Homebrew installation and upgrades](getting-started/desktop-app.md#install-with-homebrew).
+  Apple Developer ID is only needed for optional prebuilt downloads.
 - Dedicated test accounts for live provider verification.
