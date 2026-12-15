@@ -101,7 +101,9 @@ release install.
    Mac"). The `offtray_session` cookie (host-only, `HttpOnly`) and the
    session token from the response (`SessionInfo.csrfToken`) are kept in
    memory only (never logged or written). The cookie is installed into the
-   webview's cookie store with `Webview::set_cookie`; the token is given to
+   webview's cookie store with `Webview::set_cookie`. On loopback HTTP the
+   app omits the `Secure` attribute because macOS treats even a string value
+   of `"FALSE"` as present. HTTPS requires `Secure`. The token is given to
    the page's main frame as `window.__OFFTRAY_SHELL__.sessionToken` (security
    review F-02: the server requires it as `x-csrf-token` on every session
    route). The window is created per session (a server restart means
@@ -523,7 +525,8 @@ attachment checks can run even when background prefetch is still busy.
 (`/healthz`, exchange with `Origin`), both keys, data dir 0700, `/healthz`
 exact body, session routes with cookie + `x-csrf-token` (and whether the
 cookie alone is still accepted: records which side of the F-02 server change
-the run met), rule list, page at the origin, one `HttpOnly` session cookie,
+the run met), rule list, page at the origin, one `HttpOnly` session cookie
+with `SameSite=Strict` and the expected `Secure` flag in the webview,
 hidden window, `ui_ready`, the bridge global (keys `platform`, `post`,
 `sessionToken`, `version`; frozen, non-writable, non-configurable, tamper
 resistant; the token is the app's session token), the UI's Mac layout, the

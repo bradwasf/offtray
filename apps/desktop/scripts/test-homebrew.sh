@@ -30,6 +30,8 @@ for launch in open direct; do
         durationMs: (.durationMs | numbers),
         sandboxed: (.sandboxed == true),
         real: (.profile == "real"),
+        sessionHttpStatus: ([.checks[] | select(.name == "api.desktopSession")
+          | .detail | fromjson? | .status | numbers] | first),
         failures: [.checks[] | select(.ok != true) | .name |
           if type == "string" and test("^[A-Za-z][A-Za-z0-9.]{0,79}\\z")
           then . else "unknown" end]

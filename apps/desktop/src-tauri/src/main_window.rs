@@ -22,6 +22,7 @@ use offtray_desktop_core::scripts;
 use offtray_desktop_core::settings::WindowFrame;
 use offtray_ipc::ShellCommand;
 use tauri::ipc::CapabilityBuilder;
+use tauri::webview::cookie::{Cookie, SameSite};
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
@@ -186,6 +187,7 @@ fn build(
             .position(frame.x, frame.y);
     }
     let window = builder.build().map_err(|e| e.to_string())?;
+    shared.count("webview.created");
     let close_app = app.clone();
     let close_label = label.to_owned();
     window.on_window_event(move |event| {
@@ -296,15 +298,21 @@ pub async fn apply_rules(
 }
 
 fn install_cookie(window: &WebviewWindow, c: &SessionCookie) -> tauri::Result<()> {
-    use tauri::webview::cookie::{Cookie, SameSite};
-    let cookie = Cookie::build((c.name.clone(), c.value.as_str().to_owned()))
+    window.set_cookie(webview_cookie(c))
+}
+
+fn webview_cookie(c: &SessionCookie) -> Cookie<'static> {
+    let mut cookie = Cookie::build((c.name.clone(), c.value.as_str().to_owned()))
         .domain(c.host.clone())
         .path(c.path.clone())
         .http_only(true)
-        .secure(c.secure)
-        .same_site(SameSite::Strict)
-        .build();
-    window.set_cookie(cookie)
+        .same_site(SameSite::Strict);
+    // Wry maps Some(false) to the string "FALSE". Foundation treats the
+    // presence of that property as Secure, even on the HTTP loopback host.
+    if c.secure {
+        cookie = cookie.secure(true);
+    }
+    cookie.build()
 }
 
 pub fn show(app: &AppHandle, window: &WebviewWindow) {
@@ -359,5 +367,38 @@ pub fn remember_frame(window: &WebviewWindow, shared: &Shared) {
     if frame.sane() && !shared.is_automated() {
         lock(&shared.settings).window = Some(frame);
         shared.save_settings();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use offtray_desktop_core::handshake::parse_session_cookie;
+
+    use super::{Origin, SameSite, webview_cookie};
+
+    #[test]
+    fn webview_preserves_secure_attribute_presence() -> Result<(), &'static str> {
+        for (url, header, secure) in [
+            (
+                "http://127.0.0.1:8484",
+                "offtray_session=example; Path=/; HttpOnly; SameSite=Strict",
+                None,
+            ),
+            (
+                "https://mail.example.test",
+                "__Host-offtray_session=example; Path=/; HttpOnly; SameSite=Strict; Secure",
+                Some(true),
+            ),
+        ] {
+            let origin = Origin::parse(url).ok_or("test origin")?;
+            let session = parse_session_cookie([header], &origin).ok_or("test cookie")?;
+            let cookie = webview_cookie(&session);
+            assert_eq!(cookie.secure(), secure);
+            assert_eq!(cookie.http_only(), Some(true));
+            assert_eq!(cookie.same_site(), Some(SameSite::Strict));
+            assert_eq!(cookie.domain(), Some(origin.host()));
+            assert_eq!(cookie.path(), Some("/"));
+        }
+        Ok(())
     }
 }
