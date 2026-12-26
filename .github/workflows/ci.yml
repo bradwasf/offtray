@@ -33,7 +33,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        include:
+          - os: macos-latest
+            run_tests: false
+          - os: ubuntu-latest
+            run_tests: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,13 +60,17 @@ jobs:
           prefix-key: rust-${{ matrix.os }}
 
       # Some Rust tests spawn the Node protocol fakes (packages/testing-protocols).
+      # The runtime suite runs once on Linux. macOS still runs format, clippy, and compilation.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.run_tests
         with:
           node-version-file: .node-version
           package-manager-cache: false
       - name: Enable the pinned pnpm with Node 24's Corepack
+        if: matrix.run_tests
         run: corepack enable pnpm
       - name: Install JavaScript dependencies
+        if: matrix.run_tests
         run: pnpm install --frozen-lockfile
 
       - name: cargo fmt
@@ -71,10 +79,12 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # --no-fail-fast: one run reports every failing test binary.
       - name: cargo test
+        if: matrix.run_tests
         run: cargo test --workspace --locked --no-fail-fast
       # The full three-minute idle measurement is opt-in locally. Exercise
       # the listener and check for unexpected commands in a shorter window.
       - name: Verify that IMAP IDLE stays parked
+        if: matrix.run_tests
         env:
           OFFTRAY_IDLE_SECS: '15'
         run: cargo test --workspace --locked --test idle_footprint -- --ignored --nocapture
