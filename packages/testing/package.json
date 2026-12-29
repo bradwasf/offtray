@@ -16,7 +16,7 @@
   "dependencies": {
     "@offtray/contracts": "workspace:*",
     "nodemailer": "^10.6.4",
-    "postal-mime": "^4.2.1"
+    "postal-mime": "^4.3.0"
   },
   "devDependencies": {
     "vitest": "^5.1.2"
