@@ -14,10 +14,10 @@
   },
   "dependencies": {
     "selfsigned": "~5.5.0",
-    "smtp-server": "~3.21.9"
+    "smtp-server": "~3.23.2"
   },
   "devDependencies": {
-    "imapflow": "~2.12.2",
+    "imapflow": "~2.15.2",
     "nodemailer": "~10.6.4"
   }
 }
